@@ -125,7 +125,7 @@ git checkout -b jump-to-page
 - Add or update tests when you change behaviour: `backend/tests/` with pytest, `viewer/test/` with Vitest.
 - Changes to the viewer or the demo need screenshots, before and after if you changed something that was already there, and a screen recording if it involves scrolling, zooming or anything that moves.
 - Changes to the backend need the output of the command or API call you changed.
-- Fill in every section of the pull request template.
+- Fill in every section of the pull request template: a **Summary** that shows the change as a diff, tree or diagram, **Evidence** as a before and after, and the **Merge Danger** (can a revert undo it, and what could break).
 
 ## Review
 
