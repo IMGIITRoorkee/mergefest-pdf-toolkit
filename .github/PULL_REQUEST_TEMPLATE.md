@@ -1,4 +1,4 @@
-<!-- Title: say what this PR does, e.g. "Add a jump-to-page box to the toolbar". It becomes the commit message. -->
+<!-- Title: say what this PR does, e.g. "Add a jump-to-page box to the toolbar". It becomes the commit message, so leave out issue numbers and prefixes like "feat:". -->
 
 Closes #
 
@@ -25,9 +25,9 @@ Closes #
 ## Checklist
 
 - [ ] This PR closes exactly one issue, and I'm assigned to it
-- [ ] `pytest`, `ruff check .` and `ruff format .` pass (if I changed `backend/`)
-- [ ] `npm test`, `npm run lint` and `npm run format` pass (if I changed `viewer/`)
+- [ ] The checks in CONTRIBUTING.md pass locally: `pytest`, `ruff check .` and `ruff format .` in `backend/`, `npm test`, `npm run lint`, `npm run format` and `npm run build` in `viewer/`
 - [ ] Added or updated tests if behaviour changed
+- [ ] I've read [CONTRIBUTING.md](https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit/blob/main/CONTRIBUTING.md) and filled in every section above
 - [ ] Any PDF I added is made up or was already published to all students
 
 ## AI tools used
