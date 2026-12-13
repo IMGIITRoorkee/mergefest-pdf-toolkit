@@ -22,7 +22,7 @@ dev = [
 ]
 
 [project.urls]
-Source = "https://github.com/stutijain2006/mergefest-pdf-toolkit"
+Source = "https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit"
 
 [tool.setuptools.packages.find]
 include = ["pdf_toolkit*"]

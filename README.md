@@ -23,7 +23,7 @@ After the noticeboard, the same pieces fit placement job descriptions and R-Driv
 Needs Python 3.10+ and Django 4.1+.
 
 ```sh
-pip install "django-pdf-toolkit @ git+https://github.com/stutijain2006/mergefest-pdf-toolkit#subdirectory=backend"
+pip install "django-pdf-toolkit @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
 ```
 
 ```python
