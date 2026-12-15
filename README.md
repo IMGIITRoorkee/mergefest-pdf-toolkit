@@ -53,7 +53,6 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 | `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
 
 Scanned notices have no text to extract, so search can't find them yet.
-
 ## Using the viewer
 
 Needs React 16.8+. It isn't on npm yet: run `npm ci && npm run build` in `viewer/`, then `npm install path/to/viewer` in your app.
