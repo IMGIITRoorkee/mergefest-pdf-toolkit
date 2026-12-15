@@ -126,4 +126,16 @@ describe("PdfViewer", () => {
 
     expect(task.destroy).toHaveBeenCalled();
   });
+
+  it("applies the theme prop", async () => {
+    const { container, rerender } = render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 3");
+    expect(container.firstChild).toHaveAttribute("data-theme", "auto");
+
+    rerender(<PdfViewer url="/notice.pdf" theme="dark" />);
+    expect(container.firstChild).toHaveAttribute("data-theme", "dark");
+
+    rerender(<PdfViewer url="/notice.pdf" theme="light" />);
+    expect(container.firstChild).toHaveAttribute("data-theme", "light");
+  });
 });

@@ -7,7 +7,9 @@
   --ptk-button-hover: #eff2f5;
   --ptk-page-background: #ffffff;
   --ptk-page-shadow: 0 1px 3px rgba(31, 35, 40, 0.25);
+  --ptk-disabled-opacity: 0.4;
 
+  color-scheme: light;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -20,6 +22,37 @@
     "Segoe UI",
     Roboto,
     sans-serif;
+}
+
+.ptk-viewer[data-theme="dark"] {
+  --ptk-background: #0d1117;
+  --ptk-toolbar-background: #161b22;
+  --ptk-text: #e6edf3;
+  --ptk-muted-text: #8b949e;
+  --ptk-border: #30363d;
+  --ptk-button-hover: #21262d;
+  --ptk-page-background: #ffffff;
+  --ptk-page-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  --ptk-disabled-opacity: 0.3;
+
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ptk-viewer[data-theme="auto"],
+  .ptk-viewer:not([data-theme]) {
+    --ptk-background: #0d1117;
+    --ptk-toolbar-background: #161b22;
+    --ptk-text: #e6edf3;
+    --ptk-muted-text: #8b949e;
+    --ptk-border: #30363d;
+    --ptk-button-hover: #21262d;
+    --ptk-page-background: #ffffff;
+    --ptk-page-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    --ptk-disabled-opacity: 0.3;
+
+    color-scheme: dark;
+  }
 }
 
 .ptk-toolbar {
@@ -53,7 +86,7 @@
 }
 
 .ptk-button:disabled {
-  opacity: 0.4;
+  opacity: var(--ptk-disabled-opacity);
   cursor: default;
 }
 

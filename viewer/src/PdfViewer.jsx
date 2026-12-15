@@ -23,7 +23,7 @@ export default function PdfViewer(props) {
   return <Viewer key={props.url} {...props} />;
 }
 
-function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
+function Viewer({ url, initialPage = 1, onPageChange, theme = "auto", className, style }) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
   const scrollRef = useRef(null);
@@ -108,7 +108,11 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   }
 
   return (
-    <div className={className ? `ptk-viewer ${className}` : "ptk-viewer"} style={style}>
+    <div
+      className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
+      data-theme={theme}
+      style={style}
+    >
       <Toolbar
         page={page}
         pageCount={layout.length}
