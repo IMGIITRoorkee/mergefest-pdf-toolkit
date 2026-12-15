@@ -34,4 +34,12 @@ class Command(BaseCommand):
                 )
             else:
                 pages = "page" if document.page_count == 1 else "pages"
-                self.stdout.write(f"{path.name}: added ({document.page_count} {pages})")
+                ocr_pages = getattr(document, "_ocr_pages", 0)
+                if ocr_pages:
+                    ocr_unit = "page" if ocr_pages == 1 else "pages"
+                    self.stdout.write(
+                        f"{path.name}: added ({document.page_count} {pages}, "
+                        f"OCR used on {ocr_pages} {ocr_unit})"
+                    )
+                else:
+                    self.stdout.write(f"{path.name}: added ({document.page_count} {pages})")
