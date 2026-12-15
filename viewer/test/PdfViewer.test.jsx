@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cappedPixelRatio, MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS } from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
 import { loadDocument } from "../src/pdfjs.js";
 import { fakePdf, loadingTask } from "./fakePdf.js";
@@ -125,5 +126,110 @@ describe("PdfViewer", () => {
     unmount();
 
     expect(task.destroy).toHaveBeenCalled();
+  });
+
+  it("caps base canvas and draws a sharp visible-slice overlay at 400% on 3x DPR", async () => {
+    const originalDpr = window.devicePixelRatio;
+    window.devicePixelRatio = 3;
+    const user = userEvent.setup();
+    try {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+
+      // Step up from 100% -> 125% -> 150% -> 200% -> 300% -> 400%.
+      for (let i = 0; i < 5; i += 1) {
+        await user.click(screen.getByLabelText("Zoom in"));
+      }
+      expect(screen.getByText("400%")).toBeInTheDocument();
+
+      await waitFor(() => {
+        const tile = document.querySelector(".ptk-page-tile");
+        expect(tile).not.toBeNull();
+        expect(tile.width).toBeGreaterThan(0);
+      });
+
+      const baseCanvas = screen.getByLabelText("Page 1");
+      expect(baseCanvas.width * baseCanvas.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+      expect(Math.max(baseCanvas.width, baseCanvas.height)).toBeLessThanOrEqual(
+        MAX_CANVAS_DIMENSION,
+      );
+
+      const tileCanvas = document.querySelector(".ptk-page-tile");
+      const expectedTileRatio = cappedPixelRatio(800, 800 - 12, 3);
+      expect(tileCanvas.width).toBe(Math.floor(800 * expectedTileRatio));
+      expect(tileCanvas.height).toBe(Math.floor((800 - 12) * expectedTileRatio));
+      expect(tileCanvas.width * tileCanvas.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+      expect(Math.max(tileCanvas.width, tileCanvas.height)).toBeLessThanOrEqual(
+        MAX_CANVAS_DIMENSION,
+      );
+
+      const transformCall = pdf.pages[0].render.mock.calls.find(([opts]) =>
+        Array.isArray(opts.transform),
+      );
+      expect(transformCall).toBeDefined();
+      expect(transformCall[0].transform).toEqual([1, 0, 0, 1, 0, 0]);
+    } finally {
+      window.devicePixelRatio = originalDpr;
+    }
+  });
+
+  it("cancels in-flight tile renders when scrolling to a new part of the page", async () => {
+    const originalDpr = window.devicePixelRatio;
+    window.devicePixelRatio = 3;
+    const user = userEvent.setup();
+    try {
+      const tasks = [];
+      pdf.pages[0].render.mockImplementation((opts) => {
+        if (opts.transform) {
+          let resolve;
+          const promise = new Promise((r) => {
+            resolve = r;
+          });
+          const task = { promise, cancel: vi.fn(), resolve };
+          tasks.push(task);
+          return task;
+        }
+        return { promise: Promise.resolve(), cancel: vi.fn() };
+      });
+
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      for (let i = 0; i < 5; i += 1) {
+        await user.click(screen.getByLabelText("Zoom in"));
+      }
+
+      await waitFor(() => expect(tasks.length).toBeGreaterThanOrEqual(1));
+      const beforeScroll = tasks.length;
+      const activeTask = tasks[beforeScroll - 1];
+
+      const scroller = document.querySelector(".ptk-scroll");
+      fireEvent.scroll(scroller, { target: { scrollTop: 500, scrollLeft: 200 } });
+
+      await waitFor(() => expect(activeTask.cancel).toHaveBeenCalled());
+      expect(tasks).toHaveLength(beforeScroll + 1);
+    } finally {
+      window.devicePixelRatio = originalDpr;
+    }
+  });
+
+  it("releases off-screen canvases on a 50-page PDF so memory stays bounded", async () => {
+    pdf = fakePdf(Array(50).fill(PAGE));
+    render(<PdfViewer url="/long.pdf" />);
+    await screen.findByText("1 / 50");
+
+    await waitFor(() => expect(screen.getByLabelText("Page 1").width).toBeGreaterThan(0));
+
+    const scroller = document.querySelector(".ptk-scroll");
+    // Scroll down near page 25 (each page is 800 + 12 = 812px).
+    fireEvent.scroll(scroller, { target: { scrollTop: 24 * 812 } });
+
+    await waitFor(() => expect(screen.getByLabelText("Page 25").width).toBeGreaterThan(0));
+    expect(screen.getByLabelText("Page 1").width).toBe(0);
+    expect(screen.getByLabelText("Page 1").height).toBe(0);
+
+    const activeCanvases = screen
+      .getAllByRole("img")
+      .filter((canvas) => canvas.width > 0 && canvas.height > 0);
+    expect(activeCanvases.length).toBeLessThanOrEqual(4);
   });
 });
