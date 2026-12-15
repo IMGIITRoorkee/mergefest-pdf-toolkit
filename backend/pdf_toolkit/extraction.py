@@ -28,16 +28,21 @@ def _ocr_pages(fileobj, page_indices):
     fileobj.seek(0)
     pdf_bytes = fileobj.read()
     scale = OCR_DPI / 72
-    tesseract_error = getattr(pytesseract, "TesseractError", ())
     results = {}
 
-    pdf = pdfium.PdfDocument(pdf_bytes)
+    try:
+        pdf = pdfium.PdfDocument(pdf_bytes)
+    except Exception as exc:
+        logger.warning("Could not open PDF for OCR: %s", exc)
+        return {}
+
     try:
         for index in page_indices:
-            page = pdf[index]
+            page = None
             bitmap = None
             image = None
             try:
+                page = pdf[index]
                 bitmap = page.render(scale=scale)
                 image = bitmap.to_pil()
                 raw_text = pytesseract.image_to_string(image)
@@ -45,15 +50,16 @@ def _ocr_pages(fileobj, page_indices):
             except pytesseract.TesseractNotFoundError:
                 logger.warning("Tesseract binary not found; skipping OCR.")
                 return {}
-            except tesseract_error as exc:
-                logger.warning("Tesseract failed on page %s: %s", index + 1, exc)
+            except Exception as exc:
+                logger.warning("OCR failed on page %s: %s", index + 1, exc)
                 results[index] = ""
             finally:
                 if image is not None:
                     image.close()
                 if bitmap is not None:
                     bitmap.close()
-                page.close()
+                if page is not None:
+                    page.close()
     finally:
         pdf.close()
 

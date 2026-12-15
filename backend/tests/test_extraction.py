@@ -94,6 +94,42 @@ def test_scanned_page_falls_back_when_tesseract_missing(monkeypatch):
         assert extract_pages(f) == [""]
 
 
+def test_ocr_falls_back_when_pdf_open_fails(monkeypatch):
+    _install_fake_ocr(monkeypatch, lambda _img: "unused")
+
+    def raise_open_error(_data):
+        raise RuntimeError("corrupt pdfium document")
+
+    monkeypatch.setattr(sys.modules["pypdfium2"], "PdfDocument", raise_open_error)
+    with (SAMPLES / "sports-winter-timings-scan.pdf").open("rb") as f:
+        assert extract_pages(f) == [""]
+
+
+def test_ocr_falls_back_when_page_render_fails(monkeypatch):
+    _install_fake_ocr(monkeypatch, lambda _img: "unused")
+
+    class BrokenPage:
+        def render(self, scale=1):
+            raise RuntimeError("render failed")
+
+        def close(self):
+            pass
+
+    class BrokenPdfDocument:
+        def __init__(self, _data):
+            pass
+
+        def __getitem__(self, _index):
+            return BrokenPage()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sys.modules["pypdfium2"], "PdfDocument", BrokenPdfDocument)
+    with (SAMPLES / "sports-winter-timings-scan.pdf").open("rb") as f:
+        assert extract_pages(f) == [""]
+
+
 def test_scanned_page_extracts_text_with_ocr(monkeypatch):
     _install_fake_ocr(monkeypatch, lambda _img: "  Swimming   pool \n\n  timings  ")
     with (SAMPLES / "sports-winter-timings-scan.pdf").open("rb") as f:

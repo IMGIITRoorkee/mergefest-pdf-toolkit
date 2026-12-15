@@ -51,7 +51,7 @@ If you want `add_pdfs` and `reindex` to extract text from scanned PDFs that have
 
 ```sh
 # in backend/, with the venv active
-pip install -e ".[ocr,dev]"
+pip install -e ".[ocr]"
 ```
 
 Then install Tesseract OCR for your OS:
