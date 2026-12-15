@@ -17,6 +17,7 @@ import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_HEIGHT = 800;
+const PAGE_STYLE = { marginBottom: PAGE_GAP };
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
@@ -45,7 +46,10 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
     [pageSizes, activeScale],
   );
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
-  const nearby = pagesNear(layout, scrollTop, viewHeight);
+  const nearby = useMemo(
+    () => new Set(pagesNear(layout, scrollTop, viewHeight)),
+    [layout, scrollTop, viewHeight],
+  );
 
   function changePage(number) {
     if (number === page) return;
@@ -83,7 +87,7 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   if (error) {
     content = (
       <div className="ptk-message" role="alert">
-        Couldn&apos;t open this PDF. {error.message}
+        Couldn't open this PDF. {error.message}
       </div>
     );
   } else if (layout.length === 0) {
@@ -99,8 +103,8 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
             width={box.width}
             height={box.height}
             scale={activeScale}
-            visible={nearby.includes(i + 1)}
-            style={{ marginBottom: PAGE_GAP }}
+            visible={nearby.has(i + 1)}
+            style={PAGE_STYLE}
           />
         ))}
       </div>

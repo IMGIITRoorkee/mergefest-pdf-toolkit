@@ -9,15 +9,37 @@ export default function usePageSizes(pdf) {
     if (!pdf) return undefined;
 
     let cancelled = false;
-    const numbers = Array.from({ length: pdf.numPages }, (_, i) => i + 1);
-    Promise.all(numbers.map((n) => pdf.getPage(n))).then((pages) => {
+
+    async function fetchSizes() {
+      const firstPage = await pdf.getPage(1);
       if (cancelled) return;
-      const sizes = pages.map((page) => {
+
+      const firstViewport = firstPage.getViewport({ scale: 1 });
+      const initialSize = { width: firstViewport.width, height: firstViewport.height };
+      setLoaded({ pdf, sizes: Array(pdf.numPages).fill(initialSize) });
+
+      if (pdf.numPages <= 1) return;
+
+      const numbers = Array.from({ length: pdf.numPages - 1 }, (_, i) => i + 2);
+      const pages = await Promise.all(numbers.map((n) => pdf.getPage(n)));
+      if (cancelled) return;
+
+      let changed = false;
+      const sizes = [initialSize];
+      for (const page of pages) {
         const { width, height } = page.getViewport({ scale: 1 });
-        return { width, height };
-      });
-      setLoaded({ pdf, sizes });
-    });
+        if (width !== initialSize.width || height !== initialSize.height) {
+          changed = true;
+        }
+        sizes.push({ width, height });
+      }
+
+      if (changed) {
+        setLoaded({ pdf, sizes });
+      }
+    }
+
+    fetchSizes();
 
     return () => {
       cancelled = true;

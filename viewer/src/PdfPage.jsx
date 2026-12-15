@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 
-export default function PdfPage({ pdf, number, width, height, scale, visible, style }) {
+function PdfPage({ pdf, number, width, height, scale, visible, style }) {
   const canvasRef = useRef(null);
   const drawnAt = useRef(null);
   const [failed, setFailed] = useState(false);
@@ -41,7 +41,9 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, st
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
       <canvas ref={canvasRef} style={{ width, height }} role="img" aria-label={`Page ${number}`} />
-      {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
+      {failed && <span className="ptk-page-error">This page couldn't be shown.</span>}
     </div>
   );
 }
+
+export default memo(PdfPage);

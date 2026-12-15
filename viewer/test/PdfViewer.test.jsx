@@ -126,4 +126,39 @@ describe("PdfViewer", () => {
 
     expect(task.destroy).toHaveBeenCalled();
   });
+
+  it("lays out immediately from page 1 and updates when different page sizes resolve", async () => {
+    let resolvePage2;
+    const page1 = {
+      getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const page2 = {
+      getViewport: ({ scale }) => ({ width: 800 * scale, height: 400 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const progressivePdf = {
+      numPages: 2,
+      getPage: vi.fn((number) => {
+        if (number === 1) return Promise.resolve(page1);
+        return new Promise((resolve) => {
+          resolvePage2 = () => resolve(page2);
+        });
+      }),
+    };
+    loadDocument.mockImplementation(() => loadingTask(progressivePdf));
+
+    render(<PdfViewer url="/mixed.pdf" />);
+
+    expect(await screen.findByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "600px", height: "800px" });
+
+    await act(async () => {
+      resolvePage2();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "800px", height: "400px" });
+    });
+  });
 });
