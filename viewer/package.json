@@ -26,7 +26,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:bundle": "node scripts/check-first-bundle.mjs"
   },
   "peerDependencies": {
     "react": ">=16.8",
