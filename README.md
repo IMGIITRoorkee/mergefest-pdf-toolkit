@@ -77,10 +77,10 @@ setWorkerSrc(workerSrc);
 
 | Component | Props |
 | --- | --- |
-| `PdfViewer` | `url` (required), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
+| `PdfViewer` | `url` (required), `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
 | `PdfThumbnail` | `url` (required), `page` (default 1), `width` in pixels (default 120), `className` |
 
-`PdfThumbnail` only downloads the PDF when it scrolls near the screen.
+`fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
 
 ## Contributing
 
