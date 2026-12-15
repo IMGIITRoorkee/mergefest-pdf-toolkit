@@ -24,7 +24,19 @@ def test_scanned_page_has_no_text():
 
 
 def test_clean_text_squashes_spaces_and_blank_lines():
-    assert clean_text("  Dated:   1 Dec \n\n\n  No.  12  \n") == "Dated: 1 Dec\nNo. 12"
+    assert clean_text("  Dated:   1 Dec \n\n\n  No.  12  \n") == "Dated: 1 Dec No. 12"
+
+
+def test_clean_text_joins_words_hyphenated_across_lines():
+    assert clean_text("the examina-\ntion hall") == "the examination hall"
+
+
+def test_clean_text_keeps_hyphens_before_numbers_and_capitals():
+    assert clean_text("session 2026-\n27 for UG-\nPG") == "session 2026- 27 for UG- PG"
+
+
+def test_clean_text_keeps_hyphens_inside_a_line():
+    assert clean_text("pre- and post-exam") == "pre- and post-exam"
 
 
 def test_read_title_from_metadata():

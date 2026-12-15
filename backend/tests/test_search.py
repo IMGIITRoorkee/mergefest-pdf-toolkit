@@ -49,3 +49,9 @@ def test_snippet_around_match():
 
 def test_snippet_at_start_has_no_leading_ellipsis():
     assert make_snippet("Hostel fee notice", "hostel") == "Hostel fee notice"
+
+
+def test_finds_phrase_that_runs_onto_the_next_line(notices):
+    hits = search_pages("autumn semester 2026-27 will be held")
+
+    assert [(hit.document, hit.page) for hit in hits] == [(notices["exam"], 1)]

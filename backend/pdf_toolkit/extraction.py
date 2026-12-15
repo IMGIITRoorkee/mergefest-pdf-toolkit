@@ -1,4 +1,5 @@
 import logging
+import re
 
 from django.db import transaction
 from django.utils import timezone
@@ -23,8 +24,14 @@ def extract_pages(fileobj):
 
 
 def clean_text(text):
+    """Put the text on one line, so a phrase that runs onto the next line can be searched.
+
+    A word hyphenated at the end of a line ("examina-" then "tion") is joined.
+    """
     lines = (" ".join(line.split()) for line in text.splitlines())
-    return "\n".join(line for line in lines if line)
+    text = "\n".join(line for line in lines if line)
+    text = re.sub(r"(?<=[A-Za-z])-\n(?=[a-z])", "", text)
+    return text.replace("\n", " ")
 
 
 def read_title(fileobj):
