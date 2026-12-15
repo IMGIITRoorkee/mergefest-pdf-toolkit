@@ -10,7 +10,17 @@ function formatDate(value) {
     year: "numeric",
   });
 }
-
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function highlight(snippet, query) {
+  const trimmed = query.trim();
+  if (!trimmed) return snippet;
+  const regex = new RegExp(`(${escapeRegExp(trimmed)})`, "i");
+  return snippet
+    .split(regex)
+    .map((piece, index) => (index % 2 === 1 ? <mark key={index}>{piece}</mark> : piece));
+}
 export default function App() {
   const [notices, setNotices] = useState(null);
   const [searchable, setSearchable] = useState(false);
@@ -18,6 +28,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
+  const [searchedQuery, setSearchedQuery] = useState("");
 
   useEffect(() => {
     loadNotices().then((loaded) => {
@@ -37,6 +48,7 @@ export default function App() {
     }
     try {
       setResults(await searchNotices(query));
+      setSearchedQuery(query);
       setSearchError(null);
     } catch (error) {
       setSearchError(error.message);
@@ -47,6 +59,7 @@ export default function App() {
     setQuery("");
     setResults(null);
     setSearchError(null);
+    setSearchedQuery("");
   }
 
   return (
@@ -94,7 +107,7 @@ export default function App() {
                   >
                     <strong>{result.document.title}</strong>
                     <span className="demo-meta">Page {result.page}</span>
-                    <span className="demo-snippet">{result.snippet}</span>
+                    <span className="demo-snippet">{highlight(result.snippet, searchedQuery)}</span>
                   </button>
                 </li>
               ))}
