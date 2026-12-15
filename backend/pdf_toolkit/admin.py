@@ -1,4 +1,5 @@
 from django.contrib import admin, messages
+from django.db.models import Exists, OuterRef
 
 from .extraction import index_document
 from .models import Document, Page
@@ -17,6 +18,21 @@ class ExtractionFailedFilter(admin.SimpleListFilter):
         return queryset
 
 
+class NoTextFilter(admin.SimpleListFilter):
+    title = "Extracted text"
+    parameter_name = "text_found"
+
+    def lookups(self, request, model_admin):
+        return [("no", "No text found")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "no":
+            # Documents that couldn't be read have their own filter.
+            pages_with_text = Page.objects.filter(document=OuterRef("pk")).exclude(text="")
+            return queryset.filter(index_error="").exclude(Exists(pages_with_text))
+        return queryset
+
+
 class PageInline(admin.TabularInline):
     model = Page
     fields = ["number", "text"]
@@ -31,7 +47,7 @@ class PageInline(admin.TabularInline):
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
     list_display = ["title", "page_count", "uploaded_at", "has_text"]
-    list_filter = [ExtractionFailedFilter]
+    list_filter = [ExtractionFailedFilter, NoTextFilter]
     search_fields = ["title"]
     readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error"]
     inlines = [PageInline]
