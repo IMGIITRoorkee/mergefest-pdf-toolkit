@@ -1,12 +1,56 @@
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
-
 // PDF.js parses PDFs in a web worker, and the app has to tell it where the
 // worker script is served from (see the README). Everything that touches
-// pdfjs-dist goes through this file, so tests can swap it for a fake.
-export function setWorkerSrc(src) {
-  GlobalWorkerOptions.workerSrc = src;
+
+export function createPdfjs(importPdfjs) {
+  let workerSrc;
+  let loaded = null;
+  let loading = null;
+
+  function load() {
+    if (!loading) {
+      loading = importPdfjs().then(
+        (pdfjs) => {
+          loaded = pdfjs;
+          if (workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
+          return pdfjs;
+        },
+        (error) => {
+          loading = null;
+          throw error;
+        },
+      );
+    }
+    return loading;
+  }
+
+  return {
+    setWorkerSrc(src) {
+      workerSrc = src;
+      if (loaded) loaded.GlobalWorkerOptions.workerSrc = src;
+    },
+
+    loadDocument(url) {
+      let task = null;
+      let destroyed = false;
+
+      const promise = load().then((pdfjs) => {
+        if (destroyed) throw new Error("Loading was cancelled");
+        task = pdfjs.getDocument({ url });
+        return task.promise;
+      });
+
+      return {
+        promise,
+        destroy() {
+          destroyed = true;
+          return task ? task.destroy() : Promise.resolve();
+        },
+      };
+    },
+  };
 }
 
-export function loadDocument(url) {
-  return getDocument({ url });
-}
+const pdfjs = createPdfjs(() => import("pdfjs-dist"));
+
+export const setWorkerSrc = pdfjs.setWorkerSrc;
+export const loadDocument = pdfjs.loadDocument;

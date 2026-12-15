@@ -91,6 +91,9 @@ jobs:
       - name: Build the demo
         run: npm run build:demo
 
+      - name: Check PDF.js is not in the first download
+        run: npm run check:bundle
+
   secrets:
     name: No secrets committed
     runs-on: ubuntu-latest
