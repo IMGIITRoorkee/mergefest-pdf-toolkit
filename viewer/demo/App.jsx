@@ -1,3 +1,4 @@
+import { highlight } from "./highlight.jsx";
 import React, { useEffect, useState } from "react";
 
 import { PdfThumbnail, PdfViewer } from "../src/index.js";
@@ -9,17 +10,6 @@ function formatDate(value) {
     month: "short",
     year: "numeric",
   });
-}
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function highlight(snippet, query) {
-  const trimmed = query.trim();
-  if (!trimmed) return snippet;
-  const regex = new RegExp(`(${escapeRegExp(trimmed)})`, "i");
-  return snippet
-    .split(regex)
-    .map((piece, index) => (index % 2 === 1 ? <mark key={index}>{piece}</mark> : piece));
 }
 export default function App() {
   const [notices, setNotices] = useState(null);
