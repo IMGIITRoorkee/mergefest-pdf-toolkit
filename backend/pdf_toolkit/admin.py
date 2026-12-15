@@ -4,6 +4,19 @@ from .extraction import index_document
 from .models import Document, Page
 
 
+class ExtractionFailedFilter(admin.SimpleListFilter):
+    title = "Text extraction"
+    parameter_name = "extraction_failed"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "Failed")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "yes":
+            return queryset.exclude(index_error="")
+        return queryset
+
+
 class PageInline(admin.TabularInline):
     model = Page
     fields = ["number", "text"]
@@ -18,6 +31,7 @@ class PageInline(admin.TabularInline):
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
     list_display = ["title", "page_count", "uploaded_at", "has_text"]
+    list_filter = [ExtractionFailedFilter]
     search_fields = ["title"]
     readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error"]
     inlines = [PageInline]
