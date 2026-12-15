@@ -87,9 +87,12 @@ describe("PdfViewer", () => {
   });
 
   it("links to the file for download", async () => {
-    render(<PdfViewer url="/notice.pdf" />);
+    const { container } = render(<PdfViewer url="/notice.pdf" />);
 
-    expect(await screen.findByText("Download")).toHaveAttribute("href", "/notice.pdf");
+    const download = await screen.findByText("Download");
+    expect(download).toHaveAttribute("href", "/notice.pdf");
+    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(5);
+    expect(download.querySelector("svg")).toHaveClass("ptk-icon");
   });
 
   it("says so when the PDF can't be opened", async () => {

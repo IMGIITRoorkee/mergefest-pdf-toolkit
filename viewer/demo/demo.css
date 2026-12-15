@@ -135,3 +135,21 @@ body {
   color: #59636e;
   text-align: center;
 }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .demo {
+    flex-direction: column;
+  }
+
+  .demo-sidebar {
+    width: auto;
+    max-height: 35vh;
+    flex: none;
+    border-right: 0;
+    border-bottom: 1px solid #d1d9e0;
+  }
+
+  .demo-main {
+    min-height: 0;
+  }
+}
