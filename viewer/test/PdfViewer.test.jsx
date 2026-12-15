@@ -4,18 +4,29 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import PdfViewer from "../src/PdfViewer.jsx";
-import { loadDocument } from "../src/pdfjs.js";
+import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
 import { fakePdf, loadingTask } from "./fakePdf.js";
 
-vi.mock("../src/pdfjs.js", () => ({ loadDocument: vi.fn() }));
+vi.mock("../src/pdfjs.js", () => ({
+  loadDocument: vi.fn(),
+  renderTextLayer: vi.fn(({ textContentSource, container }) => {
+    if (textContentSource) {
+      const span = document.createElement("span");
+      span.textContent = textContentSource;
+      container.appendChild(span);
+    }
+    return { promise: Promise.resolve(), cancel: vi.fn() };
+  }),
+}));
 
-const PAGE = { width: 600, height: 800 };
+const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
 let pdf;
 
 beforeEach(() => {
   pdf = fakePdf([PAGE, PAGE, PAGE]);
   loadDocument.mockReset();
+  renderTextLayer.mockClear();
   loadDocument.mockImplementation(() => loadingTask(pdf));
 });
 
@@ -38,6 +49,41 @@ describe("PdfViewer", () => {
     await screen.findByText("1 / 3");
 
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+  });
+
+  it("builds a text layer only for drawn pages near the screen", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 3");
+
+    await waitFor(() => expect(pdf.pages[0].streamTextContent).toHaveBeenCalled());
+    expect(pdf.pages[2].streamTextContent).not.toHaveBeenCalled();
+
+    const firstPage = document.querySelector('[data-page="1"]');
+    const textLayer = firstPage.querySelector(".textLayer");
+    expect(textLayer).toBeInTheDocument();
+    expect(textLayer).toHaveTextContent("Sample notice text");
+    expect(textLayer.style.getPropertyValue("--total-scale-factor")).toBe("1");
+  });
+
+  it("updates the text layer scale when zooming and handles scanned pages", async () => {
+    const user = userEvent.setup();
+    pdf = fakePdf([
+      { width: 600, height: 800, text: "Notice heading" },
+      { width: 600, height: 800, text: "" },
+    ]);
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    await waitFor(() => expect(renderTextLayer).toHaveBeenCalledTimes(2));
+    const scannedLayer = document.querySelector('[data-page="2"] .textLayer');
+    expect(scannedLayer).toBeInTheDocument();
+    expect(scannedLayer).toBeEmptyDOMElement();
+
+    await user.click(screen.getByLabelText("Zoom in"));
+    await waitFor(() => {
+      const firstLayer = document.querySelector('[data-page="1"] .textLayer');
+      expect(firstLayer.style.getPropertyValue("--total-scale-factor")).toBe("1.25");
+    });
   });
 
   it("moves between pages with the buttons", async () => {
