@@ -23,7 +23,7 @@ export default function PdfViewer(props) {
   return <Viewer key={props.url} {...props} />;
 }
 
-function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
+function Viewer({ url, fileName, initialPage = 1, onPageChange, className, style }) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
   const scrollRef = useRef(null);
@@ -114,6 +114,7 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
