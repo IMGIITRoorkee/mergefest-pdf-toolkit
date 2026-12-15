@@ -81,16 +81,13 @@ export function cappedPixelRatio(
 
 // The portion of a page (in page-local CSS pixels) currently inside viewportRect,
 // or null if the page is completely outside the viewport.
-export function visiblePageRect(pageRect, viewportRect, margin = 0) {
-  const rawLeft = Math.max(0, viewportRect.left - pageRect.left - margin);
-  const rawTop = Math.max(0, viewportRect.top - pageRect.top - margin);
-  const rawRight = Math.min(
-    pageRect.width,
-    viewportRect.left + viewportRect.width - pageRect.left + margin,
-  );
+export function visiblePageRect(pageRect, viewportRect) {
+  const rawLeft = Math.max(0, viewportRect.left - pageRect.left);
+  const rawTop = Math.max(0, viewportRect.top - pageRect.top);
+  const rawRight = Math.min(pageRect.width, viewportRect.left + viewportRect.width - pageRect.left);
   const rawBottom = Math.min(
     pageRect.height,
-    viewportRect.top + viewportRect.height - pageRect.top + margin,
+    viewportRect.top + viewportRect.height - pageRect.top,
   );
 
   if (rawRight <= rawLeft || rawBottom <= rawTop) return null;

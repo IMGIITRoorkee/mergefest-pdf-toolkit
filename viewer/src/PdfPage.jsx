@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
+import { renderTextLayer } from "./pdfjs.js";
 
 function releaseCanvas(canvas) {
   if (!canvas) return;
@@ -11,8 +12,10 @@ function releaseCanvas(canvas) {
 export default function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
+  const textLayerRef = useRef(null);
   const drawnAt = useRef(null);
   const tileDrawnAt = useRef(null);
+  const textBuiltAt = useRef(null);
   const [failed, setFailed] = useState(false);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
@@ -39,6 +42,9 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, ti
         // don't drop huge canvases). CSS then scales it to width x height.
         const viewport = page.getViewport({ scale: scale * baseRatio });
         const canvas = canvasRef.current;
+        // Resizing clears the canvas, so invalidate drawnAt immediately in
+        // case this render is cancelled before it finishes (e.g. zoom back).
+        drawnAt.current = null;
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
         task = page.render({ canvas, viewport });
@@ -72,6 +78,9 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, ti
 
     let cancelled = false;
     let task = null;
+    // Hide the stale overlay while redrawing so the base canvas shows cleanly
+    // underneath, and invalidate tileDrawnAt so scrolling back redraws it.
+    tileDrawnAt.current = null;
     if (tileCanvas) tileCanvas.style.visibility = "hidden";
 
     pdf
@@ -101,6 +110,38 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, ti
     };
   }, [pdf, number, scale, visible, overCap, ratio, tile]);
 
+  useEffect(() => {
+    if (!visible || textBuiltAt.current === scale) return undefined;
+
+    let cancelled = false;
+    let task = null;
+    pdf
+      .getPage(number)
+      .then((page) => {
+        if (cancelled) return undefined;
+        const container = textLayerRef.current;
+        if (!container) return undefined;
+        container.replaceChildren();
+        container.style.setProperty("--total-scale-factor", String(scale));
+        const viewport = page.getViewport({ scale });
+        const textContentSource = page.streamTextContent();
+        task = renderTextLayer({ textContentSource, container, viewport });
+        return task.promise.then(() => {
+          textBuiltAt.current = scale;
+        });
+      })
+      .catch((error) => {
+        if (!cancelled && error.name !== "AbortException") {
+          setFailed(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (task) task.cancel();
+    };
+  }, [pdf, number, scale, visible]);
+
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
       <canvas ref={canvasRef} style={{ width, height }} role="img" aria-label={`Page ${number}`} />
@@ -118,6 +159,7 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, ti
           }}
         />
       )}
+      <div ref={textLayerRef} className="textLayer" />
       {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
     </div>
   );

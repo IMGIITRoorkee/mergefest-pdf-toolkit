@@ -149,12 +149,12 @@ describe("visiblePageRect", () => {
     });
   });
 
-  it("applies margin and clamps to page bounds", () => {
-    expect(visiblePageRect(page, { left: 20, top: 110, width: 400, height: 800 }, 50)).toEqual({
+  it("clamps partial overlap to page bounds", () => {
+    expect(visiblePageRect(page, { left: -20, top: 60, width: 400, height: 800 })).toEqual({
       left: 0,
       top: 0,
-      width: 470,
-      height: 860,
+      width: 380,
+      height: 760,
     });
   });
 });

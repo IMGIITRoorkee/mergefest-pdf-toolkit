@@ -1,3 +1,5 @@
+@import "pdfjs-dist/web/pdf_viewer.css";
+
 .ptk-viewer {
   --ptk-background: #e4e6ea;
   --ptk-toolbar-background: #ffffff;
@@ -97,9 +99,14 @@
   display: block;
 }
 
+.ptk-page .textLayer {
+  z-index: 1;
+}
+
 .ptk-page-error {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
