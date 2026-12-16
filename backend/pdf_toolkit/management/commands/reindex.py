@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from pdf_toolkit.extraction import index_document
+from pdf_toolkit.extraction import schedule_extraction
 from pdf_toolkit.models import Document
 
 
@@ -15,12 +15,18 @@ class Command(BaseCommand):
         if ids:
             documents = documents.filter(pk__in=ids)
 
-        done = failed = 0
+        done = failed = queued = 0
         for document in documents.iterator():
-            if index_document(document):
+            result = schedule_extraction(document)
+            if result is None:
+                queued += 1
+            elif result:
                 done += 1
             else:
                 failed += 1
                 self.stderr.write(f"{document.pk} {document.title}: {document.index_error}")
 
-        self.stdout.write(f"Re-indexed {done} document(s), {failed} failed.")
+        if queued:
+            self.stdout.write(f"Queued extraction for {queued} document(s).")
+        else:
+            self.stdout.write(f"Re-indexed {done} document(s), {failed} failed.")

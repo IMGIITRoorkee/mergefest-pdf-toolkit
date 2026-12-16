@@ -3,7 +3,7 @@ from pathlib import Path
 from django.core.files import File
 from django.core.management.base import BaseCommand, CommandError
 
-from pdf_toolkit.extraction import index_document, read_title
+from pdf_toolkit.extraction import read_title, schedule_extraction
 from pdf_toolkit.models import Document
 
 
@@ -25,7 +25,10 @@ class Command(BaseCommand):
                 document = Document(title=title)
                 document.file.save(path.name, File(f), save=True)
 
-            if not index_document(document):
+            result = schedule_extraction(document)
+            if result is None:
+                self.stdout.write(f"{path.name}: added (extraction queued).")
+            elif not result:
                 self.stderr.write(f"{path.name}: added, but couldn't read it.")
                 self.stderr.write(f"  {document.index_error}")
             elif not document.has_text:
