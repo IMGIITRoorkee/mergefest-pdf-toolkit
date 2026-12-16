@@ -25,7 +25,7 @@
 }
 
 .ptk-viewer[data-theme="dark"] {
-  --ptk-background: #0d1117;
+  --ptk-background: #000000;
   --ptk-toolbar-background: #161b22;
   --ptk-text: #e6edf3;
   --ptk-muted-text: #8b949e;
@@ -41,7 +41,7 @@
 @media (prefers-color-scheme: dark) {
   .ptk-viewer[data-theme="auto"],
   .ptk-viewer:not([data-theme]) {
-    --ptk-background: #0d1117;
+    --ptk-background: #000000;
     --ptk-toolbar-background: #161b22;
     --ptk-text: #e6edf3;
     --ptk-muted-text: #8b949e;
