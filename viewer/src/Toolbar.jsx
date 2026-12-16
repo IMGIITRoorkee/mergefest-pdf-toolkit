@@ -38,6 +38,7 @@ export default function Toolbar({
   fileName,
   onPrevious,
   onNext,
+  onRotate,
   onZoomIn,
   onZoomOut,
 }) {
@@ -75,6 +76,17 @@ export default function Toolbar({
       ) : (
         <span className="ptk-spacer" />
       )}
+
+      <button
+        type="button"
+        className="ptk-button"
+        onClick={onRotate}
+        disabled={!ready}
+        aria-label="Rotate pages 90 degrees"
+        title="Rotate all pages 90° clockwise"
+      >
+        ↻
+      </button>
 
       <button
         type="button"

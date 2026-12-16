@@ -34,6 +34,26 @@ describe("layoutPages", () => {
     const layout = layoutPages([A4, landscape, A4], 1, 10);
     expect(layout.map((box) => box.top)).toEqual([10, 862, 1467]);
   });
+
+  it("lays out mixed portrait and landscape pages after rotation", () => {
+    const portrait = { width: 595, height: 842 };
+    const landscape = { width: 842, height: 595 };
+
+    // Dimensions after rotating every page by 90 degrees.
+    const rotatedSizes = [
+      { width: portrait.height, height: portrait.width },
+      { width: landscape.height, height: landscape.width },
+      { width: portrait.height, height: portrait.width },
+    ];
+
+    const layout = layoutPages(rotatedSizes, 1, 10);
+
+    expect(layout).toEqual([
+      { top: 10, width: 842, height: 595 },
+      { top: 615, width: 595, height: 842 },
+      { top: 1467, width: 842, height: 595 },
+    ]);
+  });
 });
 
 describe("currentPage", () => {

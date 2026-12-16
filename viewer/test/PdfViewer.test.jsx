@@ -45,6 +45,101 @@ describe("PdfViewer", () => {
     expect(loadDocument).toHaveBeenCalledWith("/notice.pdf");
   });
 
+  it("combines the PDF page's original rotation with user rotation", async () => {
+    const user = userEvent.setup();
+
+    pdf = fakePdf([
+      { width: 600, height: 800, text: "Rotated notice", rotate: 90 },
+    ]);
+
+    render(<PdfViewer url="/notice.pdf" />);
+
+    await screen.findByText("1 / 1");
+
+    // Original PDF rotation is 90 degrees.
+    await waitFor(() => {
+      expect(screen.getByLabelText("Page 1")).toHaveStyle({
+        width: "800px",
+        height: "600px",
+      });
+    });
+
+    // User rotates another 90 degrees.
+    await user.click(screen.getByLabelText("Rotate pages 90 degrees"));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Page 1")).toHaveStyle({
+        width: "600px",
+        height: "800px",
+      });
+    });
+
+    // PDF's original 90° + user's 90° = 180°.
+    const viewportCalls = pdf.pages[0].getViewport.mock.calls;
+
+    expect(
+      viewportCalls.some(([options]) => options.rotation === 180),
+    ).toBe(true);
+  });
+
+  it("returns pages to their original orientation after four rotations", async () => {
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    const rotate = screen.getByLabelText("Rotate pages 90 degrees");
+
+    for (let i = 0; i < 4; i += 1) {
+      await user.click(rotate);
+    }
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Page 1")).toHaveStyle({
+        width: "600px",
+        height: "800px",
+      });
+    });
+
+    expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("stays on the same page after rotation", async () => {
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 3");
+
+    await user.click(screen.getByLabelText("Next page"));
+    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("Rotate pages 90 degrees"));
+
+    await waitFor(() => {
+      expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    });
+  });
+
+  it("continues to zoom after rotating", async () => {
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    await user.click(screen.getByLabelText("Rotate pages 90 degrees"));
+
+    await user.click(screen.getByLabelText("Zoom in"));
+
+    expect(screen.getByText("125%")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Page 1")).toHaveStyle({
+        width: "1000px",
+        height: "750px",
+      });
+    });
+  });
+
   it("draws the pages near the screen", async () => {
     render(<PdfViewer url="/notice.pdf" />);
     await screen.findByText("1 / 3");
