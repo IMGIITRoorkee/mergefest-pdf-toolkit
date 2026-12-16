@@ -13,6 +13,12 @@ from .search import search_pages
 LIST_LIMIT = 50
 
 
+def thumbnail_version(document):
+    if not document.indexed_at:
+        return None
+    return str(int(document.indexed_at.timestamp() * 1_000_000))
+
+
 def login_required_if_set(view):
     """Apps that only show documents to logged-in users set PDF_TOOLKIT_LOGIN_REQUIRED."""
 
@@ -30,9 +36,10 @@ def thumbnail_url(document):
     if not document.thumbnail:
         return None
     url = reverse("pdf_toolkit:document-thumbnail", args=[document.pk])
-    if document.indexed_at:
+    version = thumbnail_version(document)
+    if version:
         # A new version number in the URL makes browsers fetch a replaced image.
-        return f"{url}?v={int(document.indexed_at.timestamp() * 1_000_000)}"
+        return f"{url}?v={version}"
     return url
 
 
@@ -88,7 +95,11 @@ def document_thumbnail(request, pk):
         # Images behind a login must not be kept by browser or shared caches.
         response["Cache-Control"] = "private, no-store"
     else:
-        response["Cache-Control"] = "public, max-age=31536000, immutable"
+        version = thumbnail_version(document)
+        if version is not None and request.GET.get("v") == version:
+            response["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response["Cache-Control"] = "public, max-age=0, must-revalidate"
     return response
 
 

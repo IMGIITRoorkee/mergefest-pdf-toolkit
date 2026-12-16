@@ -73,9 +73,10 @@ setWorkerSrc(workerSrc);
   <PdfViewer url="/api/pdf/documents/12/file/" initialPage={2} onPageChange={(page) => {}} />
 </div>
 
+// document is one item from GET /api/pdf/documents/.
 <PdfThumbnail
-  url="/api/pdf/documents/12/file/"
-  thumbnailUrl="/api/pdf/documents/12/thumbnail/"
+  url={document.fileUrl}
+  thumbnailUrl={document.thumbnailUrl}
   width={120}
 />
 ```

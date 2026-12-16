@@ -42,9 +42,24 @@ def make_thumbnail(document):
         logger.warning("Could not draw %s (document %s): %s", document.file.name, document.pk, exc)
         data = None
 
-    # Remove the old image first so replaced files don't pile up in storage.
-    document.thumbnail.delete(save=False)
+    old_name = document.thumbnail.name
+    storage = document.thumbnail.storage
+    new_name = ""
     if data is not None:
-        document.thumbnail.save(f"{document.pk}.jpg", ContentFile(data), save=False)
+        field = document._meta.get_field("thumbnail")
+        requested_name = field.generate_filename(document, f"{document.pk}.jpg")
+        try:
+            new_name = storage.save(requested_name, ContentFile(data))
+        except Exception as exc:
+            logger.warning("Could not save thumbnail for document %s: %s", document.pk, exc)
+
+    # Update the model before removing the previous image. If the new save
+    # failed, leave the document without a stale preview and keep indexing.
+    document.thumbnail.name = new_name
     document.save(update_fields=["thumbnail"])
-    return data is not None
+    if old_name and old_name != new_name:
+        try:
+            storage.delete(old_name)
+        except Exception as exc:
+            logger.warning("Could not delete old thumbnail for document %s: %s", document.pk, exc)
+    return bool(new_name)

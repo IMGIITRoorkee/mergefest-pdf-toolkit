@@ -44,6 +44,19 @@ it("shows a server thumbnail without requesting the PDF", () => {
   expect(loadDocument).not.toHaveBeenCalled();
 });
 
+it("sizes the thumbnail box to a landscape server image", () => {
+  const { container } = render(
+    <PdfThumbnail url="/notice.pdf" thumbnailUrl="/notice.jpg" width={100} />,
+  );
+  const image = container.querySelector("img");
+  Object.defineProperty(image, "naturalWidth", { configurable: true, value: 240 });
+  Object.defineProperty(image, "naturalHeight", { configurable: true, value: 170 });
+
+  fireEvent.load(image);
+
+  expect(container.querySelector(".ptk-thumbnail")).toHaveStyle({ height: "71px" });
+});
+
 it("falls back to the PDF if the server thumbnail fails", async () => {
   const pdf = fakePdf([{ width: 595, height: 842 }]);
   loadDocument.mockImplementation(() => loadingTask(pdf));

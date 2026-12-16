@@ -60,12 +60,31 @@ def test_document_file_missing_on_disk(client, fee):
 
 
 def test_document_thumbnail(client, fee):
-    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[fee.pk]))
+    version = int(fee.indexed_at.timestamp() * 1_000_000)
+    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[fee.pk]), {"v": version})
 
     assert response.status_code == 200
     assert response["Content-Type"] == "image/jpeg"
     assert response["Cache-Control"] == "public, max-age=31536000, immutable"
     assert b"".join(response.streaming_content).startswith(b"\xff\xd8")
+
+
+def test_document_thumbnail_without_current_version_must_revalidate(client, fee):
+    url = reverse("pdf_toolkit:document-thumbnail", args=[fee.pk])
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "public, max-age=0, must-revalidate"
+
+
+def test_document_thumbnail_with_stale_version_must_revalidate(client, fee):
+    url = reverse("pdf_toolkit:document-thumbnail", args=[fee.pk])
+
+    response = client.get(url, {"v": "old"})
+
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "public, max-age=0, must-revalidate"
 
 
 def test_document_without_thumbnail_has_null_url(client, db):

@@ -12,6 +12,7 @@ export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120,
   const [failedThumbnailUrl, setFailedThumbnailUrl] = useState(null);
 
   const showThumbnail = page === 1 && Boolean(thumbnailUrl) && failedThumbnailUrl !== thumbnailUrl;
+  const [thumbnailSize, setThumbnailSize] = useState(null);
   const { pdf, error } = useDocument(inView && !showThumbnail ? url : null);
   const number = pdf ? Math.min(page, pdf.numPages) : page;
   const [loaded, setLoaded] = useState({ pdf: null, number: null, size: null });
@@ -31,7 +32,10 @@ export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120,
   const size = pdf && loaded.pdf === pdf && loaded.number === number ? loaded.size : null;
   const scale = size ? width / size.width : null;
   // A4 proportions until the real size is known.
-  const height = size ? Math.floor(size.height * scale) : Math.round(width * Math.SQRT2);
+  const serverSize = thumbnailSize?.url === thumbnailUrl ? thumbnailSize : null;
+  const height = showThumbnail && serverSize
+    ? Math.round((width * serverSize.height) / serverSize.width)
+    : size ? Math.floor(size.height * scale) : Math.round(width * Math.SQRT2);
 
   return (
     <div
@@ -44,6 +48,12 @@ export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120,
           className="ptk-thumbnail-image"
           src={thumbnailUrl}
           alt=""
+          onLoad={(event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (naturalWidth && naturalHeight) {
+              setThumbnailSize({ url: thumbnailUrl, width: naturalWidth, height: naturalHeight });
+            }
+          }}
           onError={() => setFailedThumbnailUrl(thumbnailUrl)}
         />
       )}

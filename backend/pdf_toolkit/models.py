@@ -11,6 +11,7 @@ class Document(models.Model):
     thumbnail = models.FileField(
         upload_to="pdf_toolkit/thumbnails/%Y/%m/",
         blank=True,
+        editable=False,
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
     page_count = models.PositiveIntegerField(default=0)
