@@ -33,9 +33,12 @@ export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120,
   const scale = size ? width / size.width : null;
   // A4 proportions until the real size is known.
   const serverSize = thumbnailSize?.url === thumbnailUrl ? thumbnailSize : null;
-  const height = showThumbnail && serverSize
-    ? Math.round((width * serverSize.height) / serverSize.width)
-    : size ? Math.floor(size.height * scale) : Math.round(width * Math.SQRT2);
+  const height =
+    showThumbnail && serverSize
+      ? Math.round((width * serverSize.height) / serverSize.width)
+      : size
+        ? Math.floor(size.height * scale)
+        : Math.round(width * Math.SQRT2);
 
   return (
     <div
