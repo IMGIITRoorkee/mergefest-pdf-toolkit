@@ -42,7 +42,8 @@ function Viewer({
   style,
 }) {
   const { pdf, error } = useDocument(url);
-  const pageSizes = usePageSizes(pdf);
+  const [rotation, setRotation] = useState(0);
+  const pageSizes = usePageSizes(pdf, rotation);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
   const scrollRef = useRef(null);
@@ -102,6 +103,11 @@ function Viewer({
     setScale(newScale);
   }
 
+  function handleRotate() {
+    pendingPage.current = page;
+    setRotation((current) => (current + 90) % 360);
+  }
+
   // Only moves the scroll position. The scroll event that follows updates
   // the page number.
   useLayoutEffect(() => {
@@ -143,6 +149,7 @@ function Viewer({
               visible={isVisible}
               tile={tile}
               style={{ marginBottom: PAGE_GAP }}
+              rotation={rotation}
             />
           );
         })}
@@ -169,6 +176,7 @@ function Viewer({
         fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
+        onRotate={handleRotate}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
       />
