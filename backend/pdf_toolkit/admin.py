@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 from django.db.models import Exists, OuterRef
 
-from .extraction import index_document
+from .extraction import schedule_extraction, use_celery
 from .models import Document, Page
 
 
@@ -46,10 +46,16 @@ class PageInline(admin.TabularInline):
 
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
-    list_display = ["title", "page_count", "uploaded_at", "has_text"]
-    list_filter = [ExtractionFailedFilter, NoTextFilter]
+    list_display = ["title", "extraction_status", "page_count", "uploaded_at", "has_text"]
+    list_filter = ["extraction_status", ExtractionFailedFilter, NoTextFilter]
     search_fields = ["title"]
-    readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error"]
+    readonly_fields = [
+        "extraction_status",
+        "page_count",
+        "uploaded_at",
+        "indexed_at",
+        "index_error",
+    ]
     inlines = [PageInline]
     actions = ["reindex"]
 
@@ -60,7 +66,14 @@ class DocumentAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if "file" in form.changed_data:
-            if not index_document(obj):
+            result = schedule_extraction(obj)
+            if result is None:
+                self.message_user(
+                    request,
+                    "Saved. Text extraction is running in the background.",
+                    messages.INFO,
+                )
+            elif not result:
                 self.message_user(
                     request,
                     f"Saved, but the text couldn't be read: {obj.index_error}",
@@ -69,7 +82,19 @@ class DocumentAdmin(admin.ModelAdmin):
 
     @admin.action(description="Extract the text again")
     def reindex(self, request, queryset):
-        failed = [doc.title for doc in queryset if not index_document(doc)]
+        if use_celery():
+            count = 0
+            for doc in queryset:
+                schedule_extraction(doc)
+                count += 1
+            self.message_user(
+                request,
+                f"Queued text extraction for {count} document(s).",
+                messages.INFO,
+            )
+            return
+
+        failed = [doc.title for doc in queryset if not schedule_extraction(doc)]
         if failed:
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
         else:
