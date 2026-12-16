@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 
 import { ZOOM_STEPS } from "./layout.js";
 
@@ -28,6 +28,21 @@ function DownloadIcon() {
   );
 }
 
+function SearchIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="m10.5 10.5 3.5 3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export default function Toolbar({
   title,
   compact = false,
@@ -36,13 +51,50 @@ export default function Toolbar({
   scale,
   downloadUrl,
   fileName,
+  searchOpen = false,
+  searchFocusKey = 0,
+  searchQuery = "",
+  matchCount = 0,
+  activeMatch = 0,
+  searching = false,
   onPrevious,
   onNext,
   onZoomIn,
   onZoomOut,
+  onOpenSearch,
+  onCloseSearch,
+  onSearchQueryChange,
+  onNextMatch,
+  onPreviousMatch,
 }) {
   const ready = pageCount > 0;
   const downloadName = sanitizeFileName(fileName);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (searchOpen && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [searchOpen, searchFocusKey]);
+
+  function handleSearchKeyDown(event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.shiftKey) onPreviousMatch?.();
+      else onNextMatch?.();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onCloseSearch?.();
+    }
+  }
+
+  let matchLabel = "";
+  if (searchQuery.trim()) {
+    if (matchCount > 0) matchLabel = `${activeMatch} of ${matchCount}`;
+    else if (searching) matchLabel = "Searching…";
+    else matchLabel = "No matches";
+  }
 
   return (
     <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
@@ -98,6 +150,18 @@ export default function Toolbar({
         +
       </button>
 
+      <button
+        type="button"
+        className="ptk-button"
+        onClick={searchOpen ? onCloseSearch : onOpenSearch}
+        disabled={!ready}
+        aria-label="Find in document"
+        aria-expanded={searchOpen}
+        title="Find in document"
+      >
+        <SearchIcon />
+      </button>
+
       {downloadUrl &&
         (compact ? (
           <a
@@ -114,6 +178,53 @@ export default function Toolbar({
             Download
           </a>
         ))}
+
+      {searchOpen && (
+        <div className="ptk-search-bar" role="search">
+          <input
+            ref={inputRef}
+            type="search"
+            className="ptk-search-input"
+            value={searchQuery}
+            onChange={(event) => onSearchQueryChange?.(event.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder="Find in document"
+            aria-label="Find in document"
+          />
+          <span className="ptk-search-count" aria-live="polite">
+            {matchLabel}
+          </span>
+          <button
+            type="button"
+            className="ptk-button"
+            onClick={onPreviousMatch}
+            disabled={matchCount === 0}
+            aria-label="Previous match"
+            title="Previous match"
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="ptk-button"
+            onClick={onNextMatch}
+            disabled={matchCount === 0}
+            aria-label="Next match"
+            title="Next match"
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className="ptk-button"
+            onClick={onCloseSearch}
+            aria-label="Close search"
+            title="Close search"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

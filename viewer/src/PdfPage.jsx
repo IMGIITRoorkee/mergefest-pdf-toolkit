@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
+import { highlightTextLayer } from "./useDocumentSearch.js";
+
+const EMPTY_MATCHES = [];
 
 function releaseCanvas(canvas) {
   if (!canvas) return;
@@ -9,13 +12,25 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
-export default function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
+export default function PdfPage({
+  pdf,
+  number,
+  width,
+  height,
+  scale,
+  visible,
+  tile,
+  matches = EMPTY_MATCHES,
+  activePageMatchIndex = -1,
+  style,
+}) {
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
   const textLayerRef = useRef(null);
   const drawnAt = useRef(null);
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
+  const [textVersion, setTextVersion] = useState(0);
   const [failed, setFailed] = useState(false);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
@@ -128,6 +143,7 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, ti
         task = renderTextLayer({ textContentSource, container, viewport });
         return task.promise.then(() => {
           textBuiltAt.current = scale;
+          if (!cancelled) setTextVersion((v) => v + 1);
         });
       })
       .catch((error) => {
@@ -141,6 +157,11 @@ export default function PdfPage({ pdf, number, width, height, scale, visible, ti
       if (task) task.cancel();
     };
   }, [pdf, number, scale, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    highlightTextLayer(textLayerRef.current, matches, activePageMatchIndex);
+  }, [visible, textVersion, matches, activePageMatchIndex]);
 
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>

@@ -90,7 +90,9 @@ export default function App() {
                   <button
                     type="button"
                     className="demo-result"
-                    onClick={() => setOpen({ notice: result.document, page: result.page })}
+                    onClick={() =>
+                      setOpen({ notice: result.document, page: result.page, query: query.trim() })
+                    }
                   >
                     <strong>{result.document.title}</strong>
                     <span className="demo-meta">Page {result.page}</span>
@@ -131,11 +133,12 @@ export default function App() {
       <main className="demo-main">
         {open ? (
           <PdfViewer
-            key={`${open.notice.id}-${open.page}`}
+            key={`${open.notice.id}-${open.page}-${open.query || ""}`}
             url={open.notice.fileUrl}
             title={open.notice.title}
             fileName={open.notice.title}
             initialPage={open.page}
+            initialQuery={open.query}
           />
         ) : (
           <p className="demo-empty">{notices ? "No notices yet." : ""}</p>

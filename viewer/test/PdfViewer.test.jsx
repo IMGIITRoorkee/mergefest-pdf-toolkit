@@ -532,4 +532,88 @@ describe("PdfViewer", () => {
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
   });
+
+  describe("find in document", () => {
+    it("highlights matches on every page and steps through them in order with Next and Previous", async () => {
+      const user = userEvent.setup();
+      pdf = fakePdf([
+        { width: 600, height: 800, text: "Hostel fee notice for autumn" },
+        { width: 600, height: 800, text: "Mess fee details" },
+        { width: 600, height: 800, text: "Unrelated notice" },
+      ]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("1 / 3");
+
+      await user.click(screen.getByRole("button", { name: "Find in document" }));
+      const input = screen.getByRole("searchbox", { name: "Find in document" });
+      await user.type(input, "fee");
+
+      expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+      let marks = document.querySelectorAll("mark.ptk-highlight");
+      expect(marks).toHaveLength(2);
+      expect(marks[0]).toHaveTextContent("fee");
+      expect(marks[0]).toHaveClass("ptk-highlight-current");
+
+      await user.click(screen.getByRole("button", { name: "Next match" }));
+      expect(screen.getByText("2 of 2")).toBeInTheDocument();
+      marks = document.querySelectorAll("mark.ptk-highlight");
+      expect(marks[1]).toHaveClass("ptk-highlight-current");
+      expect(marks[0]).not.toHaveClass("ptk-highlight-current");
+
+      await user.click(screen.getByRole("button", { name: "Previous match" }));
+      expect(screen.getByText("1 of 2")).toBeInTheDocument();
+      marks = document.querySelectorAll("mark.ptk-highlight");
+      expect(marks[0]).toHaveClass("ptk-highlight-current");
+    });
+
+    it("finds matches on undrawn pages in a 300-page PDF and scrolls to them", async () => {
+      const user = userEvent.setup();
+      const pages = Array.from({ length: 300 }, (_, i) => ({
+        width: 600,
+        height: 800,
+        text: i === 249 ? "Special convocation schedule" : `Page ${i + 1} routine text`,
+      }));
+      pdf = fakePdf(pages);
+
+      render(<PdfViewer url="/large.pdf" />);
+      await screen.findByText("1 / 300");
+
+      await user.click(screen.getByRole("button", { name: "Find in document" }));
+      await user.type(screen.getByRole("searchbox", { name: "Find in document" }), "convocation");
+
+      expect(await screen.findByText("1 of 1")).toBeInTheDocument();
+      expect(screen.getByText("250 / 300")).toBeInTheDocument();
+      await waitFor(() => {
+        const mark = document.querySelector('[data-page="250"] mark.ptk-highlight');
+        expect(mark).not.toBeNull();
+        expect(mark).toHaveTextContent("convocation");
+      });
+    });
+
+    it("keeps highlights aligned across zoom levels and opens with initialQuery", async () => {
+      const user = userEvent.setup();
+      pdf = fakePdf([
+        { width: 600, height: 800, text: "First page" },
+        { width: 600, height: 800, text: "Library fine deadline" },
+      ]);
+
+      render(<PdfViewer url="/notice.pdf" initialPage={2} initialQuery="deadline" />);
+
+      expect(await screen.findByText("1 of 1")).toBeInTheDocument();
+      expect(screen.getByText("2 / 2")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(document.querySelector('[data-page="2"] mark.ptk-highlight')).toHaveTextContent(
+          "deadline",
+        );
+      });
+
+      await user.click(screen.getByLabelText("Zoom in"));
+      await waitFor(() => {
+        expect(document.querySelector('[data-page="2"] mark.ptk-highlight')).toHaveTextContent(
+          "deadline",
+        );
+      });
+    });
+  });
 });
