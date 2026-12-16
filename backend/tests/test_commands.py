@@ -78,3 +78,12 @@ def test_add_pdfs_dry_run(db, capsys):
     out = capsys.readouterr().out
     assert "Would add:" in out
     assert Document.objects.count() == 0
+
+def test_add_pdfs_skips_duplicates(db, tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    copy_sample("library-rules.pdf", sub)
+
+    call_command("add_pdfs", str(tmp_path), str(sub), str(sub / "library-rules.pdf"))
+
+    assert Document.objects.count() == 1

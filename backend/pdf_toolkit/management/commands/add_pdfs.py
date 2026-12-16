@@ -20,14 +20,24 @@ class Command(BaseCommand):
 
     def collect_pdfs(self, paths):
         pdfs = []
+        seen = set()
         for path in paths:
             if path.is_dir():
-                found = [p for p in path.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"]
-                pdfs.extend(sorted(found))
+                candidates = sorted(
+                    p
+                    for p in path.rglob("*")
+                    if p.is_file() and p.suffix.lower() == ".pdf"
+                )
             elif path.is_file() and path.suffix.lower() == ".pdf":
-                pdfs.append(path)
+                candidates = [path]
             else:
                 raise CommandError(f"Not a PDF file or folder: {path}")
+
+            for candidate in candidates:
+                key = candidate.resolve()
+                if key not in seen:
+                    seen.add(key)
+                    pdfs.append(candidate)
         return pdfs
 
     def handle(self, *args, paths, **options):
