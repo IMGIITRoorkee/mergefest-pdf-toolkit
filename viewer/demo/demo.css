@@ -33,6 +33,27 @@ body {
   background: #f6f8fa;
 }
 
+@media (max-width: 600px) {
+  .demo {
+    flex-direction: row;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .demo-sidebar {
+    width: 340px;
+    flex: 0 0 340px;
+    min-width: 340px;
+  }
+
+  .demo-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
 .demo-sidebar h1 {
   margin: 0 0 12px;
   font-size: 20px;
@@ -134,22 +155,4 @@ body {
   padding: 48px;
   color: #59636e;
   text-align: center;
-}
-
-@media (max-width: 700px) and (orientation: portrait) {
-  .demo {
-    flex-direction: column;
-  }
-
-  .demo-sidebar {
-    width: auto;
-    max-height: 35vh;
-    flex: none;
-    border-right: 0;
-    border-bottom: 1px solid #d1d9e0;
-  }
-
-  .demo-main {
-    min-height: 0;
-  }
 }

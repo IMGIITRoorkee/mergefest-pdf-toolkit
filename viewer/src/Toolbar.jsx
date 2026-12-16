@@ -2,17 +2,30 @@ import React from "react";
 
 import { ZOOM_STEPS } from "./layout.js";
 
+function sanitizeFileName(name) {
+  if (typeof name !== "string") return undefined;
+  const cleaned = Array.from(name, (ch) => (ch.charCodeAt(0) < 32 ? "-" : ch))
+    .join("")
+    .replace(/[<>:"/\\|?*]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
+}
+
 export default function Toolbar({
   page,
   pageCount,
   scale,
   downloadUrl,
+  fileName,
   onPrevious,
   onNext,
   onZoomIn,
   onZoomOut,
 }) {
   const ready = pageCount > 0;
+  const downloadName = sanitizeFileName(fileName);
 
   return (
     <div className="ptk-toolbar">
@@ -75,7 +88,7 @@ export default function Toolbar({
       </div>
 
       {downloadUrl && (
-        <a className="ptk-button ptk-download" href={downloadUrl} download>
+        <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
           <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
             <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
           </svg>
