@@ -1,10 +1,13 @@
+import importlib.util
 import logging
 
-from django.db import transaction
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Page
+from .models import Document, Page
 
 logger = logging.getLogger(__name__)
 
@@ -113,32 +116,115 @@ def read_title(fileobj):
     return title or None
 
 
-def index_document(document):
+def use_celery():
+    """Return True if Celery background extraction is enabled.
+
+    Raises ImproperlyConfigured if PDF_TOOLKIT_USE_CELERY is True but Celery
+    is not installed.
+    """
+    enabled = bool(getattr(settings, "PDF_TOOLKIT_USE_CELERY", False))
+    if enabled and importlib.util.find_spec("celery") is None:
+        raise ImproperlyConfigured(
+            "PDF_TOOLKIT_USE_CELERY is True, but celery is not installed. "
+            "Install django-pdf-toolkit[celery]."
+        )
+    return enabled
+
+
+def index_document(document, expected_version=None):
     """Extract the document's text page by page and store it for search.
 
     Returns True if it worked. A broken PDF is logged and saved on the
     document as index_error instead of raising, so one bad upload doesn't
-    stop the rest.
+    stop the rest. When expected_version is given, stale runs abort without
+    overwriting newer uploads.
     """
+    if expected_version is not None:
+        claimed = Document.objects.filter(
+            pk=document.pk,
+            extraction_version=expected_version,
+        ).update(
+            extraction_status=Document.ExtractionStatus.BEING_READ,
+            index_error="",
+        )
+        if not claimed:
+            logger.info(
+                "Skipping stale or deleted document %s (expected version %s).",
+                document.pk,
+                expected_version,
+            )
+            return False
+
     try:
         with document.file.open("rb") as f:
             texts, ocr_pages = _extract_pages(f)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
-        document.index_error = str(exc) or exc.__class__.__name__
-        document.indexed_at = timezone.now()
-        document.save(update_fields=["index_error", "indexed_at"])
+        error_msg = str(exc) or exc.__class__.__name__
+        with transaction.atomic():
+            locked = Document.objects.select_for_update().filter(pk=document.pk).first()
+            if locked is None or (
+                expected_version is not None and locked.extraction_version != expected_version
+            ):
+                return False
+            locked.index_error = error_msg
+            locked.indexed_at = timezone.now()
+            locked.extraction_status = Document.ExtractionStatus.FAILED
+            locked.save(update_fields=["index_error", "indexed_at", "extraction_status"])
+        document.index_error = error_msg
+        document.indexed_at = locked.indexed_at
+        document.extraction_status = Document.ExtractionStatus.FAILED
         return False
 
     with transaction.atomic():
-        document.pages.all().delete()
+        locked = Document.objects.select_for_update().filter(pk=document.pk).first()
+        if locked is None or (
+            expected_version is not None and locked.extraction_version != expected_version
+        ):
+            logger.info(
+                "Discarding extraction result for stale or deleted document %s (version %s).",
+                document.pk,
+                expected_version,
+            )
+            return False
+        locked.pages.all().delete()
         Page.objects.bulk_create(
-            Page(document=document, number=number, text=text)
+            Page(document=locked, number=number, text=text)
             for number, text in enumerate(texts, start=1)
         )
-        document.page_count = len(texts)
-        document.index_error = ""
-        document.indexed_at = timezone.now()
-        document.save(update_fields=["page_count", "index_error", "indexed_at"])
+        locked.page_count = len(texts)
+        locked.index_error = ""
+        locked.indexed_at = timezone.now()
+        locked.extraction_status = Document.ExtractionStatus.DONE
+        locked.save(
+            update_fields=["page_count", "index_error", "indexed_at", "extraction_status"]
+        )
+
+    document.page_count = locked.page_count
+    document.index_error = ""
+    document.indexed_at = locked.indexed_at
+    document.extraction_status = Document.ExtractionStatus.DONE
     document._ocr_pages = ocr_pages
     return True
+
+
+def schedule_extraction(document):
+    """Bump extraction_version and run extraction either via Celery or inline."""
+    from .tasks import index_document_task
+
+    celery_enabled = use_celery()
+
+    Document.objects.filter(pk=document.pk).update(
+        extraction_version=models.F("extraction_version") + 1,
+        extraction_status=Document.ExtractionStatus.WAITING,
+        index_error="",
+    )
+    document.refresh_from_db(fields=["extraction_version", "extraction_status", "index_error"])
+
+    if celery_enabled:
+        doc_id = document.pk
+        version = document.extraction_version
+        transaction.on_commit(lambda: index_document_task.delay(doc_id, version))
+        return None
+
+    return index_document(document, expected_version=document.extraction_version)
