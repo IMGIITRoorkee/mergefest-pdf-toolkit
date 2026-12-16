@@ -1,4 +1,4 @@
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist";
 
 // PDF.js parses PDFs in a web worker, and the app has to tell it where the
 // worker script is served from (see the README). Everything that touches
@@ -9,4 +9,12 @@ export function setWorkerSrc(src) {
 
 export function loadDocument(url) {
   return getDocument({ url });
+}
+
+export function renderTextLayer({ textContentSource, container, viewport }) {
+  const layer = new TextLayer({ textContentSource, container, viewport });
+  return {
+    promise: layer.render(),
+    cancel: () => layer.cancel(),
+  };
 }
