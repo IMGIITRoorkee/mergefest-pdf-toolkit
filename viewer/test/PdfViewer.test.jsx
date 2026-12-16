@@ -3,19 +3,31 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cappedPixelRatio, MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS } from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
-import { loadDocument } from "../src/pdfjs.js";
+import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
 import { fakePdf, loadingTask } from "./fakePdf.js";
 
-vi.mock("../src/pdfjs.js", () => ({ loadDocument: vi.fn() }));
+vi.mock("../src/pdfjs.js", () => ({
+  loadDocument: vi.fn(),
+  renderTextLayer: vi.fn(({ textContentSource, container }) => {
+    if (textContentSource) {
+      const span = document.createElement("span");
+      span.textContent = textContentSource;
+      container.appendChild(span);
+    }
+    return { promise: Promise.resolve(), cancel: vi.fn() };
+  }),
+}));
 
-const PAGE = { width: 600, height: 800 };
+const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
 let pdf;
 
 beforeEach(() => {
   pdf = fakePdf([PAGE, PAGE, PAGE]);
   loadDocument.mockReset();
+  renderTextLayer.mockClear();
   loadDocument.mockImplementation(() => loadingTask(pdf));
 });
 
@@ -38,6 +50,41 @@ describe("PdfViewer", () => {
     await screen.findByText("1 / 3");
 
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+  });
+
+  it("builds a text layer only for drawn pages near the screen", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 3");
+
+    await waitFor(() => expect(pdf.pages[0].streamTextContent).toHaveBeenCalled());
+    expect(pdf.pages[2].streamTextContent).not.toHaveBeenCalled();
+
+    const firstPage = document.querySelector('[data-page="1"]');
+    const textLayer = firstPage.querySelector(".textLayer");
+    expect(textLayer).toBeInTheDocument();
+    expect(textLayer).toHaveTextContent("Sample notice text");
+    expect(textLayer.style.getPropertyValue("--total-scale-factor")).toBe("1");
+  });
+
+  it("updates the text layer scale when zooming and handles scanned pages", async () => {
+    const user = userEvent.setup();
+    pdf = fakePdf([
+      { width: 600, height: 800, text: "Notice heading" },
+      { width: 600, height: 800, text: "" },
+    ]);
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    await waitFor(() => expect(renderTextLayer).toHaveBeenCalledTimes(2));
+    const scannedLayer = document.querySelector('[data-page="2"] .textLayer');
+    expect(scannedLayer).toBeInTheDocument();
+    expect(scannedLayer).toBeEmptyDOMElement();
+
+    await user.click(screen.getByLabelText("Zoom in"));
+    await waitFor(() => {
+      const firstLayer = document.querySelector('[data-page="1"] .textLayer');
+      expect(firstLayer.style.getPropertyValue("--total-scale-factor")).toBe("1.25");
+    });
   });
 
   it("moves between pages with the buttons", async () => {
@@ -89,7 +136,21 @@ describe("PdfViewer", () => {
   it("links to the file for download", async () => {
     render(<PdfViewer url="/notice.pdf" />);
 
-    expect(await screen.findByText("Download")).toHaveAttribute("href", "/notice.pdf");
+    const link = await screen.findByText("Download");
+    expect(link).toHaveAttribute("href", "/notice.pdf");
+    expect(link).toHaveAttribute("download", "");
+  });
+
+  it("uses fileName for the downloaded file and replaces invalid characters", async () => {
+    const { rerender } = render(<PdfViewer url="/notice.pdf" fileName="Hostel fee notice" />);
+
+    expect(await screen.findByText("Download")).toHaveAttribute(
+      "download",
+      "Hostel fee notice.pdf",
+    );
+
+    rerender(<PdfViewer url="/notice.pdf" fileName="Exam: autumn 2026/27.pdf" />);
+    expect(screen.getByText("Download")).toHaveAttribute("download", "Exam- autumn 2026-27.pdf");
   });
 
   it("says so when the PDF can't be opened", async () => {
@@ -137,5 +198,206 @@ describe("PdfViewer", () => {
 
     rerender(<PdfViewer url="/notice.pdf" theme="light" />);
     expect(container.firstChild).toHaveAttribute("data-theme", "light");
+  });
+
+  it("caps base canvas and draws a sharp visible-slice overlay at 400% on 3x DPR", async () => {
+    const originalDpr = window.devicePixelRatio;
+    window.devicePixelRatio = 3;
+    const user = userEvent.setup();
+    try {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+
+      // Step up from 100% -> 125% -> 150% -> 200% -> 300% -> 400%.
+      for (let i = 0; i < 5; i += 1) {
+        await user.click(screen.getByLabelText("Zoom in"));
+      }
+      expect(screen.getByText("400%")).toBeInTheDocument();
+
+      await waitFor(() => {
+        const tile = document.querySelector(".ptk-page-tile");
+        expect(tile).not.toBeNull();
+        expect(tile.width).toBeGreaterThan(0);
+      });
+
+      const baseCanvas = screen.getByLabelText("Page 1");
+      expect(baseCanvas.width * baseCanvas.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+      expect(Math.max(baseCanvas.width, baseCanvas.height)).toBeLessThanOrEqual(
+        MAX_CANVAS_DIMENSION,
+      );
+
+      const tileCanvas = document.querySelector(".ptk-page-tile");
+      const expectedTileRatio = cappedPixelRatio(800, 800 - 12, 3);
+      expect(tileCanvas.width).toBe(Math.floor(800 * expectedTileRatio));
+      expect(tileCanvas.height).toBe(Math.floor((800 - 12) * expectedTileRatio));
+      expect(tileCanvas.width * tileCanvas.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+      expect(Math.max(tileCanvas.width, tileCanvas.height)).toBeLessThanOrEqual(
+        MAX_CANVAS_DIMENSION,
+      );
+
+      const transformCall = pdf.pages[0].render.mock.calls.find(([opts]) =>
+        Array.isArray(opts.transform),
+      );
+      expect(transformCall).toBeDefined();
+      expect(transformCall[0].transform).toEqual([1, 0, 0, 1, 0, 0]);
+    } finally {
+      window.devicePixelRatio = originalDpr;
+    }
+  });
+
+  it("cancels in-flight tile renders when scrolling to a new part of the page", async () => {
+    const originalDpr = window.devicePixelRatio;
+    window.devicePixelRatio = 3;
+    const user = userEvent.setup();
+    try {
+      const tasks = [];
+      pdf.pages[0].render.mockImplementation((opts) => {
+        if (opts.transform) {
+          let resolve;
+          const promise = new Promise((r) => {
+            resolve = r;
+          });
+          const task = { promise, cancel: vi.fn(), resolve };
+          tasks.push(task);
+          return task;
+        }
+        return { promise: Promise.resolve(), cancel: vi.fn() };
+      });
+
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      for (let i = 0; i < 5; i += 1) {
+        await user.click(screen.getByLabelText("Zoom in"));
+      }
+
+      await waitFor(() => expect(tasks.length).toBeGreaterThanOrEqual(1));
+      const beforeScroll = tasks.length;
+      const activeTask = tasks[beforeScroll - 1];
+
+      const scroller = document.querySelector(".ptk-scroll");
+      fireEvent.scroll(scroller, { target: { scrollTop: 500, scrollLeft: 200 } });
+
+      await waitFor(() => expect(activeTask.cancel).toHaveBeenCalled());
+      expect(tasks).toHaveLength(beforeScroll + 1);
+    } finally {
+      window.devicePixelRatio = originalDpr;
+    }
+  });
+
+  it("releases off-screen canvases on a 50-page PDF so memory stays bounded", async () => {
+    pdf = fakePdf(Array(50).fill(PAGE));
+    render(<PdfViewer url="/long.pdf" />);
+    await screen.findByText("1 / 50");
+
+    await waitFor(() => expect(screen.getByLabelText("Page 1").width).toBeGreaterThan(0));
+
+    const scroller = document.querySelector(".ptk-scroll");
+    // Scroll down near page 25 (each page is 800 + 12 = 812px).
+    fireEvent.scroll(scroller, { target: { scrollTop: 24 * 812 } });
+
+    await waitFor(() => expect(screen.getByLabelText("Page 25").width).toBeGreaterThan(0));
+    expect(screen.getByLabelText("Page 1").width).toBe(0);
+    expect(screen.getByLabelText("Page 1").height).toBe(0);
+
+    const activeCanvases = screen
+      .getAllByRole("img")
+      .filter((canvas) => canvas.width > 0 && canvas.height > 0);
+    expect(activeCanvases.length).toBeLessThanOrEqual(4);
+  });
+
+  it("redraws the sharp tile when scrolling away and back before the new tile finishes", async () => {
+    const originalDpr = window.devicePixelRatio;
+    window.devicePixelRatio = 3;
+    const user = userEvent.setup();
+    try {
+      const tileTasks = [];
+      pdf.pages[0].render.mockImplementation((opts) => {
+        if (opts.transform) {
+          let resolve;
+          const promise = new Promise((r) => {
+            resolve = r;
+          });
+          const task = { promise, cancel: vi.fn(), resolve };
+          tileTasks.push(task);
+          return task;
+        }
+        return { promise: Promise.resolve(), cancel: vi.fn() };
+      });
+
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      for (let i = 0; i < 5; i += 1) {
+        await user.click(screen.getByLabelText("Zoom in"));
+      }
+
+      // Finish the initial 400% tile render.
+      await waitFor(() => expect(tileTasks.length).toBeGreaterThanOrEqual(1));
+      const initialCount = tileTasks.length;
+      await act(async () => {
+        tileTasks[initialCount - 1].resolve();
+        await tileTasks[initialCount - 1].promise;
+      });
+
+      const tileCanvas = document.querySelector(".ptk-page-tile");
+      expect(tileCanvas.style.visibility).toBe("visible");
+
+      // Scroll slightly, then scroll right back before the new tile finishes.
+      const scroller = document.querySelector(".ptk-scroll");
+      fireEvent.scroll(scroller, { target: { scrollTop: 200, scrollLeft: 100 } });
+      await waitFor(() => expect(tileTasks).toHaveLength(initialCount + 1));
+
+      fireEvent.scroll(scroller, { target: { scrollTop: 0, scrollLeft: 0 } });
+      await waitFor(() => expect(tileTasks).toHaveLength(initialCount + 2));
+      expect(tileTasks[initialCount].cancel).toHaveBeenCalled();
+
+      await act(async () => {
+        tileTasks[initialCount + 1].resolve();
+        await tileTasks[initialCount + 1].promise;
+      });
+      expect(tileCanvas.style.visibility).toBe("visible");
+    } finally {
+      window.devicePixelRatio = originalDpr;
+    }
+  });
+
+  it("redraws the page when zooming in and straight back out mid-render (100% -> 125% -> 100%)", async () => {
+    const user = userEvent.setup();
+    const baseTasks = [];
+    pdf.pages[0].render.mockImplementation(() => {
+      let resolve;
+      const promise = new Promise((r) => {
+        resolve = r;
+      });
+      const task = { promise, cancel: vi.fn(), resolve };
+      baseTasks.push(task);
+      return task;
+    });
+
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    // Finish initial 100% render.
+    await waitFor(() => expect(baseTasks).toHaveLength(1));
+    await act(async () => {
+      baseTasks[0].resolve();
+      await baseTasks[0].promise;
+    });
+
+    // Zoom to 125%, then immediately zoom back to 100% before 125% finishes.
+    await user.click(screen.getByLabelText("Zoom in"));
+    await waitFor(() => expect(baseTasks).toHaveLength(2));
+
+    await user.click(screen.getByLabelText("Zoom out"));
+    await waitFor(() => expect(baseTasks).toHaveLength(3));
+    expect(baseTasks[1].cancel).toHaveBeenCalled();
+
+    await act(async () => {
+      baseTasks[2].resolve();
+      await baseTasks[2].promise;
+    });
+
+    const pageCanvas = screen.getByLabelText("Page 1");
+    expect(pageCanvas.width).toBe(600);
+    expect(pageCanvas.height).toBe(800);
   });
 });

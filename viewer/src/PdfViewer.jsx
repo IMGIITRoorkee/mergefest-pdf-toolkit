@@ -6,6 +6,7 @@ import {
   layoutPages,
   PAGE_GAP,
   pagesNear,
+  visiblePageRect,
   zoomIn,
   zoomOut,
 } from "./layout.js";
@@ -16,6 +17,7 @@ import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
+const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
 
 export default function PdfViewer(props) {
@@ -23,14 +25,22 @@ export default function PdfViewer(props) {
   return <Viewer key={props.url} {...props} />;
 }
 
-function Viewer({ url, initialPage = 1, onPageChange, theme = "auto", className, style }) {
+function Viewer({
+  url,
+  fileName,
+  initialPage = 1,
+  onPageChange,
+  theme = "auto",
+  className,
+  style,
+}) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
 
   const [scale, setScale] = useState(null);
-  const [scrollTop, setScrollTop] = useState(0);
+  const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const [page, setPage] = useState(1);
   // The page to scroll to once the pages are laid out: initialPage when a
   // document opens, and the current page after zooming.
@@ -44,8 +54,16 @@ function Viewer({ url, initialPage = 1, onPageChange, theme = "auto", className,
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
   );
+  const viewWidth = view.width || FALLBACK_VIEW_WIDTH;
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
-  const nearby = pagesNear(layout, scrollTop, viewHeight);
+  const nearby = pagesNear(layout, scroll.top, viewHeight);
+  const contentWidth = layout.reduce((max, box) => Math.max(max, box.width), viewWidth);
+  const viewportRect = {
+    left: scroll.left,
+    top: scroll.top,
+    width: viewWidth,
+    height: viewHeight,
+  };
 
   function changePage(number) {
     if (number === page) return;
@@ -60,8 +78,8 @@ function Viewer({ url, initialPage = 1, onPageChange, theme = "auto", className,
   }
 
   function handleScroll(event) {
-    const top = event.currentTarget.scrollTop;
-    setScrollTop(top);
+    const { scrollTop: top, scrollLeft: left } = event.currentTarget;
+    setScroll({ top, left });
     changePage(currentPage(layout, top, viewHeight));
   }
 
@@ -91,18 +109,29 @@ function Viewer({ url, initialPage = 1, onPageChange, theme = "auto", className,
   } else {
     content = (
       <div className="ptk-pages" style={{ paddingTop: PAGE_GAP }}>
-        {layout.map((box, i) => (
-          <PdfPage
-            key={i + 1}
-            pdf={pdf}
-            number={i + 1}
-            width={box.width}
-            height={box.height}
-            scale={activeScale}
-            visible={nearby.includes(i + 1)}
-            style={{ marginBottom: PAGE_GAP }}
-          />
-        ))}
+        {layout.map((box, i) => {
+          const isVisible = nearby.includes(i + 1);
+          const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
+          const tile = isVisible
+            ? visiblePageRect(
+                { left: pageLeft, top: box.top, width: box.width, height: box.height },
+                viewportRect,
+              )
+            : null;
+          return (
+            <PdfPage
+              key={i + 1}
+              pdf={pdf}
+              number={i + 1}
+              width={box.width}
+              height={box.height}
+              scale={activeScale}
+              visible={isVisible}
+              tile={tile}
+              style={{ marginBottom: PAGE_GAP }}
+            />
+          );
+        })}
       </div>
     );
   }
@@ -118,6 +147,7 @@ function Viewer({ url, initialPage = 1, onPageChange, theme = "auto", className,
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
