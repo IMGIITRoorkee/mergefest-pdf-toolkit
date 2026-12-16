@@ -8,6 +8,7 @@ export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
     getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
     streamTextContent: vi.fn(() => text),
+    getTextContent: vi.fn(async () => ({ items: text ? [{ str: text }] : [] })),
   }));
   return {
     numPages: pages.length,

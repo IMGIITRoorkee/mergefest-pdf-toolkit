@@ -13,6 +13,7 @@ import {
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument from "./useDocument.js";
+import useDocumentSearch from "./useDocumentSearch.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
@@ -25,6 +26,7 @@ const FALLBACK_VIEW_HEIGHT = 800;
 // room on top of that to be readable.
 const COMPACT_BELOW = 400;
 const COMPACT_WITH_TITLE_BELOW = 520;
+const EMPTY_MATCHES = [];
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
@@ -36,6 +38,7 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
+  initialQuery = "",
   onPageChange,
   theme = "auto",
   className,
@@ -56,6 +59,19 @@ function Viewer({
   const [scale, setScale] = useState(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const [page, setPage] = useState(1);
+
+  const trimmedInitialQuery = typeof initialQuery === "string" ? initialQuery.trim() : "";
+  const [searchOpen, setSearchOpen] = useState(Boolean(trimmedInitialQuery));
+  const [searchFocusKey, setSearchFocusKey] = useState(0);
+  const [searchQuery, setSearchQuery] = useState(trimmedInitialQuery);
+  const [matchCursor, setMatchCursor] = useState({ query: "", index: -1 });
+  const positionedQueryRef = useRef("");
+
+  const { matches, matchesByPage, searching } = useDocumentSearch(
+    pdf,
+    searchOpen ? searchQuery : "",
+    page,
+  );
   // The page to scroll to once the pages are laid out: initialPage when a
   // document opens, and the current page after zooming.
   const pendingPage = useRef(initialPage);
@@ -102,6 +118,66 @@ function Viewer({
     setScale(newScale);
   }
 
+  const trimmedQuery = searchQuery.trim();
+  const preferredPage =
+    trimmedInitialQuery && trimmedQuery === trimmedInitialQuery ? initialPage : page;
+  const onPreferred = matches.findIndex((m) => m.page >= preferredPage);
+  const defaultMatchIndex = onPreferred >= 0 ? onPreferred : 0;
+  const rawMatchIndex =
+    matchCursor.query === trimmedQuery && matchCursor.index >= 0
+      ? matchCursor.index
+      : defaultMatchIndex;
+  const safeActiveIndex = matches.length > 0 ? Math.min(rawMatchIndex, matches.length - 1) : -1;
+  const activeMatch = safeActiveIndex >= 0 ? matches[safeActiveIndex] : null;
+
+  function openSearch() {
+    setSearchOpen(true);
+    setSearchFocusKey((k) => k + 1);
+  }
+
+  function closeSearch() {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setMatchCursor({ query: "", index: -1 });
+    positionedQueryRef.current = "";
+  }
+
+  function handleSearchQueryChange(value) {
+    setSearchQuery(value);
+    setMatchCursor({ query: "", index: -1 });
+    positionedQueryRef.current = "";
+  }
+
+  function jumpToMatch(index) {
+    if (matches.length === 0) return;
+    const wrapped = ((index % matches.length) + matches.length) % matches.length;
+    setMatchCursor({ query: trimmedQuery, index: wrapped });
+    const targetMatch = matches[wrapped];
+    if (targetMatch && targetMatch.page !== page) {
+      scrollToPage(targetMatch.page);
+    }
+  }
+
+  function handleViewerKeyDown(event) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && layout.length > 0) {
+      event.preventDefault();
+      openSearch();
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (!searchOpen || !trimmedQuery || matches.length === 0 || layout.length === 0) return;
+    if (positionedQueryRef.current === trimmedQuery) return;
+    positionedQueryRef.current = trimmedQuery;
+
+    const targetPage = matches[defaultMatchIndex].page;
+    if (targetPage !== page) {
+      const target = Math.min(Math.max(targetPage, 1), layout.length);
+      scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
+      scrollRef.current.dispatchEvent(new Event("scroll", { bubbles: true }));
+    }
+  }, [searchOpen, trimmedQuery, matches, layout, defaultMatchIndex, page]);
+
   // Only moves the scroll position. The scroll event that follows updates
   // the page number.
   useLayoutEffect(() => {
@@ -132,6 +208,9 @@ function Viewer({
                 viewportRect,
               )
             : null;
+          const pageMatches = matchesByPage.get(i + 1) ?? EMPTY_MATCHES;
+          const activePageMatchIndex =
+            activeMatch && activeMatch.page === i + 1 ? activeMatch.pageMatchIndex : -1;
           return (
             <PdfPage
               key={i + 1}
@@ -142,6 +221,8 @@ function Viewer({
               scale={activeScale}
               visible={isVisible}
               tile={tile}
+              matches={pageMatches}
+              activePageMatchIndex={activePageMatchIndex}
               style={{ marginBottom: PAGE_GAP }}
             />
           );
@@ -158,6 +239,7 @@ function Viewer({
       style={style}
       role={shownTitle ? "region" : undefined}
       aria-label={shownTitle || undefined}
+      onKeyDown={handleViewerKeyDown}
     >
       <Toolbar
         title={shownTitle}
@@ -167,10 +249,21 @@ function Viewer({
         scale={activeScale}
         downloadUrl={url}
         fileName={fileName}
+        searchOpen={searchOpen}
+        searchFocusKey={searchFocusKey}
+        searchQuery={searchQuery}
+        matchCount={matches.length}
+        activeMatch={safeActiveIndex >= 0 ? safeActiveIndex + 1 : 0}
+        searching={searching}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onOpenSearch={openSearch}
+        onCloseSearch={closeSearch}
+        onSearchQueryChange={handleSearchQueryChange}
+        onNextMatch={() => jumpToMatch(safeActiveIndex + 1)}
+        onPreviousMatch={() => jumpToMatch(safeActiveIndex - 1)}
       />
       <div className="ptk-scroll" ref={scrollRef} onScroll={handleScroll}>
         {content}

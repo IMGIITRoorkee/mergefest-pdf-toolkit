@@ -59,6 +59,7 @@
 
 .ptk-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
@@ -137,6 +138,47 @@
 
 .ptk-toolbar-compact .ptk-download {
   margin-left: 2px;
+}
+
+.ptk-search-bar {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 4px;
+  padding-top: 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--ptk-border);
+}
+
+.ptk-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 6px;
+  background: var(--ptk-toolbar-background);
+  color: var(--ptk-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.ptk-search-count {
+  padding: 0 6px;
+  color: var(--ptk-muted-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.textLayer mark.ptk-highlight {
+  background-color: rgba(255, 235, 59, 0.45);
+  color: transparent;
+  border-radius: 2px;
+}
+
+.textLayer mark.ptk-highlight.ptk-highlight-current {
+  background-color: rgba(255, 152, 0, 0.55);
 }
 
 .ptk-scroll {
