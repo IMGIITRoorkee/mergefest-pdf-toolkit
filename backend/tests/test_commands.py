@@ -1,3 +1,5 @@
+import sys
+
 from django.core.management import call_command
 
 from pdf_toolkit.models import Document
@@ -7,7 +9,8 @@ from .conftest import SAMPLES
 ONE_MB = 1024 * 1024
 
 
-def test_add_pdfs(db, capsys):
+def test_add_pdfs_without_ocr(db, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
     call_command(
         "add_pdfs",
         str(SAMPLES / "internship-registration-2027.pdf"),
@@ -16,12 +19,29 @@ def test_add_pdfs(db, capsys):
 
     out = capsys.readouterr().out
     assert "internship-registration-2027.pdf: added (1 page)" in out
-    assert "no text found" in out
+    assert "sports-winter-timings-scan.pdf: added, but no text found." in out
     titles = set(Document.objects.values_list("title", flat=True))
     assert titles == {
         "Registration for the summer internship season 2027",
         "Winter timings of the swimming pool and gym",
     }
+
+
+def test_add_pdfs_reports_ocr_usage(db, capsys, monkeypatch):
+    monkeypatch.setattr(
+        "pdf_toolkit.extraction._ocr_pages",
+        lambda _fileobj, indices: dict.fromkeys(indices, "Swimming pool winter timings"),
+    )
+    call_command(
+        "add_pdfs",
+        str(SAMPLES / "internship-registration-2027.pdf"),
+        str(SAMPLES / "sports-winter-timings-scan.pdf"),
+    )
+
+    out = capsys.readouterr().out
+    assert "internship-registration-2027.pdf: added (1 page)\n" in out
+    assert "sports-winter-timings-scan.pdf: added (1 page, OCR used on 1 page)" in out
+    assert "no text found" not in out
 
 
 def test_add_pdfs_skips_other_files(db, capsys):
