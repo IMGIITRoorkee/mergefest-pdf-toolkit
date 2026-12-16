@@ -5,6 +5,7 @@ from django.utils import timezone
 from pypdf import PdfReader
 
 from .models import Page
+from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,8 @@ def index_document(document):
     document as index_error instead of raising, so one bad upload doesn't
     stop the rest.
     """
+    make_thumbnail(document)
+
     try:
         with document.file.open("rb") as f:
             texts = extract_pages(f)
