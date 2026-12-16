@@ -1,5 +1,9 @@
 export const PAGE_GAP = 12;
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+// Safely below iOS Safari's 16.7M-pixel and 4096px single-dimension limits,
+// leaving headroom for multiple nearby canvases in a 4GB mobile tab.
+export const MAX_CANVAS_PIXELS = 4_000_000;
+export const MAX_CANVAS_DIMENSION = 4096;
 
 // Where each page sits in the scrolling column. Sizes are in PDF points, i.e.
 // at scale 1. Must match the CSS: PAGE_GAP above the first page and below
@@ -59,4 +63,40 @@ export function zoomOut(scale) {
 export function fitWidth(pageWidth, viewWidth, gap = PAGE_GAP) {
   const scale = (viewWidth - 2 * gap) / pageWidth;
   return Math.min(Math.max(scale, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+}
+
+// Device pixel ratio capped so total pixels <= maxPixels and max side <= maxDimension.
+export function cappedPixelRatio(
+  width,
+  height,
+  devicePixelRatio = 1,
+  maxPixels = MAX_CANVAS_PIXELS,
+  maxDimension = MAX_CANVAS_DIMENSION,
+) {
+  if (width <= 0 || height <= 0 || devicePixelRatio <= 0) return devicePixelRatio;
+  const areaRatio = Math.sqrt(maxPixels / (width * height));
+  const dimRatio = maxDimension / Math.max(width, height);
+  return Math.min(devicePixelRatio, areaRatio, dimRatio);
+}
+
+// The portion of a page (in page-local CSS pixels) currently inside viewportRect,
+// or null if the page is completely outside the viewport.
+export function visiblePageRect(pageRect, viewportRect) {
+  const rawLeft = Math.max(0, viewportRect.left - pageRect.left);
+  const rawTop = Math.max(0, viewportRect.top - pageRect.top);
+  const rawRight = Math.min(pageRect.width, viewportRect.left + viewportRect.width - pageRect.left);
+  const rawBottom = Math.min(
+    pageRect.height,
+    viewportRect.top + viewportRect.height - pageRect.top,
+  );
+
+  if (rawRight <= rawLeft || rawBottom <= rawTop) return null;
+
+  const left = Math.floor(rawLeft);
+  const top = Math.floor(rawTop);
+  const width = Math.min(pageRect.width - left, Math.ceil(rawRight) - left);
+  const height = Math.min(pageRect.height - top, Math.ceil(rawBottom) - top);
+  if (width <= 0 || height <= 0) return null;
+
+  return { left, top, width, height };
 }
