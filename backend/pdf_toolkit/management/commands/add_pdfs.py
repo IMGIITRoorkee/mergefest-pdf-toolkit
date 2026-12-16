@@ -24,9 +24,7 @@ class Command(BaseCommand):
         for path in paths:
             if path.is_dir():
                 candidates = sorted(
-                    p
-                    for p in path.rglob("*")
-                    if p.is_file() and p.suffix.lower() == ".pdf"
+                    p for p in path.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"
                 )
             elif path.is_file() and path.suffix.lower() == ".pdf":
                 candidates = [path]

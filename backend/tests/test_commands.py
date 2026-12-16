@@ -79,6 +79,7 @@ def test_add_pdfs_dry_run(db, capsys):
     assert "Would add:" in out
     assert Document.objects.count() == 0
 
+
 def test_add_pdfs_skips_duplicates(db, tmp_path):
     sub = tmp_path / "sub"
     sub.mkdir()
