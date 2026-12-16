@@ -1,0 +1,230 @@
+import sys
+from unittest.mock import MagicMock
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.core.files import File
+from django.core.files.base import ContentFile
+from django.core.management import call_command
+from django.urls import reverse
+
+from pdf_toolkit import tasks
+from pdf_toolkit.extraction import index_document, schedule_extraction
+from pdf_toolkit.models import Document
+
+from .conftest import SAMPLES
+
+NOT_A_PDF = b"%PDF-1.4 this is not really a pdf"
+
+
+def _enable_fake_celery(monkeypatch):
+    """Simulate Celery being installed and capture .delay() calls."""
+    monkeypatch.setattr(
+        "pdf_toolkit.extraction.importlib.util.find_spec",
+        lambda name: object() if name == "celery" else None,
+    )
+    delay_mock = MagicMock()
+    monkeypatch.setattr(tasks.index_document_task, "delay", delay_mock, raising=False)
+    return delay_mock
+
+
+def test_tasks_module_imports_without_celery(monkeypatch):
+    monkeypatch.setitem(sys.modules, "celery", None)
+    assert callable(tasks.index_document_task)
+
+
+def test_use_celery_without_celery_installed_raises(settings, monkeypatch):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    monkeypatch.setattr("pdf_toolkit.extraction.importlib.util.find_spec", lambda _name: None)
+
+    doc = Document.objects.create(title="Test", file="test.pdf")
+    with pytest.raises(ImproperlyConfigured):
+        schedule_extraction(doc)
+
+
+def test_schedule_extraction_inline_when_celery_disabled(db, settings):
+    settings.PDF_TOOLKIT_USE_CELERY = False
+    path = SAMPLES / "library-rules.pdf"
+    doc = Document(title="Library")
+    with path.open("rb") as f:
+        doc.file.save(path.name, File(f), save=True)
+
+    assert doc.extraction_status == Document.ExtractionStatus.WAITING
+    assert doc.extraction_version == 0
+
+    result = schedule_extraction(doc)
+    doc.refresh_from_db()
+
+    assert result is True
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.extraction_version == 1
+    assert doc.pages.count() == 1
+
+
+def test_schedule_extraction_queues_on_commit_when_celery_enabled(
+    db, settings, monkeypatch, django_capture_on_commit_callbacks
+):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    delay_mock = _enable_fake_celery(monkeypatch)
+
+    path = SAMPLES / "library-rules.pdf"
+    doc = Document(title="Library")
+    with path.open("rb") as f:
+        doc.file.save(path.name, File(f), save=True)
+
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        result = schedule_extraction(doc)
+        # Not queued yet before transaction commits
+        assert delay_mock.call_count == 0
+        assert len(callbacks) == 1
+
+    doc.refresh_from_db()
+    assert result is None
+    assert doc.extraction_status == Document.ExtractionStatus.WAITING
+    assert doc.extraction_version == 1
+    delay_mock.assert_called_once_with(doc.pk, 1)
+
+
+def test_task_extracts_document_and_updates_status(db):
+    path = SAMPLES / "exam-schedule-autumn-2026.pdf"
+    doc = Document(title="Exam Schedule")
+    with path.open("rb") as f:
+        doc.file.save(path.name, File(f), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    assert tasks.index_document_task(doc.pk, 1) is True
+
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.page_count == 2
+    assert doc.pages.count() == 2
+
+
+def test_task_marks_broken_pdf_failed(db):
+    doc = Document(title="Broken")
+    doc.file.save("broken.pdf", ContentFile(NOT_A_PDF), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    assert tasks.index_document_task(doc.pk, 1) is False
+
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.FAILED
+    assert doc.index_error
+
+
+def test_deleted_document_while_queued_is_ignored(db):
+    assert tasks.index_document_task(999999, 1) is False
+
+
+def test_stale_task_does_not_overwrite_newer_upload(db):
+    doc = Document(title="Notice")
+    with (SAMPLES / "hostel-fee-spring-2027.pdf").open("rb") as f:
+        doc.file.save("v2.pdf", File(f), save=True)
+
+    # Simulate v1 already completed (1 page from library-rules) and v2 is now active
+    doc.extraction_version = 2
+    doc.extraction_status = Document.ExtractionStatus.DONE
+    doc.save(update_fields=["extraction_version", "extraction_status"])
+
+    # Stale task for version 1 arrives late and must be ignored
+    assert tasks.index_document_task(doc.pk, expected_version=1) is False
+    doc.refresh_from_db()
+    assert doc.extraction_version == 2
+    assert doc.pages.count() == 0
+
+    # Current task for version 2 succeeds
+    assert tasks.index_document_task(doc.pk, expected_version=2) is True
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.pages.count() == 1
+
+
+def test_stale_task_discarded_if_version_changes_mid_extraction(db, monkeypatch):
+    doc = Document(title="Race condition")
+    with (SAMPLES / "library-rules.pdf").open("rb") as f:
+        doc.file.save("race.pdf", File(f), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    def fake_extract(_fileobj):
+        # Simulate another upload bumping extraction_version while PDF is being read
+        Document.objects.filter(pk=doc.pk).update(
+            extraction_version=2,
+            extraction_status=Document.ExtractionStatus.WAITING,
+        )
+        return ["Stale page text"], 0
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract_pages", fake_extract)
+
+    assert index_document(doc, expected_version=1) is False
+    doc.refresh_from_db()
+    assert doc.extraction_version == 2
+    assert doc.extraction_status == Document.ExtractionStatus.WAITING
+    assert doc.pages.count() == 0
+
+
+def test_admin_upload_queues_when_celery_enabled(
+    admin_client, settings, monkeypatch, django_capture_on_commit_callbacks
+):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    delay_mock = _enable_fake_celery(monkeypatch)
+
+    with (SAMPLES / "library-rules.pdf").open("rb") as f, django_capture_on_commit_callbacks(
+        execute=True
+    ):
+        response = admin_client.post(
+            reverse("admin:pdf_toolkit_document_add"),
+            {"title": "Uploaded via Admin", "file": f},
+            follow=True,
+        )
+
+    assert response.status_code == 200
+    doc = Document.objects.get(title="Uploaded via Admin")
+    assert doc.extraction_status == Document.ExtractionStatus.WAITING
+    assert doc.extraction_version == 1
+    delay_mock.assert_called_once_with(doc.pk, 1)
+
+
+def test_admin_reindex_action_queues_when_celery_enabled(
+    admin_client, add_sample, settings, monkeypatch, django_capture_on_commit_callbacks
+):
+    doc = add_sample("library-rules.pdf")
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    delay_mock = _enable_fake_celery(monkeypatch)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = admin_client.post(
+            reverse("admin:pdf_toolkit_document_changelist"),
+            {"action": "reindex", "_selected_action": [str(doc.pk)]},
+            follow=True,
+        )
+
+    assert response.status_code == 200
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.WAITING
+    delay_mock.assert_called_once_with(doc.pk, doc.extraction_version)
+
+
+def test_commands_queue_when_celery_enabled(
+    db, capsys, settings, monkeypatch, django_capture_on_commit_callbacks
+):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    delay_mock = _enable_fake_celery(monkeypatch)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        call_command("add_pdfs", str(SAMPLES / "library-rules.pdf"))
+
+    out = capsys.readouterr().out
+    assert "library-rules.pdf: added (extraction queued)." in out
+    doc = Document.objects.get()
+    delay_mock.assert_called_once_with(doc.pk, 1)
+
+    delay_mock.reset_mock()
+    with django_capture_on_commit_callbacks(execute=True):
+        call_command("reindex")
+
+    out = capsys.readouterr().out
+    assert "Queued extraction for 1 document(s)." in out
+    delay_mock.assert_called_once_with(doc.pk, 2)
