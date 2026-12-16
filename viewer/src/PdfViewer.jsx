@@ -1,13 +1,16 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
+  captureAnchor,
   currentPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
   pagesNear,
+  restoreAnchor,
   zoomIn,
   zoomOut,
+  zoomStep,
 } from "./layout.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
@@ -15,7 +18,6 @@ import useDocument from "./useDocument.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
 
-// Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_HEIGHT = 800;
 
 export default function PdfViewer(props) {
@@ -23,23 +25,26 @@ export default function PdfViewer(props) {
   return <Viewer key={props.url} {...props} />;
 }
 
+// Read back what the browser actually accepted, including pixel rounding.
+function readScroll(el) {
+  return { scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+}
+
 function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
-
-  const [scale, setScale] = useState(null);
+  const [zoom, setZoom] = useState(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [page, setPage] = useState(1);
-  // The page to scroll to once the pages are laid out: initialPage when a
-  // document opens, and the current page after zooming.
-  const pendingPage = useRef(initialPage);
+  const pageRef = useRef(1);
+  const firstPage = useRef(initialPage);
+  const committed = useRef(null);
 
-  // Pages fit the viewer's width until the reader picks a zoom level.
-  const startScale = pageSizes && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
-  const activeScale = pageSizes ? (scale ?? startScale) : null;
-
+  const startScale =
+    pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
+  const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
@@ -47,37 +52,84 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
   const nearby = pagesNear(layout, scrollTop, viewHeight);
 
-  function changePage(number) {
-    if (number === page) return;
-    setPage(number);
-    if (onPageChange) onPageChange(number);
-  }
+  const changePage = useCallback(
+    (number, notify = true) => {
+      if (pageRef.current === number) return;
+      pageRef.current = number;
+      setPage(number);
+      if (notify) onPageChange?.(number);
+    },
+    [onPageChange],
+  );
 
   function scrollToPage(number) {
+    const el = scrollRef.current;
+    if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
-    scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
+    el.scrollTop = layout[target - 1].top - PAGE_GAP;
+    if (committed.current) {
+      Object.assign(committed.current, readScroll(el), { anchor: null });
+    }
+    setScrollTop(el.scrollTop);
     changePage(target);
   }
 
-  function handleScroll(event) {
-    const top = event.currentTarget.scrollTop;
-    setScrollTop(top);
-    changePage(currentPage(layout, top, viewHeight));
+  function recordScroll(el) {
+    const previous = committed.current;
+    if (!previous) return;
+    // Resizing can clamp scroll offsets before ResizeObserver delivers the new size.
+    if (el.clientWidth !== previous.width || el.clientHeight !== previous.height) return;
+    const { scrollTop: top, scrollLeft: left } = el;
+    // Programmatic moves were recorded synchronously. Ignore their queued events.
+    if (top === previous.scrollTop && left === previous.scrollLeft) return;
+    const movedVertically = top !== previous.scrollTop;
+    previous.scrollTop = top;
+    previous.scrollLeft = left;
+    previous.anchor = null;
+    if (movedVertically) {
+      setScrollTop(top);
+      changePage(currentPage(layout, top, viewHeight));
+    }
   }
 
-  function handleZoom(newScale) {
-    pendingPage.current = page;
-    setScale(newScale);
+  function handleZoom(next) {
+    if (!activeScale || next === activeScale) return;
+    // A wheel or touch scroll may already have moved the DOM while its
+    // scroll event is still queued. Read it before React changes the layout.
+    if (scrollRef.current) recordScroll(scrollRef.current);
+    const origin = zoom?.origin ?? activeScale;
+    setZoom({ origin, scale: zoomStep(activeScale, next, origin) });
   }
 
-  // Only moves the scroll position. The scroll event that follows updates
-  // the page number.
   useLayoutEffect(() => {
-    if (layout.length === 0 || pendingPage.current === null) return;
-    const target = Math.min(Math.max(pendingPage.current, 1), layout.length);
-    pendingPage.current = null;
-    scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
-  }, [layout]);
+    const el = scrollRef.current;
+    if (!el || !layout.length) return;
+    const { width, height } = view;
+    const previous = committed.current;
+    // Keep the last valid geometry while the viewer is hidden.
+    if (previous && (!width || !height) && previous.width && previous.height) return;
+    if (previous?.layout === layout && previous.width === width && previous.height === height)
+      return;
+
+    let anchor = null;
+    if (!previous || !previous.width || !previous.height) {
+      const target = Math.min(Math.max(firstPage.current, 1), layout.length);
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      changePage(target);
+    } else {
+      // Keep the unrounded anchor across consecutive layout changes. Only a
+      // reader scroll or explicit navigation starts a new reading position.
+      anchor = previous.anchor ?? captureAnchor(previous.layout, previous);
+      const target = restoreAnchor(layout, anchor, view);
+      el.scrollTop = target.scrollTop;
+      el.scrollLeft = target.scrollLeft;
+      // The toolbar uses a one-third line, which may move across a page edge
+      // even when the centre stays fixed. Relayout is not a navigation event.
+      changePage(currentPage(layout, el.scrollTop, viewHeight), false);
+    }
+    committed.current = { layout, width, height, ...readScroll(el), anchor };
+    setScrollTop(el.scrollTop);
+  }, [layout, view, viewHeight, changePage]);
 
   let content;
   if (error) {
@@ -119,7 +171,12 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
       />
-      <div className="ptk-scroll" ref={scrollRef} onScroll={handleScroll}>
+      <div
+        className="ptk-scroll"
+        ref={scrollRef}
+        onScroll={(event) => recordScroll(event.currentTarget)}
+        style={{ overflowAnchor: "none" }}
+      >
         {content}
       </div>
     </div>
