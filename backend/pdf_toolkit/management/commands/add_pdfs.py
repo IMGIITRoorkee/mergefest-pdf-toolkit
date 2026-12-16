@@ -1,10 +1,12 @@
 from pathlib import Path
 
+from django.core.exceptions import ValidationError
 from django.core.files import File
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 from pdf_toolkit.extraction import index_document, read_title
 from pdf_toolkit.models import Document
+from pdf_toolkit.validators import validate_pdf_upload
 
 
 class Command(BaseCommand):
@@ -14,12 +16,24 @@ class Command(BaseCommand):
         parser.add_argument("paths", nargs="+", type=Path)
 
     def handle(self, *args, paths, **options):
-        for path in paths:
-            if path.suffix.lower() != ".pdf" or not path.is_file():
-                raise CommandError(f"Not a PDF file: {path}")
+        skipped = 0
 
         for path in paths:
+            if path.suffix.lower() != ".pdf" or not path.is_file():
+                self.stderr.write(self.style.WARNING(f"{path.name}: skipped, not a PDF file."))
+                skipped += 1
+                continue
+
             with path.open("rb") as f:
+                try:
+                    validate_pdf_upload(File(f))
+                except ValidationError as error:
+                    self.stderr.write(
+                        self.style.WARNING(f"{path.name}: skipped. {error.messages[0]}")
+                    )
+                    skipped += 1
+                    continue
+
                 title = read_title(f) or path.stem.replace("-", " ").replace("_", " ")
                 f.seek(0)
                 document = Document(title=title)
@@ -35,3 +49,7 @@ class Command(BaseCommand):
             else:
                 pages = "page" if document.page_count == 1 else "pages"
                 self.stdout.write(f"{path.name}: added ({document.page_count} {pages})")
+
+        if skipped:
+            files = "file" if skipped == 1 else "files"
+            self.stdout.write(self.style.WARNING(f"Skipped {skipped} {files}."))

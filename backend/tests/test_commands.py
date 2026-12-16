@@ -1,9 +1,10 @@
-import pytest
-from django.core.management import CommandError, call_command
+from django.core.management import call_command
 
 from pdf_toolkit.models import Document
 
 from .conftest import SAMPLES
+
+ONE_MB = 1024 * 1024
 
 
 def test_add_pdfs(db, capsys):
@@ -23,10 +24,33 @@ def test_add_pdfs(db, capsys):
     }
 
 
-def test_add_pdfs_rejects_other_files(db):
-    with pytest.raises(CommandError):
-        call_command("add_pdfs", str(SAMPLES / "index.json"))
+def test_add_pdfs_skips_other_files(db, capsys):
+    call_command("add_pdfs", str(SAMPLES / "index.json"))
+
+    captured = capsys.readouterr()
+    assert "index.json: skipped, not a PDF file." in captured.err
+    assert "Skipped 1 file." in captured.out
     assert Document.objects.count() == 0
+
+
+def test_add_pdfs_skips_bad_files_and_adds_the_rest(db, settings, tmp_path, capsys):
+    settings.PDF_TOOLKIT_MAX_UPLOAD_MB = 1
+    real_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    too_big = tmp_path / "too-big.pdf"
+    too_big.write_bytes(real_pdf + b"\x00" * (2 * ONE_MB))
+    photo = tmp_path / "photo.pdf"
+    photo.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+
+    call_command("add_pdfs", str(too_big), str(photo), str(SAMPLES / "library-rules.pdf"))
+
+    captured = capsys.readouterr()
+    assert "too-big.pdf: skipped" in captured.err
+    assert "the limit is 1 MB" in captured.err
+    assert "photo.pdf: skipped" in captured.err
+    assert "isn't a PDF" in captured.err
+    assert "library-rules.pdf: added (1 page)" in captured.out
+    assert "Skipped 2 files." in captured.out
+    assert Document.objects.count() == 1
 
 
 def test_reindex(add_sample, capsys):
