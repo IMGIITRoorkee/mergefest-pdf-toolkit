@@ -7,10 +7,13 @@ export default function Toolbar({
   pageCount,
   scale,
   downloadUrl,
+  fullscreen,
+  canFullscreen,
   onPrevious,
   onNext,
   onZoomIn,
   onZoomOut,
+  onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
 
@@ -61,6 +64,18 @@ export default function Toolbar({
       >
         +
       </button>
+
+      {canFullscreen && (
+        <button
+          type="button"
+          className="ptk-button"
+          onClick={onToggleFullscreen}
+          aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+          title={fullscreen ? "Exit full screen" : "Full screen"}
+        >
+          {fullscreen ? "✕" : "⛶"}
+        </button>
+      )}
 
       {downloadUrl && (
         <a className="ptk-button ptk-download" href={downloadUrl} download>
