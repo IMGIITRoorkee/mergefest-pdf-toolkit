@@ -9,7 +9,17 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
-export default function PdfPage({ pdf, number, width, height, scale, rotation, visible, tile, style }) {
+export default function PdfPage({
+  pdf,
+  number,
+  width,
+  height,
+  scale,
+  rotation,
+  visible,
+  tile,
+  style,
+}) {
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
   const textLayerRef = useRef(null);
@@ -40,7 +50,10 @@ export default function PdfPage({ pdf, number, width, height, scale, rotation, v
         // Draw at the screen's real pixel density (capped so mobile browsers
         // don't drop huge canvases). CSS then scales it to width x height.
         const effectiveRotation = ((page.rotate || 0) + rotation) % 360;
-        const viewport = page.getViewport({scale: scale * baseRatio, rotation: effectiveRotation,});
+        const viewport = page.getViewport({
+          scale: scale * baseRatio,
+          rotation: effectiveRotation,
+        });
         const canvas = canvasRef.current;
         // Resizing clears the canvas, so invalidate drawnAt immediately in
         // case this render is cancelled before it finishes (e.g. zoom back).
@@ -133,7 +146,7 @@ export default function PdfPage({ pdf, number, width, height, scale, rotation, v
         container.replaceChildren();
         container.style.setProperty("--total-scale-factor", String(scale));
         const effectiveRotation = ((page.rotate || 0) + rotation) % 360;
-        const viewport = page.getViewport({scale, rotation: effectiveRotation,});
+        const viewport = page.getViewport({ scale, rotation: effectiveRotation });
         const textContentSource = page.streamTextContent();
         task = renderTextLayer({ textContentSource, container, viewport });
         return task.promise.then(() => {

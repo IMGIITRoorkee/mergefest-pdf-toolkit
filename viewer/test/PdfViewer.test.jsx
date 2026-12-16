@@ -48,9 +48,7 @@ describe("PdfViewer", () => {
   it("combines the PDF page's original rotation with user rotation", async () => {
     const user = userEvent.setup();
 
-    pdf = fakePdf([
-      { width: 600, height: 800, text: "Rotated notice", rotate: 90 },
-    ]);
+    pdf = fakePdf([{ width: 600, height: 800, text: "Rotated notice", rotate: 90 }]);
 
     render(<PdfViewer url="/notice.pdf" />);
 
@@ -77,9 +75,7 @@ describe("PdfViewer", () => {
     // PDF's original 90° + user's 90° = 180°.
     const viewportCalls = pdf.pages[0].getViewport.mock.calls;
 
-    expect(
-      viewportCalls.some(([options]) => options.rotation === 180),
-    ).toBe(true);
+    expect(viewportCalls.some(([options]) => options.rotation === 180)).toBe(true);
   });
 
   it("returns pages to their original orientation after four rotations", async () => {

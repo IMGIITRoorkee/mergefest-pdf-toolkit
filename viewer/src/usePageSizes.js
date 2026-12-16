@@ -35,7 +35,5 @@ export default function usePageSizes(pdf, rotation = 0) {
     };
   }, [pdf, rotation]);
 
-  return pdf && loaded.pdf === pdf && loaded.rotation === rotation
-    ? loaded.sizes
-    : null;
+  return pdf && loaded.pdf === pdf && loaded.rotation === rotation ? loaded.sizes : null;
 }
