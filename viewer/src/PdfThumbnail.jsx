@@ -9,13 +9,9 @@ import useInView from "./useInView.js";
 export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120, className }) {
   const ref = useRef(null);
   const inView = useInView(ref);
-  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const [failedThumbnailUrl, setFailedThumbnailUrl] = useState(null);
 
-  useEffect(() => {
-    setThumbnailFailed(false);
-  }, [thumbnailUrl]);
-
-  const showThumbnail = page === 1 && Boolean(thumbnailUrl) && !thumbnailFailed;
+  const showThumbnail = page === 1 && Boolean(thumbnailUrl) && failedThumbnailUrl !== thumbnailUrl;
   const { pdf, error } = useDocument(inView && !showThumbnail ? url : null);
   const number = pdf ? Math.min(page, pdf.numPages) : page;
   const [loaded, setLoaded] = useState({ pdf: null, number: null, size: null });
@@ -48,7 +44,7 @@ export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120,
           className="ptk-thumbnail-image"
           src={thumbnailUrl}
           alt=""
-          onError={() => setThumbnailFailed(true)}
+          onError={() => setFailedThumbnailUrl(thumbnailUrl)}
         />
       )}
       {size && (
