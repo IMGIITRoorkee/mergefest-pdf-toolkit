@@ -137,14 +137,12 @@ describe("PdfViewer", () => {
       getViewport: ({ scale }) => ({ width: 800 * scale, height: 400 * scale }),
       render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
     };
+    const page2Promise = new Promise((resolve) => {
+      resolvePage2 = () => resolve(page2);
+    });
     const progressivePdf = {
       numPages: 2,
-      getPage: vi.fn((number) => {
-        if (number === 1) return Promise.resolve(page1);
-        return new Promise((resolve) => {
-          resolvePage2 = () => resolve(page2);
-        });
-      }),
+      getPage: vi.fn((number) => (number === 1 ? Promise.resolve(page1) : page2Promise)),
     };
     loadDocument.mockImplementation(() => loadingTask(progressivePdf));
 
@@ -160,5 +158,43 @@ describe("PdfViewer", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "800px", height: "400px" });
     });
+  });
+
+  it("lands on initialPage after mixed page sizes resolve in a 300-page PDF", async () => {
+    let resolveRest;
+    const portrait = {
+      getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const landscape = {
+      getViewport: ({ scale }) => ({ width: 800 * scale, height: 400 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const restGate = new Promise((resolve) => {
+      resolveRest = resolve;
+    });
+    const mixedPdf = {
+      numPages: 300,
+      getPage: vi.fn((number) =>
+        number === 1 ? Promise.resolve(portrait) : restGate.then(() => landscape),
+      ),
+    };
+    loadDocument.mockImplementation(() => loadingTask(mixedPdf));
+
+    render(<PdfViewer url="/mixed-300.pdf" initialPage={150} />);
+
+    expect(await screen.findByText("150 / 300")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRest();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Page 150")).toHaveStyle({ width: "800px", height: "400px" });
+    });
+    const scroller = document.querySelector(".ptk-scroll");
+    const expectedTop = 12 + 800 + 12 + 148 * (400 + 12) - 12;
+    expect(scroller.scrollTop).toBe(expectedTop);
+    expect(screen.getByText("150 / 300")).toBeInTheDocument();
   });
 });

@@ -26,7 +26,7 @@ export default function PdfViewer(props) {
 
 function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   const { pdf, error } = useDocument(url);
-  const pageSizes = usePageSizes(pdf);
+  const { pageSizes, sizesExact } = usePageSizes(pdf);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
 
@@ -64,6 +64,9 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   }
 
   function handleScroll(event) {
+    if (event.isTrusted) {
+      pendingPage.current = null;
+    }
     const top = event.currentTarget.scrollTop;
     setScrollTop(top);
     changePage(currentPage(layout, top, viewHeight));
@@ -79,9 +82,14 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   useLayoutEffect(() => {
     if (layout.length === 0 || pendingPage.current === null) return;
     const target = Math.min(Math.max(pendingPage.current, 1), layout.length);
-    pendingPage.current = null;
-    scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
-  }, [layout]);
+    if (sizesExact) {
+      pendingPage.current = null;
+    }
+    const nextTop = layout[target - 1].top - PAGE_GAP;
+    scrollRef.current.scrollTop = nextTop;
+    setScrollTop(nextTop);
+    setPage(target);
+  }, [layout, sizesExact]);
 
   let content;
   if (error) {
