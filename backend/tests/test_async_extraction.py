@@ -33,7 +33,7 @@ def test_tasks_module_imports_without_celery(monkeypatch):
     assert callable(tasks.index_document_task)
 
 
-def test_use_celery_without_celery_installed_raises(settings, monkeypatch):
+def test_use_celery_without_celery_installed_raises(db, settings, monkeypatch):
     settings.PDF_TOOLKIT_USE_CELERY = True
     monkeypatch.setattr("pdf_toolkit.extraction.importlib.util.find_spec", lambda _name: None)
 
@@ -76,8 +76,8 @@ def test_schedule_extraction_queues_on_commit_when_celery_enabled(
         result = schedule_extraction(doc)
         # Not queued yet before transaction commits
         assert delay_mock.call_count == 0
-        assert len(callbacks) == 1
 
+    assert len(callbacks) == 1
     doc.refresh_from_db()
     assert result is None
     assert doc.extraction_status == Document.ExtractionStatus.WAITING
@@ -123,7 +123,6 @@ def test_stale_task_does_not_overwrite_newer_upload(db):
     with (SAMPLES / "hostel-fee-spring-2027.pdf").open("rb") as f:
         doc.file.save("v2.pdf", File(f), save=True)
 
-    # Simulate v1 already completed (1 page from library-rules) and v2 is now active
     doc.extraction_version = 2
     doc.extraction_status = Document.ExtractionStatus.DONE
     doc.save(update_fields=["extraction_version", "extraction_status"])
@@ -149,7 +148,6 @@ def test_stale_task_discarded_if_version_changes_mid_extraction(db, monkeypatch)
     doc.save(update_fields=["extraction_version"])
 
     def fake_extract(_fileobj):
-        # Simulate another upload bumping extraction_version while PDF is being read
         Document.objects.filter(pk=doc.pk).update(
             extraction_version=2,
             extraction_status=Document.ExtractionStatus.WAITING,
@@ -171,16 +169,39 @@ def test_admin_upload_queues_when_celery_enabled(
     settings.PDF_TOOLKIT_USE_CELERY = True
     delay_mock = _enable_fake_celery(monkeypatch)
 
+    add_url = reverse("admin:pdf_toolkit_document_add")
+    get_resp = admin_client.get(add_url)
+    data = {
+        key: val
+        for key, val in get_resp.context["adminform"].form.initial.items()
+        if val is not None
+    }
+    for inline in get_resp.context["inline_admin_formsets"]:
+        prefix = inline.formset.prefix
+        mgmt = inline.formset.management_form.initial
+        data.update(
+            {
+                f"{prefix}-TOTAL_FORMS": str(mgmt["TOTAL_FORMS"]),
+                f"{prefix}-INITIAL_FORMS": str(mgmt["INITIAL_FORMS"]),
+                f"{prefix}-MIN_NUM_FORMS": str(mgmt["MIN_NUM_FORMS"]),
+                f"{prefix}-MAX_NUM_FORMS": str(mgmt["MAX_NUM_FORMS"]),
+            }
+        )
+    data["title"] = "Uploaded via Admin"
+
     with (SAMPLES / "library-rules.pdf").open("rb") as f, django_capture_on_commit_callbacks(
         execute=True
     ):
         response = admin_client.post(
-            reverse("admin:pdf_toolkit_document_add"),
-            {"title": "Uploaded via Admin", "file": f},
+            add_url,
+            {**data, "file": f},
             follow=True,
         )
 
     assert response.status_code == 200
+    if "adminform" in response.context:
+        pytest.fail(f"Admin form validation failed: {response.context['adminform'].form.errors}")
+
     doc = Document.objects.get(title="Uploaded via Admin")
     assert doc.extraction_status == Document.ExtractionStatus.WAITING
     assert doc.extraction_version == 1

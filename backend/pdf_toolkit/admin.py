@@ -51,6 +51,7 @@ class DocumentAdmin(admin.ModelAdmin):
     search_fields = ["title"]
     readonly_fields = [
         "extraction_status",
+        "extraction_version",
         "page_count",
         "uploaded_at",
         "indexed_at",
