@@ -43,13 +43,14 @@ urlpatterns = [
 ]
 ```
 
-Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text is extracted when a PDF is added. After changing the extraction code, run `python manage.py reindex`.
+Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text and a small first-page thumbnail are generated when a PDF is added. After changing the extraction code, run `python manage.py reindex` to rebuild both.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET documents/` | The 50 newest documents: `{"results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl"}]}` |
+| `GET documents/` | The 50 newest documents: `{"results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
+| `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
 | `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
 
 Scanned notices have no text to extract, so search can't find them yet.
@@ -72,15 +73,19 @@ setWorkerSrc(workerSrc);
   <PdfViewer url="/api/pdf/documents/12/file/" initialPage={2} onPageChange={(page) => {}} />
 </div>
 
-<PdfThumbnail url="/api/pdf/documents/12/file/" width={120} />
+<PdfThumbnail
+  url="/api/pdf/documents/12/file/"
+  thumbnailUrl="/api/pdf/documents/12/thumbnail/"
+  width={120}
+/>
 ```
 
 | Component | Props |
 | --- | --- |
 | `PdfViewer` | `url` (required), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
-| `PdfThumbnail` | `url` (required), `page` (default 1), `width` in pixels (default 120), `className` |
+| `PdfThumbnail` | `url` (required PDF fallback), `thumbnailUrl` (optional first-page server preview), `page` (default 1), `width` in pixels (default 120), `className` |
 
-`PdfThumbnail` only downloads the PDF when it scrolls near the screen.
+`PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
 
 ## Contributing
 

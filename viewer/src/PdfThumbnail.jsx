@@ -6,10 +6,17 @@ import useInView from "./useInView.js";
 
 // A small picture of one page, e.g. for a list of notices. The PDF is only
 // fetched once the thumbnail scrolls near the screen.
-export default function PdfThumbnail({ url, page = 1, width = 120, className }) {
+export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120, className }) {
   const ref = useRef(null);
   const inView = useInView(ref);
-  const { pdf, error } = useDocument(inView ? url : null);
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+
+  useEffect(() => {
+    setThumbnailFailed(false);
+  }, [thumbnailUrl]);
+
+  const showThumbnail = page === 1 && Boolean(thumbnailUrl) && !thumbnailFailed;
+  const { pdf, error } = useDocument(inView && !showThumbnail ? url : null);
   const number = pdf ? Math.min(page, pdf.numPages) : page;
   const [loaded, setLoaded] = useState({ pdf: null, number: null, size: null });
 
@@ -36,6 +43,14 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
       className={className ? `ptk-thumbnail ${className}` : "ptk-thumbnail"}
       style={{ width, height }}
     >
+      {inView && showThumbnail && (
+        <img
+          className="ptk-thumbnail-image"
+          src={thumbnailUrl}
+          alt=""
+          onError={() => setThumbnailFailed(true)}
+        />
+      )}
       {size && (
         <PdfPage pdf={pdf} number={number} width={width} height={height} scale={scale} visible />
       )}
