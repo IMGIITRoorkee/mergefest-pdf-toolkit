@@ -8,18 +8,94 @@ from .models import Page
 
 logger = logging.getLogger(__name__)
 
+OCR_DPI = 200
 
-def extract_pages(fileobj):
-    """Return the text of each page of a PDF, in order.
 
-    Pages without a text layer (scans, photos of notices) come back as "".
+def _ocr_pages(fileobj, page_indices):
+    """Render and OCR the requested 0-based pages, returning {index: text}.
+
+    Returns an empty dict when optional OCR packages or the Tesseract binary
+    are missing, so environments without OCR behave like embedded-text-only.
     """
+    try:
+        import pypdfium2 as pdfium
+        import pytesseract
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        logger.debug("OCR dependencies not installed; skipping OCR.")
+        return {}
+
+    fileobj.seek(0)
+    pdf_bytes = fileobj.read()
+    scale = OCR_DPI / 72
+    results = {}
+
+    try:
+        pdf = pdfium.PdfDocument(pdf_bytes)
+    except Exception as exc:
+        logger.warning("Could not open PDF for OCR: %s", exc)
+        return {}
+
+    try:
+        for index in page_indices:
+            page = None
+            bitmap = None
+            image = None
+            try:
+                page = pdf[index]
+                bitmap = page.render(scale=scale)
+                image = bitmap.to_pil()
+                raw_text = pytesseract.image_to_string(image)
+                results[index] = clean_text(raw_text or "")
+            except pytesseract.TesseractNotFoundError:
+                logger.warning("Tesseract binary not found; skipping OCR.")
+                return {}
+            except Exception as exc:
+                logger.warning("OCR failed on page %s: %s", index + 1, exc)
+                results[index] = ""
+            finally:
+                if image is not None:
+                    image.close()
+                if bitmap is not None:
+                    bitmap.close()
+                if page is not None:
+                    page.close()
+    finally:
+        pdf.close()
+
+    return results
+
+
+def _extract_pages(fileobj):
     reader = PdfReader(fileobj)
     if reader.is_encrypted:
         # A lot of notices are "protected" with an owner password but open
         # without one. This raises if a password really is needed.
         reader.decrypt("")
-    return [clean_text(page.extract_text() or "") for page in reader.pages]
+    texts = [clean_text(page.extract_text() or "") for page in reader.pages]
+
+    blank_indices = [i for i, text in enumerate(texts) if not text]
+    if not blank_indices:
+        return texts, 0
+
+    ocr_texts = _ocr_pages(fileobj, blank_indices)
+    ocr_used = 0
+    for index, text in ocr_texts.items():
+        if text:
+            texts[index] = text
+            ocr_used += 1
+    return texts, ocr_used
+
+
+def extract_pages(fileobj):
+    """Return the text of each page of a PDF, in order.
+
+    Pages without a text layer (scans, photos of notices) fall back to OCR when
+    Tesseract and the optional OCR packages are available; otherwise they come
+    back as "".
+    """
+    texts, _ = _extract_pages(fileobj)
+    return texts
 
 
 def clean_text(text):
@@ -46,7 +122,7 @@ def index_document(document):
     """
     try:
         with document.file.open("rb") as f:
-            texts = extract_pages(f)
+            texts, ocr_pages = _extract_pages(f)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
         document.index_error = str(exc) or exc.__class__.__name__
@@ -64,4 +140,5 @@ def index_document(document):
         document.index_error = ""
         document.indexed_at = timezone.now()
         document.save(update_fields=["page_count", "index_error", "indexed_at"])
+    document._ocr_pages = ocr_pages
     return True

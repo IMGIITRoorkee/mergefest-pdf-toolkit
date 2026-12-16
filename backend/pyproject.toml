@@ -15,6 +15,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ocr = [
+    "pillow>=10.0",
+    "pypdfium2>=4.0",
+    "pytesseract>=0.3.10",
+]
 dev = [
     "pytest>=8",
     "pytest-django>=4.8",

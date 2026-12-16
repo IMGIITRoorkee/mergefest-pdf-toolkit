@@ -54,6 +54,8 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 
 Scanned notices have no text to extract, so search can't find them yet.
 
+PostgreSQL search uses its `english` full-text configuration for ASCII words, which applies English stemming (for example, `application` matches `applications`). Other terms, including Hindi text, document codes such as `CW/FEE/2026/77`, and English stop words, use case-insensitive substring matching. Those terms are matched literally rather than linguistically stemmed; the PostgreSQL `pg_trgm` indexes accelerate terms of three or more characters. SQLite checks each query word as a substring and does not apply stemming. In both backends, all query words must match, in any order, and exact phrases rank first.
+
 ## Using the viewer
 
 Needs React 16.8+. It isn't on npm yet: run `npm ci && npm run build` in `viewer/`, then `npm install path/to/viewer` in your app.
@@ -77,10 +79,12 @@ setWorkerSrc(workerSrc);
 
 | Component | Props |
 | --- | --- |
-| `PdfViewer` | `url` (required), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
+| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
 | `PdfThumbnail` | `url` (required), `page` (default 1), `width` in pixels (default 120), `className` |
 
-`PdfThumbnail` only downloads the PDF when it scrolls near the screen.
+`title` shows the notice's title in the toolbar, and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
+
+`fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
 
 ## Contributing
 
