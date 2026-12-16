@@ -13,12 +13,18 @@ import {
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument from "./useDocument.js";
+import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
+// Below these viewer widths the toolbar drops the zoom percentage and shows
+// Download as an icon. The full toolbar needs about 380px, and a title needs
+// room on top of that to be readable.
+const COMPACT_BELOW = 400;
+const COMPACT_WITH_TITLE_BELOW = 520;
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
@@ -27,6 +33,7 @@ export default function PdfViewer(props) {
 
 function Viewer({
   url,
+  title,
   fileName,
   initialPage = 1,
   onPageChange,
@@ -36,8 +43,15 @@ function Viewer({
 }) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
+  const shownTitle = useDocumentTitle(pdf, title);
+  const viewerRef = useRef(null);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
+  // The toolbar adapts to the viewer's width, not the window's: an app may
+  // put the viewer in a narrow column on a wide screen.
+  const viewer = useElementSize(viewerRef);
+  const compact =
+    viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
   const [scale, setScale] = useState(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0 });
@@ -138,11 +152,16 @@ function Viewer({
 
   return (
     <div
+      ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
       data-theme={theme}
       style={style}
+      role={shownTitle ? "region" : undefined}
+      aria-label={shownTitle || undefined}
     >
       <Toolbar
+        title={shownTitle}
+        compact={compact}
         page={page}
         pageCount={layout.length}
         scale={activeScale}
