@@ -42,8 +42,26 @@ If PowerShell says running scripts is disabled, run `Set-ExecutionPolicy -Scope 
 In Command Prompt, activate with `.venv\Scripts\activate.bat`.
 
 `add_pdfs` should list the five sample notices.
-One of them says "no text found": that's the scanned sample, and it's expected (see the issue about scanned notices).
+One of them (`sports-winter-timings-scan.pdf`) is a scanned notice: without OCR set up it says `"no text found"`; with Tesseract and the optional `ocr` packages installed it uses OCR to extract the text.
 Open <http://127.0.0.1:8000/api/pdf/documents/> to check the API is working.
+
+#### Optional: OCR for scanned PDFs
+
+If you want `add_pdfs` and `reindex` to extract text from scanned PDFs that have no embedded text layer, install the optional Python OCR dependencies and the Tesseract binary:
+
+```sh
+# in backend/, with the venv active
+pip install -e ".[ocr]"
+```
+
+Then install Tesseract OCR for your OS:
+
+- **Linux (Ubuntu / Debian):** `sudo apt install tesseract-ocr`
+- **Linux (Fedora / RHEL):** `sudo dnf install tesseract`
+- **macOS (Homebrew):** `brew install tesseract`
+- **Windows:** `winget install --id=UB-Mannheim.TesseractOCR -e` (or run the [UB-Mannheim Tesseract installer](https://github.com/UB-Mannheim/tesseract/wiki)), and make sure `C:\Program Files\Tesseract-OCR` is on your `PATH`.
+
+Open a new terminal and check `tesseract --version`. If you already added scanned PDFs before setting up OCR, run `python manage.py reindex` to extract their text. Without Tesseract installed, everything still works normally and scanned pages simply stay blank.
 
 Activate the venv again whenever you open a new terminal in `backend/`.
 Your prompt shows `(.venv)` when it's active.

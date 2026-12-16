@@ -23,6 +23,7 @@
     "dev": "vite --config demo/vite.config.js",
     "build": "vite build",
     "build:demo": "vite build --config demo/vite.config.js",
+    "check:bundle": "node scripts/check-demo-bundle.js",
     "test": "vitest run",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -33,7 +34,7 @@
     "react-dom": ">=16.8"
   },
   "dependencies": {
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

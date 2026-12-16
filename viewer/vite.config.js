@@ -15,6 +15,7 @@ export default defineConfig({
   build: {
     target: "es2019",
     minify: false,
+    cssMinify: "lightningcss",
     lib: {
       entry: "src/index.js",
       formats: ["es", "cjs"],
