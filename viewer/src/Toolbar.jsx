@@ -14,6 +14,8 @@ function sanitizeFileName(name) {
 }
 
 export default function Toolbar({
+  title,
+  compact = false,
   page,
   pageCount,
   scale,
@@ -28,7 +30,8 @@ export default function Toolbar({
   const downloadName = sanitizeFileName(fileName);
 
   return (
-    <div className="ptk-toolbar">
+
+    <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
       <div className="ptk-toolbar-group ptk-page-controls">
         <button
           type="button"
@@ -57,7 +60,13 @@ export default function Toolbar({
         </button>
       </div>
 
-      <span className="ptk-spacer" />
+      {title ? (
+        <span className="ptk-title" title={title} dir="auto">
+          {title}
+        </span>
+      ) : (
+        <span className="ptk-spacer" />
+      )}
 
       <div className="ptk-toolbar-group ptk-zoom-controls">
         <button
@@ -87,14 +96,27 @@ export default function Toolbar({
         </button>
       </div>
 
-      {downloadUrl && (
-        <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
-          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
-          </svg>
-          Download
-        </a>
-      )}
+      {downloadUrl &&
+        (compact ? (
+          <a
+            className="ptk-button ptk-download"
+            href={downloadUrl}
+            download={downloadName ?? true}
+            aria-label="Download"
+            title="Download"
+          >
+            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
+            </svg>
+          </a>
+        ) : (
+          <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
+            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
+            </svg>
+            Download
+          </a>
+        ))}
     </div>
   );
 }

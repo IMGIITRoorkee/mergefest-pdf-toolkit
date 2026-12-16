@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 from django.core.files.base import ContentFile
 from django.urls import reverse
@@ -9,8 +11,9 @@ NOT_A_PDF = b"%PDF-1.4 this is not really a pdf"
 
 
 @pytest.fixture
-def documents(add_sample):
+def documents(add_sample, monkeypatch):
     """One document for each state the admin filters need to tell apart."""
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
     good = add_sample("library-rules.pdf")
     scan = add_sample("sports-winter-timings-scan.pdf")
 
