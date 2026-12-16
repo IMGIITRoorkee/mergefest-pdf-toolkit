@@ -38,4 +38,14 @@ describe("highlight", () => {
     expect(container.querySelector("mark")).toBeNull();
     expect(container.textContent).toBe("Hello world");
   });
+  it("ignores repeated spaces in the query", () => {
+    const { container } = render(
+      <p>{highlight("Bring your identity card.", "identity   card")}</p>,
+    );
+
+    const mark = container.querySelector("mark");
+
+    expect(mark).not.toBeNull();
+    expect(mark.textContent).toBe("identity card");
+  });
 });

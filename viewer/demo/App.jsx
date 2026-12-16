@@ -1,7 +1,7 @@
-import { highlight } from "./highlight.jsx";
 import React, { useEffect, useState } from "react";
 
 import { PdfThumbnail, PdfViewer } from "../src/index.js";
+import { highlight } from "./highlight.jsx";
 import { loadNotices, searchNotices } from "./notices.js";
 
 function formatDate(value) {
@@ -11,6 +11,7 @@ function formatDate(value) {
     year: "numeric",
   });
 }
+
 export default function App() {
   const [notices, setNotices] = useState(null);
   const [searchable, setSearchable] = useState(false);

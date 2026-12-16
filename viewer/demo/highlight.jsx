@@ -5,7 +5,7 @@ export function escapeRegExp(text) {
 }
 
 export function highlight(snippet, query) {
-  const trimmed = query.trim();
+  const trimmed = query.replace(/\s+/g, " ").trim();
 
   if (!trimmed) return snippet;
 
