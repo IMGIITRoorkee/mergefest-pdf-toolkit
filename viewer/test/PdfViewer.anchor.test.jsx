@@ -61,9 +61,11 @@ beforeEach(() => {
     "ResizeObserver",
     class {
       constructor(measure) {
-        resize = () => flushSync(measure);
+        this.measure = measure;
       }
-      observe() {}
+      observe(element) {
+        if (element.classList.contains("ptk-scroll")) resize = () => flushSync(this.measure);
+      }
       disconnect() {}
     },
   );

@@ -2,12 +2,14 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "
 
 import {
   captureAnchor,
+  contentSize,
   currentPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
   pagesNear,
   restoreAnchor,
+  visiblePageRect,
   zoomIn,
   zoomOut,
   zoomStep,
@@ -15,10 +17,18 @@ import {
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument from "./useDocument.js";
+import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
 
+// Used before the viewer has been measured, e.g. in tests.
+const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
+// Below these viewer widths the toolbar drops the zoom percentage and shows
+// Download as an icon. The full toolbar needs about 380px, and a title needs
+// room on top of that to be readable.
+const COMPACT_BELOW = 400;
+const COMPACT_WITH_TITLE_BELOW = 520;
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
@@ -30,13 +40,30 @@ function readScroll(el) {
   return { scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
 }
 
-function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
+function Viewer({
+  url,
+  title,
+  fileName,
+  initialPage = 1,
+  onPageChange,
+  theme = "auto",
+  className,
+  style,
+}) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
+  const shownTitle = useDocumentTitle(pdf, title);
+  const viewerRef = useRef(null);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
+  // The toolbar adapts to the viewer's width, not the window's: an app may
+  // put the viewer in a narrow column on a wide screen.
+  const viewer = useElementSize(viewerRef);
+  const compact =
+    viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
+
   const [zoom, setZoom] = useState(null);
-  const [scrollTop, setScrollTop] = useState(0);
+  const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
@@ -49,8 +76,16 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
   );
+  const viewWidth = view.width || FALLBACK_VIEW_WIDTH;
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
-  const nearby = pagesNear(layout, scrollTop, viewHeight);
+  const nearby = pagesNear(layout, scroll.scrollTop, viewHeight);
+  const { width: contentWidth } = contentSize(layout, viewWidth);
+  const viewportRect = {
+    left: scroll.scrollLeft,
+    top: scroll.scrollTop,
+    width: viewWidth,
+    height: viewHeight,
+  };
 
   const changePage = useCallback(
     (number, notify = true) => {
@@ -70,7 +105,7 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
     if (committed.current) {
       Object.assign(committed.current, readScroll(el), { anchor: null });
     }
-    setScrollTop(el.scrollTop);
+    setScroll(readScroll(el));
     changePage(target);
   }
 
@@ -86,10 +121,8 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
     previous.scrollTop = top;
     previous.scrollLeft = left;
     previous.anchor = null;
-    if (movedVertically) {
-      setScrollTop(top);
-      changePage(currentPage(layout, top, viewHeight));
-    }
+    setScroll({ scrollTop: top, scrollLeft: left });
+    if (movedVertically) changePage(currentPage(layout, top, viewHeight));
   }
 
   function handleZoom(next) {
@@ -128,7 +161,7 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
       changePage(currentPage(layout, el.scrollTop, viewHeight), false);
     }
     committed.current = { layout, width, height, ...readScroll(el), anchor };
-    setScrollTop(el.scrollTop);
+    setScroll(readScroll(el));
   }, [layout, view, viewHeight, changePage]);
 
   let content;
@@ -143,29 +176,50 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   } else {
     content = (
       <div className="ptk-pages" style={{ paddingTop: PAGE_GAP }}>
-        {layout.map((box, i) => (
-          <PdfPage
-            key={i + 1}
-            pdf={pdf}
-            number={i + 1}
-            width={box.width}
-            height={box.height}
-            scale={activeScale}
-            visible={nearby.includes(i + 1)}
-            style={{ marginBottom: PAGE_GAP }}
-          />
-        ))}
+        {layout.map((box, i) => {
+          const isVisible = nearby.includes(i + 1);
+          const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
+          const tile = isVisible
+            ? visiblePageRect(
+                { left: pageLeft, top: box.top, width: box.width, height: box.height },
+                viewportRect,
+              )
+            : null;
+          return (
+            <PdfPage
+              key={i + 1}
+              pdf={pdf}
+              number={i + 1}
+              width={box.width}
+              height={box.height}
+              scale={activeScale}
+              visible={isVisible}
+              tile={tile}
+              style={{ marginBottom: PAGE_GAP }}
+            />
+          );
+        })}
       </div>
     );
   }
 
   return (
-    <div className={className ? `ptk-viewer ${className}` : "ptk-viewer"} style={style}>
+    <div
+      ref={viewerRef}
+      className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
+      data-theme={theme}
+      style={style}
+      role={shownTitle ? "region" : undefined}
+      aria-label={shownTitle || undefined}
+    >
       <Toolbar
+        title={shownTitle}
+        compact={compact}
         page={page}
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
