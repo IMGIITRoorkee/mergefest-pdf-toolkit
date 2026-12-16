@@ -50,7 +50,7 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 | `GET documents/` | The 50 newest documents: `{"results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl"}]}` |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
-| `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
+| `GET search/?q=fee` | Pages with all the words, best matches first (newest first on SQLite): `{"query", "results": [{"document", "page", "snippet"}]}` |
 
 Scanned notices have no text to extract, so search can't find them yet.
 
