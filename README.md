@@ -47,7 +47,7 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET documents/` | The 50 newest documents: `{"results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl"}]}` |
+| `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [...]}` |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
