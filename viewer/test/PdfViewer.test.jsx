@@ -599,4 +599,223 @@ describe("PdfViewer", () => {
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
   });
+
+  describe("pinch-to-zoom and Ctrl+wheel zoom", () => {
+    function pointerEvent(type, { pointerId, clientX, clientY, pointerType = "touch" }) {
+      const event = new MouseEvent(type, {
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, "pointerId", { value: pointerId });
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      return event;
+    }
+
+    it("previews pinch zoom smoothly and re-renders PDF.js once on release", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const initialRenderCalls = pdf.getPage.mock.calls.length;
+      const scroller = document.querySelector(".ptk-scroll");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 800,
+        right: 800,
+        bottom: 800,
+      });
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 2, clientX: 300, clientY: 200 }),
+      );
+      expect(scroller).toHaveClass("ptk-scroll-pinching");
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 2, clientX: 350, clientY: 200 }),
+      );
+      expect(screen.getByText("150%")).toBeInTheDocument();
+      const pagesEl = document.querySelector(".ptk-pages");
+      expect(pagesEl.style.transform).toContain("scale(1.5)");
+      expect(pdf.getPage.mock.calls.length).toBe(initialRenderCalls);
+
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 200 }));
+      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+      expect(pagesEl.style.transform).toBe("");
+      await waitFor(() =>
+        expect(pdf.getPage.mock.calls.length).toBeGreaterThan(initialRenderCalls),
+      );
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 350, clientY: 200 }));
+      expect(screen.getByText("150%")).toBeInTheDocument();
+    });
+
+    it("zooms around cursor on Ctrl+wheel and leaves normal wheel scrolling alone", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 800,
+        right: 800,
+        bottom: 800,
+      });
+
+      const normalWheel = new WheelEvent("wheel", {
+        deltaY: -120,
+        ctrlKey: false,
+        bubbles: true,
+        cancelable: true,
+      });
+      scroller.dispatchEvent(normalWheel);
+      expect(normalWheel.defaultPrevented).toBe(false);
+      expect(screen.getByText("100%")).toBeInTheDocument();
+
+      const zoomWheel = new WheelEvent("wheel", {
+        deltaY: -120,
+        clientX: 400,
+        clientY: 300,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        scroller.dispatchEvent(zoomWheel);
+      });
+      expect(zoomWheel.defaultPrevented).toBe(true);
+      expect(screen.queryByText("100%")).toBeNull();
+    });
+
+    it("clamps pinch zoom between 50% and 400% and ignores single-finger touch", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 800,
+        right: 800,
+        bottom: 800,
+      });
+
+      const singleDown = pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 });
+      const singleMove = pointerEvent("pointermove", { pointerId: 1, clientX: 200, clientY: 120 });
+      fireEvent(scroller, singleDown);
+      fireEvent(scroller, singleMove);
+      expect(singleMove.defaultPrevented).toBe(false);
+      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 120 }));
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 300, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 2, clientX: 700, clientY: 200 }),
+      );
+      expect(screen.getByText("400%")).toBeInTheDocument();
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 200 }));
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 700, clientY: 200 }));
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 3, clientX: 100, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 4, clientX: 500, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 4, clientX: 110, clientY: 200 }),
+      );
+      expect(screen.getByText("50%")).toBeInTheDocument();
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 3, clientX: 100, clientY: 200 }));
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 4, clientX: 110, clientY: 200 }));
+    });
+
+    it("keeps the midpoint under the fingers anchored vertically and horizontally on release", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(scroller, "clientWidth", { value: 624, configurable: true });
+      Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
+      fireEvent(window, new Event("resize"));
+      await screen.findByText("100%");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 624,
+        height: 800,
+        right: 624,
+        bottom: 800,
+      });
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 450, clientY: 300 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 2, clientX: 550, clientY: 300 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 1, clientX: 400, clientY: 300 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 2, clientX: 600, clientY: 300 }),
+      );
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 400, clientY: 300 }));
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 600, clientY: 300 }));
+
+      await waitFor(() => expect(screen.getByText("200%")).toBeInTheDocument());
+      expect(scroller.scrollLeft).toBe(476);
+      expect(scroller.scrollTop).toBe(288);
+    });
+
+    it("blocks browser pinch zoom on multi-touch touchmove and Safari gesture events", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+
+      const oneTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+      Object.defineProperty(oneTouch, "touches", { value: [{ clientX: 10, clientY: 10 }] });
+      scroller.dispatchEvent(oneTouch);
+      expect(oneTouch.defaultPrevented).toBe(false);
+
+      const twoTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+      Object.defineProperty(twoTouch, "touches", {
+        value: [
+          { clientX: 10, clientY: 10 },
+          { clientX: 50, clientY: 50 },
+        ],
+      });
+      scroller.dispatchEvent(twoTouch);
+      expect(twoTouch.defaultPrevented).toBe(true);
+
+      const gestureStart = new Event("gesturestart", { bubbles: true, cancelable: true });
+      scroller.dispatchEvent(gestureStart);
+      expect(gestureStart.defaultPrevented).toBe(true);
+
+      const gestureChange = new Event("gesturechange", { bubbles: true, cancelable: true });
+      scroller.dispatchEvent(gestureChange);
+      expect(gestureChange.defaultPrevented).toBe(true);
+    });
+  });
 });
