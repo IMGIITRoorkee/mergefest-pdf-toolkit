@@ -5,7 +5,7 @@ from django.core.files import File
 from django.core.management.base import BaseCommand
 
 from pdf_toolkit.extraction import index_document, read_title
-from pdf_toolkit.models import Document
+from pdf_toolkit.models import Document, Page
 from pdf_toolkit.validators import validate_pdf_upload
 
 
@@ -45,17 +45,14 @@ class Command(BaseCommand):
                     pdfs.append(candidate)
         return pdfs, skipped
 
-    def handle(self, *args, paths, **options):
+    def handle(self, *args, paths, dry_run, **options):
         pdfs, skipped = self.collect_pdfs(paths)
-
-        if options["dry_run"]:
-            for path in pdfs:
-                self.stdout.write(f"Would add: {path}")
-            self.stdout.write(f"{len(pdfs)} PDF(s) would be added.")
-            return
+        would_add = 0
 
         for path in pdfs:
             with path.open("rb") as f:
+                # The same check as the admin, in a dry run too, so it lists
+                # exactly the files a real run would add.
                 try:
                     validate_pdf_upload(File(f))
                 except ValidationError as error:
@@ -63,6 +60,11 @@ class Command(BaseCommand):
                         self.style.WARNING(f"{path.name}: skipped. {error.messages[0]}")
                     )
                     skipped += 1
+                    continue
+
+                if dry_run:
+                    self.stdout.write(f"Would add: {path}")
+                    would_add += 1
                     continue
 
                 title = read_title(f) or path.stem.replace("-", " ").replace("_", " ")
@@ -78,17 +80,26 @@ class Command(BaseCommand):
                     self.style.WARNING(f"{path.name}: added, but no text found. Is it a scan?")
                 )
             else:
-                pages = "page" if document.page_count == 1 else "pages"
-                ocr_pages = getattr(document, "_ocr_pages", 0)
-                if ocr_pages:
-                    ocr_unit = "page" if ocr_pages == 1 else "pages"
-                    self.stdout.write(
-                        f"{path.name}: added ({document.page_count} {pages}, "
-                        f"OCR used on {ocr_pages} {ocr_unit})"
-                    )
-                else:
-                    self.stdout.write(f"{path.name}: added ({document.page_count} {pages})")
+                self.stdout.write(f"{path.name}: added ({self.describe(document)})")
+                for page in document.pages.filter(source=Page.Source.MISSING):
+                    self.stdout.write(self.style.WARNING(f"  page {page.number}: {page.error}"))
 
+        if dry_run:
+            self.stdout.write(f"{would_add} PDF(s) would be added.")
         if skipped:
-            files = "file" if skipped == 1 else "files"
-            self.stdout.write(self.style.WARNING(f"Skipped {skipped} {files}."))
+            self.stdout.write(self.style.WARNING(f"Skipped {_count(skipped, 'file')}."))
+
+    def describe(self, document):
+        """E.g. "3 pages, OCR used on 1 page, no text on 1 page"."""
+        parts = [_count(document.page_count, "page")]
+        ocr = document.pages.filter(source=Page.Source.OCR).count()
+        if ocr:
+            parts.append(f"OCR used on {_count(ocr, 'page')}")
+        missing = document.pages.filter(source=Page.Source.MISSING).count()
+        if missing:
+            parts.append(f"no text on {_count(missing, 'page')}")
+        return ", ".join(parts)
+
+
+def _count(n, noun):
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
