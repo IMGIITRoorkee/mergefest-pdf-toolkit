@@ -196,9 +196,7 @@ def index_document(document, expected_version=None):
         locked.index_error = ""
         locked.indexed_at = timezone.now()
         locked.extraction_status = Document.ExtractionStatus.DONE
-        locked.save(
-            update_fields=["page_count", "index_error", "indexed_at", "extraction_status"]
-        )
+        locked.save(update_fields=["page_count", "index_error", "indexed_at", "extraction_status"])
 
     document.page_count = locked.page_count
     document.index_error = ""

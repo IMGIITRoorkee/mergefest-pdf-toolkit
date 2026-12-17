@@ -189,8 +189,9 @@ def test_admin_upload_queues_when_celery_enabled(
         )
     data["title"] = "Uploaded via Admin"
 
-    with (SAMPLES / "library-rules.pdf").open("rb") as f, django_capture_on_commit_callbacks(
-        execute=True
+    with (
+        (SAMPLES / "library-rules.pdf").open("rb") as f,
+        django_capture_on_commit_callbacks(execute=True),
     ):
         response = admin_client.post(
             add_url,
