@@ -1,6 +1,7 @@
 from functools import wraps
 
 from django.conf import settings
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -10,7 +11,7 @@ from django.views.decorators.http import require_GET
 from .models import Document
 from .search import search_pages
 
-LIST_LIMIT = 50
+PAGE_SIZE = 50
 
 
 def login_required_if_set(view):
@@ -39,8 +40,28 @@ def document_json(document):
 @require_GET
 @login_required_if_set
 def document_list(request):
-    documents = Document.objects.all()[:LIST_LIMIT]
-    return JsonResponse({"results": [document_json(d) for d in documents]})
+    page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
+    paginator = Paginator(Document.objects.all(), page_size)
+
+    try:
+        page = paginator.page(request.GET.get("page", 1))
+    except PageNotAnInteger:
+        return JsonResponse({"error": "The page must be a whole number."}, status=400)
+    except EmptyPage:
+        return JsonResponse({"error": "That page does not exist."}, status=404)
+
+    url = reverse("pdf_toolkit:document-list")
+    next_url = f"{url}?page={page.next_page_number()}" if page.has_next() else None
+    previous_url = f"{url}?page={page.previous_page_number()}" if page.has_previous() else None
+
+    return JsonResponse(
+        {
+            "count": paginator.count,
+            "next": next_url,
+            "previous": previous_url,
+            "results": [document_json(d) for d in page.object_list],
+        }
+    )
 
 
 @require_GET
