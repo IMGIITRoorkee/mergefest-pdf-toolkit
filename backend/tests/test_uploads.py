@@ -58,6 +58,14 @@ def test_admin_refuses_a_file_over_the_limit(admin_client, settings):
     assert media_files(settings) == []
 
 
+def test_size_message_for_a_file_just_over_the_limit(admin_client):
+    just_over = REAL_PDF + b"\x00" * (ONE_MB - len(REAL_PDF) + 1)
+
+    response = add_document(admin_client, "big.pdf", just_over)
+
+    assert file_errors(response)[0] == "This file is 1.1 MB, but the limit is 1 MB."
+
+
 def test_admin_refuses_a_file_that_isnt_a_pdf(admin_client, settings):
     response = add_document(admin_client, "notice.pdf", PHOTO)
 

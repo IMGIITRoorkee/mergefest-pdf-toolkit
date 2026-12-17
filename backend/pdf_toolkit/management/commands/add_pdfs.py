@@ -10,20 +10,51 @@ from pdf_toolkit.validators import validate_pdf_upload
 
 
 class Command(BaseCommand):
-    help = "Add PDF files from disk as documents and extract their text."
+    help = "Add PDF files (also from the folders) from disk as documents and extract their text."
 
     def add_arguments(self, parser):
         parser.add_argument("paths", nargs="+", type=Path)
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Print the PDFs that would be added, without adding anything.",
+        )
 
-    def handle(self, *args, paths, **options):
+    def collect_pdfs(self, paths):
+        pdfs = []
+        seen = set()
         skipped = 0
-
         for path in paths:
-            if path.suffix.lower() != ".pdf" or not path.is_file():
-                self.stderr.write(self.style.WARNING(f"{path.name}: skipped, not a PDF file."))
+            if path.is_dir():
+                candidates = sorted(
+                    p for p in path.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"
+                )
+            elif path.is_file() and path.suffix.lower() == ".pdf":
+                candidates = [path]
+            else:
+                self.stderr.write(
+                    self.style.WARNING(f"{path.name}: skipped, not a PDF file or folder.")
+                )
                 skipped += 1
                 continue
 
+            for candidate in candidates:
+                key = candidate.resolve()
+                if key not in seen:
+                    seen.add(key)
+                    pdfs.append(candidate)
+        return pdfs, skipped
+
+    def handle(self, *args, paths, **options):
+        pdfs, skipped = self.collect_pdfs(paths)
+
+        if options["dry_run"]:
+            for path in pdfs:
+                self.stdout.write(f"Would add: {path}")
+            self.stdout.write(f"{len(pdfs)} PDF(s) would be added.")
+            return
+
+        for path in pdfs:
             with path.open("rb") as f:
                 try:
                     validate_pdf_upload(File(f))
