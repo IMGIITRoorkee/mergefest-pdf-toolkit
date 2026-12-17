@@ -10,15 +10,16 @@ from pdf_toolkit.models import Document
 from .test_file_cleanup import MemoryStorage
 
 PDF = b"%PDF-1.4 made up"
+PNG = b"\x89PNG made up"
 
 
 def storage():
     return Document._meta.get_field("file").storage
 
 
-def put(name, hours_old=2):
+def put(name, hours_old=2, content=PDF):
     """Put a file straight into storage, with no document, `hours_old` hours old."""
-    name = storage().save(name, ContentFile(PDF))
+    name = storage().save(name, ContentFile(content))
     if hours_old:
         then = time.time() - hours_old * 3600
         os.utime(storage().path(name), (then, then))
@@ -41,6 +42,7 @@ def files(db):
         "uploading": put("pdf_toolkit/2026/12/uploading.pdf", hours_old=0),
         "outside": put("other_app/unused.pdf"),
         "top_level": put("unused.pdf"),
+        "thumbnail": put("pdf_toolkit/thumbnails/2026/11/taken-down.png", content=PNG),
     }
 
 
@@ -63,7 +65,7 @@ def test_delete_removes_only_unused_files_under_pdf_toolkit(capsys, files):
     assert "Deleted 2 unused files, 0 failed." in out
     assert not storage().exists(files["unused"])
     assert not storage().exists(files["unused_deeper"])
-    for kept in ("used", "uploading", "outside", "top_level"):
+    for kept in ("used", "uploading", "outside", "top_level", "thumbnail"):
         assert storage().exists(files[kept]), kept
 
 
@@ -78,7 +80,26 @@ def test_min_age_cant_be_negative(db):
 
 
 def test_nothing_uploaded_yet(capsys, db):
-    assert run(capsys) == "No unused files under pdf_toolkit/.\n"
+    assert run(capsys) == "No unused PDFs under pdf_toolkit/.\n"
+
+
+def test_only_pdfs_are_listed_or_deleted(capsys, db):
+    # Other apps keep files under pdf_toolkit/ too, like thumbnails. No
+    # document's PDF ever uses them, but they aren't unused.
+    others = [
+        put("pdf_toolkit/thumbnails/2026/11/notice.png", content=PNG),
+        put("pdf_toolkit/thumbnails/2026/11/notice.pdf.png", content=PNG),
+        put("pdf_toolkit/2026/11/notes.txt", content=b"made up"),
+        put("pdf_toolkit/2026/11/no-extension", content=b"made up"),
+    ]
+    assert run(capsys, "--min-age", "0") == "No unused PDFs under pdf_toolkit/.\n"
+
+    scan = put("pdf_toolkit/2026/11/SCAN.PDF")
+    out = run(capsys, "--delete", "--min-age", "0")
+
+    assert out.splitlines() == [f"Deleted {scan}", "Deleted 1 unused file, 0 failed."]
+    assert not storage().exists(scan)
+    assert all(storage().exists(name) for name in others)
 
 
 def test_delete_errors_are_reported_and_the_rest_still_deleted(capsys, files, monkeypatch):

@@ -9,11 +9,14 @@ from pdf_toolkit.models import Document
 # Documents' files are uploaded under here (see Document.file's upload_to).
 # Nothing outside it is ever listed or deleted.
 ROOT = "pdf_toolkit"
+# Only PDFs are documents' files. Anything else under ROOT, like thumbnails,
+# belongs to something else and is never listed or deleted.
+EXTENSION = ".pdf"
 
 
 class Command(BaseCommand):
     help = (
-        "List PDFs in storage under pdf_toolkit/ that no document uses, "
+        "List PDF files in storage under pdf_toolkit/ that no document uses, "
         "e.g. left behind before files were deleted with their documents. "
         "Deletes them only with --delete."
     )
@@ -38,7 +41,7 @@ class Command(BaseCommand):
 
         unused, recent, unknown_age = [], [], []
         for name in _walk(storage, ROOT):
-            if name in used:
+            if not name.lower().endswith(EXTENSION) or name in used:
                 continue
             if min_age:
                 try:
@@ -69,7 +72,7 @@ class Command(BaseCommand):
                     self.stdout.write(f"Deleted {name}")
 
         if not unused:
-            self.stdout.write(f"No unused files under {ROOT}/.")
+            self.stdout.write(f"No unused PDFs under {ROOT}/.")
         elif delete:
             self.stdout.write(f"Deleted {_count(deleted, 'unused file')}, {failed} failed.")
         else:
