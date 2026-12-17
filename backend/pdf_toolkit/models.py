@@ -76,6 +76,12 @@ class Table(models.Model):
     def __str__(self):
         return f"{self.document}, table {self.number}"
 
+    @property
+    def columns(self):
+        """Each column's full heading. With two heading rows, "Fee" over
+        "B.Tech." is "Fee – B.Tech."."""
+        return [" – ".join(dict.fromkeys(names)) for names in zip(*self.heading, strict=True)]
+
 
 class TableRow(models.Model):
     table = models.ForeignKey(Table, on_delete=models.CASCADE, related_name="rows")

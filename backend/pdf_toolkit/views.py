@@ -11,7 +11,7 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
 from .models import Document
-from .search import search_pages
+from .search import search_pages, search_table_rows
 
 PAGE_SIZE = 50
 
@@ -85,6 +85,26 @@ def document_file(request, pk):
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
+def table_json(table):
+    data = {
+        "firstPage": table.first_page,
+        "lastPage": table.last_page,
+        "certain": table.certain,
+    }
+    if not table.certain:
+        return {**data, "reasons": table.reasons}
+    rows = [{"page": row.page, "cells": row.cells} for row in table.rows.all()]
+    return {**data, "columns": table.columns, "rows": rows}
+
+
+@require_GET
+@login_required_if_set
+def document_tables(request, pk):
+    document = get_object_or_404(Document, pk=pk)
+    tables = document.tables.prefetch_related("rows")
+    return JsonResponse({"results": [table_json(table) for table in tables]})
+
+
 def parse_date(request, name):
     """The date in the `name` parameter, or None if it's missing or empty."""
     value = request.GET.get(name, "")
@@ -117,6 +137,15 @@ def search(request):
             "results": [
                 {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
                 for hit in hits
+            ],
+            "tableRows": [
+                {
+                    "document": document_json(row.table.document),
+                    "page": row.page,
+                    "columns": row.table.columns,
+                    "cells": row.cells,
+                }
+                for row in search_table_rows(query, date_from=date_from, date_to=date_to)
             ],
         }
     )
