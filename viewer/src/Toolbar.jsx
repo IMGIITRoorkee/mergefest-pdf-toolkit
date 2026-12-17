@@ -13,22 +13,42 @@ function sanitizeFileName(name) {
   return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
 }
 
+function DownloadIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path
+        d="M8 1.5v8.5M4.5 6.5 8 10l3.5-3.5M2.5 11.5v2h11v-2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function Toolbar({
+  title,
+  compact = false,
   page,
   pageCount,
   scale,
   downloadUrl,
+  fullscreen,
+  canFullscreen,
   fileName,
   onPrevious,
   onNext,
   onZoomIn,
   onZoomOut,
+  onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
   const downloadName = sanitizeFileName(fileName);
 
   return (
-    <div className="ptk-toolbar">
+    <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
       <button
         type="button"
         className="ptk-button"
@@ -51,7 +71,13 @@ export default function Toolbar({
         ›
       </button>
 
-      <span className="ptk-spacer" />
+      {title ? (
+        <span className="ptk-title" title={title} dir="auto">
+          {title}
+        </span>
+      ) : (
+        <span className="ptk-spacer" />
+      )}
 
       <button
         type="button"
@@ -75,11 +101,34 @@ export default function Toolbar({
         +
       </button>
 
-      {downloadUrl && (
-        <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
-          Download
-        </a>
+      {canFullscreen && (
+        <button
+          type="button"
+          className="ptk-button"
+          onClick={onToggleFullscreen}
+          aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+          title={fullscreen ? "Exit full screen" : "Full screen"}
+        >
+          {fullscreen ? "✕" : "⛶"}
+        </button>
       )}
+
+      {downloadUrl &&
+        (compact ? (
+          <a
+            className="ptk-button ptk-download"
+            href={downloadUrl}
+            download={downloadName ?? true}
+            aria-label="Download"
+            title="Download"
+          >
+            <DownloadIcon />
+          </a>
+        ) : (
+          <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
+            Download
+          </a>
+        ))}
     </div>
   );
 }

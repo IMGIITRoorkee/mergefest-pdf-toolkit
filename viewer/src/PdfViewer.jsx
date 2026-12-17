@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   currentPage,
@@ -13,27 +13,69 @@ import {
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument from "./useDocument.js";
+import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
+// Below these viewer widths the toolbar drops the zoom percentage and shows
+// Download as an icon. The full toolbar needs about 380px, and a title needs
+// room on top of that to be readable.
+const COMPACT_BELOW = 400;
+const COMPACT_WITH_TITLE_BELOW = 520;
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
   return <Viewer key={props.url} {...props} />;
 }
 
-function Viewer({ url, fileName, initialPage = 1, onPageChange, className, style }) {
+function Viewer({
+  url,
+  title,
+  fileName,
+  initialPage = 1,
+  onPageChange,
+  theme = "auto",
+  className,
+  style,
+}) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
+  const shownTitle = useDocumentTitle(pdf, title);
+  const viewerRef = useRef(null);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
+  // The toolbar adapts to the viewer's width, not the window's: an app may
+  // put the viewer in a narrow column on a wide screen.
+  const viewer = useElementSize(viewerRef);
+  const compact =
+    viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
   const [scale, setScale] = useState(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const [page, setPage] = useState(1);
+
+  const [fullscreen, setFullscreen] = useState(false);
+  const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+
+  useEffect(() => {
+    function handleFullscreenChange() {
+      setFullscreen(document.fullscreenElement === viewerRef.current);
+    }
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  function toggleFullscreen() {
+    if (!viewerRef.current) return;
+    if (document.fullscreenElement === viewerRef.current) {
+      if (document.exitFullscreen) document.exitFullscreen();
+    } else if (viewerRef.current.requestFullscreen) {
+      viewerRef.current.requestFullscreen();
+    }
+  }
   // The page to scroll to once the pages are laid out: initialPage when a
   // document opens, and the current page after zooming.
   const pendingPage = useRef(initialPage);
@@ -129,17 +171,30 @@ function Viewer({ url, fileName, initialPage = 1, onPageChange, className, style
   }
 
   return (
-    <div className={className ? `ptk-viewer ${className}` : "ptk-viewer"} style={style}>
+    <div
+      ref={viewerRef}
+      className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
+
+      data-theme={theme}
+      style={style}
+      role={shownTitle ? "region" : undefined}
+      aria-label={shownTitle || undefined}
+    >
       <Toolbar
+        title={shownTitle}
+        compact={compact}
         page={page}
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        fullscreen={fullscreen}
+        canFullscreen={canFullscreen}
         fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onToggleFullscreen={toggleFullscreen}
       />
       <div className="ptk-scroll" ref={scrollRef} onScroll={handleScroll}>
         {content}
