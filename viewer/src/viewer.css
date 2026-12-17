@@ -201,3 +201,26 @@
     600 12px system-ui,
     sans-serif;
 }
+
+.ptk-thumbnail-placeholder {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #f6f8fa 25%, #eaeef2 50%, #f6f8fa 75%);
+  background-size: 200% 100%;
+  animation: ptk-thumbnail-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes ptk-thumbnail-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptk-thumbnail-placeholder {
+    animation: none;
+  }
+}
