@@ -9,7 +9,19 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
-function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
+function PdfPage({
+  pdf,
+  number,
+  width,
+  height,
+  scale,
+  visible,
+  tile,
+  style,
+  onDrawn,
+  onError,
+  decorative = false,
+}) {
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
   const textLayerRef = useRef(null);
@@ -50,11 +62,13 @@ function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
         task = page.render({ canvas, viewport });
         return task.promise.then(() => {
           drawnAt.current = drawKey;
+          if (!cancelled) onDrawn?.();
         });
       })
       .catch((error) => {
         if (!cancelled && error.name !== "RenderingCancelledException") {
           setFailed(true);
+          onError?.();
         }
       });
 
@@ -62,7 +76,7 @@ function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, baseRatio]);
+  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError]);
 
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
@@ -111,7 +125,7 @@ function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
   }, [pdf, number, scale, visible, overCap, ratio, tile]);
 
   useEffect(() => {
-    if (!visible || textBuiltAt.current === scale) return undefined;
+    if (!visible || decorative || textBuiltAt.current === scale) return undefined;
 
     let cancelled = false;
     let task = null;
@@ -133,6 +147,7 @@ function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
       .catch((error) => {
         if (!cancelled && error.name !== "AbortException") {
           setFailed(true);
+          onError?.();
         }
       });
 
@@ -140,11 +155,17 @@ function PdfPage({ pdf, number, width, height, scale, visible, tile, style }) {
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible]);
+  }, [pdf, number, scale, visible, decorative, onError]);
 
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
-      <canvas ref={canvasRef} style={{ width, height }} role="img" aria-label={`Page ${number}`} />
+      <canvas
+        ref={canvasRef}
+        style={{ width, height }}
+        role={decorative ? undefined : "img"}
+        aria-label={decorative ? undefined : `Page ${number}`}
+        aria-hidden={decorative || undefined}
+      />
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}

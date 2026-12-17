@@ -23,6 +23,87 @@ it("draws the first page at the given width", async () => {
   await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
 });
 
+it("shows a placeholder when the PDF can't be opened", async () => {
+  loadDocument.mockImplementation(() => loadingTask(new Error("Missing PDF")));
+
+  render(<PdfThumbnail url="/missing.pdf" />);
+
+  expect(await screen.findByText("PDF")).toBeInTheDocument();
+});
+
+it("keeps showing the loading placeholder until the page is drawn", async () => {
+  let finishRender;
+  const pdf = fakePdf([{ width: 595, height: 842 }]);
+  pdf.pages[0].render.mockImplementation(() => ({
+    promise: new Promise((resolve) => {
+      finishRender = resolve;
+    }),
+    cancel: vi.fn(),
+  }));
+  loadDocument.mockImplementation(() => loadingTask(pdf));
+
+  const { container } = render(<PdfThumbnail url="/notice.pdf" width={100} />);
+
+  expect(container.querySelector(".ptk-thumbnail-placeholder")).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Page 1" })).toBeInTheDocument();
+
+  await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+  expect(container.querySelector(".ptk-thumbnail-placeholder")).toBeInTheDocument();
+
+  finishRender();
+
+  await waitFor(() =>
+    expect(container.querySelector(".ptk-thumbnail-placeholder")).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("img", { name: "Page 1" })).toBeInTheDocument();
+});
+
+it("shows the fallback when reading the page fails", async () => {
+  const pdf = fakePdf([{ width: 595, height: 842 }]);
+  pdf.getPage.mockRejectedValue(new Error("Corrupt page"));
+  loadDocument.mockImplementation(() => loadingTask(pdf));
+
+  render(<PdfThumbnail url="/corrupt.pdf" />);
+
+  expect(await screen.findByText("PDF")).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Page 1" })).toBeInTheDocument();
+});
+
+it("shows the fallback when drawing the page fails", async () => {
+  const pdf = fakePdf([{ width: 595, height: 842 }]);
+  pdf.pages[0].render.mockImplementation(() => ({
+    promise: Promise.reject(new Error("Render failed")),
+    cancel: vi.fn(),
+  }));
+  loadDocument.mockImplementation(() => loadingTask(pdf));
+
+  render(<PdfThumbnail url="/bad-draw.pdf" />);
+
+  expect(await screen.findByText("PDF")).toBeInTheDocument();
+  expect(screen.queryByText("This page couldn't be shown.")).not.toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Page 1" })).toBeInTheDocument();
+});
+
+it("resets and loads a new PDF when url changes after a failure", async () => {
+  loadDocument.mockImplementation(() => loadingTask(new Error("Missing PDF")));
+
+  const { container, rerender } = render(<PdfThumbnail url="/missing.pdf" />);
+  expect(await screen.findByText("PDF")).toBeInTheDocument();
+
+  const pdf = fakePdf([{ width: 595, height: 842 }]);
+  loadDocument.mockImplementation(() => loadingTask(pdf));
+
+  rerender(<PdfThumbnail url="/good.pdf" />);
+
+  expect(screen.queryByText("PDF")).not.toBeInTheDocument();
+  expect(container.querySelector(".ptk-thumbnail-placeholder")).toBeInTheDocument();
+
+  await waitFor(() =>
+    expect(container.querySelector(".ptk-thumbnail-placeholder")).not.toBeInTheDocument(),
+  );
+  expect(pdf.pages[0].render).toHaveBeenCalled();
+});
+
 it("shows another page if asked", async () => {
   const pdf = fakePdf([
     { width: 595, height: 842 },
@@ -32,13 +113,5 @@ it("shows another page if asked", async () => {
 
   render(<PdfThumbnail url="/notice.pdf" page={2} width={100} />);
 
-  expect(await screen.findByLabelText("Page 2")).toHaveStyle({ height: "70px" });
-});
-
-it("shows a placeholder when the PDF can't be opened", async () => {
-  loadDocument.mockImplementation(() => loadingTask(new Error("Missing PDF")));
-
-  render(<PdfThumbnail url="/missing.pdf" />);
-
-  expect(await screen.findByText("PDF")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("Page 2")).toHaveStyle({ height: "70px" }));
 });
