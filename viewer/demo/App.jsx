@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
-import { loadNotices, searchNotices } from "./notices.js";
+import { PdfThumbnail, PdfViewer } from "../src/index.js";
+import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
+import { highlight } from "./highlight.jsx";
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
@@ -22,20 +24,71 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
+  const activeHash = useRef(null);
+  const navigation = useRef(0);
+  const [searchedQuery, setSearchedQuery] = useState("");
 
   useEffect(() => {
     loadNotices().then((loaded) => {
       setNotices(loaded.notices);
       setSearchable(loaded.searchable);
-      if (loaded.notices.length > 0) {
-        setOpen({ notice: loaded.notices[0], page: 1 });
-      }
     });
     fetch("/compare/manifest.json")
       .then((res) => (res.ok ? res.json() : []))
       .then((pairs) => setComparePairs(pairs))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!notices) return;
+    let pending;
+
+    async function restoreNotice() {
+      pending?.abort();
+      const { signal } = (pending = new AbortController());
+      const hash = window.location.hash;
+      const previousNavigation = navigation.current;
+      const selection = await readNoticeHash(hash, notices, searchable, signal);
+      if (
+        signal.aborted ||
+        hash !== window.location.hash ||
+        previousNavigation !== navigation.current
+      )
+        return;
+
+      if (selection) {
+        const nextHash = noticeHash(selection.notice, selection.page);
+        if (nextHash !== hash) window.history.replaceState(window.history.state, "", nextHash);
+        activeHash.current = nextHash;
+      }
+      setOpen(selection && { ...selection, navigation: ++navigation.current });
+    }
+
+    restoreNotice();
+    window.addEventListener("hashchange", restoreNotice);
+    return () => {
+      pending?.abort();
+      window.removeEventListener("hashchange", restoreNotice);
+    };
+  }, [notices, searchable]);
+
+  function openNotice(notice, page) {
+    const hash = noticeHash(notice, page);
+    if (hash === window.location.hash && hash === activeHash.current) return;
+    if (hash !== window.location.hash) window.history.pushState(null, "", hash);
+    activeHash.current = hash;
+    setOpen({ notice, page, navigation: ++navigation.current });
+  }
+
+  function rememberPage(selection, page) {
+    if (selection.navigation !== navigation.current || window.location.hash !== activeHash.current)
+      return;
+    const hash = noticeHash(selection.notice, page);
+    if (hash === activeHash.current) return;
+    // Keep the current link shareable without adding a Back entry per page scrolled.
+    window.history.replaceState(window.history.state, "", hash);
+    activeHash.current = hash;
+  }
 
   async function handleSearch(event) {
     event.preventDefault();
@@ -45,6 +98,7 @@ export default function App() {
     }
     try {
       setResults(await searchNotices(query));
+      setSearchedQuery(query);
       setSearchError(null);
     } catch (error) {
       setSearchError(error.message);
@@ -55,6 +109,7 @@ export default function App() {
     setQuery("");
     setResults(null);
     setSearchError(null);
+    setSearchedQuery("");
   }
 
   return (
@@ -98,11 +153,11 @@ export default function App() {
                   <button
                     type="button"
                     className="demo-result"
-                    onClick={() => setOpen({ notice: result.document, page: result.page })}
+                    onClick={() => openNotice(result.document, result.page)}
                   >
                     <strong>{result.document.title}</strong>
                     <span className="demo-meta">Page {result.page}</span>
-                    <span className="demo-snippet">{result.snippet}</span>
+                    <span className="demo-snippet">{highlight(result.snippet, searchedQuery)}</span>
                   </button>
                 </li>
               ))}
@@ -121,7 +176,7 @@ export default function App() {
                     }
                     onClick={() => {
                       setCompare(null);
-                      setOpen({ notice, page: 1 });
+                      openNotice(notice, 1);
                     }}
                   >
                     <PdfThumbnail url={notice.fileUrl} width={56} />
@@ -223,14 +278,15 @@ export default function App() {
           />
         ) : open ? (
           <PdfViewer
-            key={`${open.notice.id}-${open.page}`}
+            key={open.navigation}
             url={open.notice.fileUrl}
             title={open.notice.title}
             fileName={open.notice.title}
             initialPage={open.page}
+            onPageChange={(page) => rememberPage(open, page)}
           />
         ) : (
-          <p className="demo-empty">{notices ? "No notices yet." : ""}</p>
+          <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
         )}
       </main>
     </div>

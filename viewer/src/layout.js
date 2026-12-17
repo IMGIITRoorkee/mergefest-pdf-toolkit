@@ -100,3 +100,70 @@ export function visiblePageRect(pageRect, viewportRect) {
 
   return { left, top, width, height };
 }
+
+// A fit-width scale can lie between two presets. Stop there on the way
+// back, so the reverse button sequence can return to the original scale.
+export function zoomStep(scale, next, fit) {
+  return (scale < fit && fit < next) || (next < fit && fit < scale) ? fit : next;
+}
+
+function clamp(value, maximum) {
+  return Math.max(0, Math.min(value, maximum));
+}
+
+function bottom(box) {
+  return box ? box.top + box.height : 0;
+}
+
+// .ptk-pages has width: max-content and min-width: 100%.
+export function contentSize(layout, viewWidth, gap = PAGE_GAP) {
+  const last = layout[layout.length - 1];
+  return {
+    width: layout.reduce((width, box) => Math.max(width, box.width), viewWidth),
+    height: last ? bottom(last) + gap : 0,
+  };
+}
+
+// Page heights scale, but the space after a page is a fixed pixel offset.
+// index -1 denotes the space before page 1.
+export function captureAnchor(layout, viewport, gap = PAGE_GAP) {
+  if (!layout.length) return null;
+  const { width, height, scrollTop = 0, scrollLeft = 0 } = viewport;
+  const size = contentSize(layout, width, gap);
+  // A short document can still have text at the centre. Fall back to the
+  // top only when the centre is in blank space below the entire document.
+  const viewY = height / 2 > size.height ? 0 : 0.5;
+  const y = clamp(scrollTop + height * viewY, size.height);
+  let index = layout.length - 1;
+  while (index >= 0 && layout[index].top > y) index -= 1;
+
+  const box = layout[index];
+  const inPage = index >= 0 && y < bottom(box);
+  const reference = box || layout[0];
+  // margin: 0 auto centres every page in the same scrollable column.
+  const x = scrollLeft + width / 2 - size.width / 2;
+  return {
+    index,
+    inPage,
+    fraction: inPage ? (y - box.top) / box.height : 0,
+    offset: inPage ? 0 : y - bottom(box),
+    centerOffset: reference.width ? x / reference.width : 0,
+    viewY,
+  };
+}
+
+export function restoreAnchor(layout, anchor, viewport, gap = PAGE_GAP) {
+  if (!layout.length || !anchor) return { scrollTop: 0, scrollLeft: 0 };
+  const { width, height } = viewport;
+  const size = contentSize(layout, width, gap);
+  const box = layout[Math.min(anchor.index, layout.length - 1)];
+  const reference = box || layout[0];
+  const y = anchor.inPage
+    ? reference.top + anchor.fraction * reference.height
+    : bottom(box) + anchor.offset;
+  const x = size.width / 2 + anchor.centerOffset * reference.width;
+  return {
+    scrollTop: clamp(y - anchor.viewY * height, size.height - height),
+    scrollLeft: clamp(x - width / 2, size.width - width),
+  };
+}
