@@ -84,6 +84,16 @@ setWorkerSrc(workerSrc);
 
 `fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
 
+### Webpack 4 and React 16.8
+
+The library is built for React 16.8 (classic JSX runtime) and ES2019 with `pdfjs-dist` bundled in, so Babel does not need to process `node_modules`. In a webpack 4 app (like Omniport):
+
+- Import the stylesheet from `pdf-toolkit-viewer/dist/pdf-toolkit-viewer.css` instead of `pdf-toolkit-viewer/style.css` (webpack 4 ignores `package.json` `exports`).
+- Copy `pdfjs-dist/build/pdf.worker.min.mjs` to your static output (for example with `copy-webpack-plugin`), make sure your server serves `.mjs` with a JavaScript MIME type (`text/javascript` or `application/javascript`), and pass its URL to `setWorkerSrc(...)`. Your app's `pdfjs-dist` version must match the `6.5.438` version bundled in the library, or PDFs will fail to open (`API version does not match the Worker version`).
+- If your webpack 4 config uses `file:` / symlinked dependencies, alias `react` and `react-dom` to your app's `node_modules` so only one copy of React is loaded.
+
+See [`viewer/compat/`](viewer/compat) for a minimal webpack 4.29 + React 16.8.1 example.
+
 ## Contributing
 
 pdf-toolkit is part of MergeFest by IMG, IIT Roorkee. See [CONTRIBUTING.md](CONTRIBUTING.md) to get it running.
