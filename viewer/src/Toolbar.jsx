@@ -30,7 +30,6 @@ export default function Toolbar({
   const downloadName = sanitizeFileName(fileName);
 
   return (
-
     <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
       <div className="ptk-toolbar-group ptk-page-controls">
         <button
