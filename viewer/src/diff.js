@@ -95,8 +95,32 @@ export function extractPageWordTokens(textContent, pageNumber, pageHeight) {
   return tokens;
 }
 
-// Remove repeated top/bottom margin headers/footers and "Page X of Y" lines.
-// Passing sharedRepeatedLines lets a 1-page document drop headers that repeat
+const INLINE_PAGE_NUM_RE = /\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi;
+
+function normalizeMarginLine(text) {
+  return text.replace(INLINE_PAGE_NUM_RE, "").replace(/\s+/g, " ").trim();
+}
+
+function dropInlinePageNumberTokens(lineTokens, dropSet) {
+  const words = lineTokens.map((t) => t.text);
+  for (let i = 0; i < words.length; i += 1) {
+    if (!/^page$/i.test(words[i])) continue;
+    if (i + 1 < words.length && /^\d+$/.test(words[i + 1])) {
+      dropSet.add(lineTokens[i]);
+      dropSet.add(lineTokens[i + 1]);
+      if (i + 3 < words.length && /^of$/i.test(words[i + 2]) && /^\d+$/.test(words[i + 3])) {
+        dropSet.add(lineTokens[i + 2]);
+        dropSet.add(lineTokens[i + 3]);
+        i += 3;
+      } else {
+        i += 1;
+      }
+    }
+  }
+}
+
+// Remove repeated top/bottom margin headers/footers and inline "Page X of Y" counters.
+// Passing extraRepeatedLines lets a 1-page document drop headers/footers that repeat
 // in the 2-page version of the same notice.
 export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) {
   if (tokens.length === 0) return tokens;
@@ -114,21 +138,29 @@ export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) 
   const textPageCount = new Map();
   const lines = [];
   for (const lineTokens of lineMap.values()) {
-    const lineText = lineTokens.map((t) => t.text).join(" ");
-    const pages = textPageCount.get(lineText) || new Set();
-    pages.add(lineTokens[0].page);
-    textPageCount.set(lineText, pages);
-    lines.push({ lineText, lineTokens });
+    const rawText = lineTokens
+      .map((t) => t.text)
+      .join(" ")
+      .trim();
+    const normText = normalizeMarginLine(rawText);
+    if (normText) {
+      const pages = textPageCount.get(normText) || new Set();
+      pages.add(lineTokens[0].page);
+      textPageCount.set(normText, pages);
+    }
+    lines.push({ normText, lineTokens });
   }
 
   const dropSet = new Set();
-  for (const { lineText, lineTokens } of lines) {
-    const trimmed = lineText.trim();
-    const isPageNumber = /^page\s+\d+(\s+of\s+\d+)?$/i.test(trimmed);
-    const repeatsAcrossPages = (textPageCount.get(lineText)?.size || 0) >= 2;
-    const repeatsInOther = extraRepeatedLines ? extraRepeatedLines.has(trimmed) : false;
-    if (isPageNumber || repeatsAcrossPages || repeatsInOther) {
+  for (const { normText, lineTokens } of lines) {
+    const isPageNumberOnly = normText === "";
+    const repeatsAcrossPages = normText ? (textPageCount.get(normText)?.size || 0) >= 2 : false;
+    const repeatsInOther =
+      normText && extraRepeatedLines ? extraRepeatedLines.has(normText) : false;
+    if (isPageNumberOnly || repeatsAcrossPages || repeatsInOther) {
       for (const t of lineTokens) dropSet.add(t);
+    } else {
+      dropInlinePageNumberTokens(lineTokens, dropSet);
     }
   }
 
@@ -146,10 +178,8 @@ function collectRepeatedMarginLines(tokens) {
   }
   const textPages = new Map();
   for (const lineTokens of lineMap.values()) {
-    const text = lineTokens
-      .map((t) => t.text)
-      .join(" ")
-      .trim();
+    const text = normalizeMarginLine(lineTokens.map((t) => t.text).join(" "));
+    if (!text) continue;
     const pages = textPages.get(text) || new Set();
     pages.add(lineTokens[0].page);
     textPages.set(text, pages);
@@ -183,21 +213,25 @@ export function contentWordOverlap(oldTokens, newTokens) {
   return shared / Math.max(oldSet.size, newSet.size);
 }
 
-// Myers O(ND) diff on string arrays, returning [{ type: "equal"|"insert"|"delete", oldIndex, newIndex }].
+const MAX_EDIT_DISTANCE = 1500;
+
+// Myers O(ND) diff on string arrays, storing only the active window [-d, +d] at each step
+// and capping edit distance to bound memory on very different large documents.
 function myersDiff(a, b) {
   const n = a.length;
   const m = b.length;
   const max = n + m;
   if (max === 0) return [];
+  const limit = Math.min(max, MAX_EDIT_DISTANCE);
 
-  const v = new Int32Array(2 * max + 1);
+  const v = new Int32Array(2 * limit + 1);
   v.fill(-1);
-  const offset = max;
+  const offset = limit;
   v[offset + 1] = 0;
   const trace = [];
 
-  for (let d = 0; d <= max; d += 1) {
-    trace.push(v.slice());
+  for (let d = 0; d <= limit; d += 1) {
+    trace.push(v.slice(offset - d, offset + d + 1));
     for (let k = -d; k <= d; k += 2) {
       let x;
       if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
@@ -212,14 +246,14 @@ function myersDiff(a, b) {
       }
       v[offset + k] = x;
       if (x >= n && y >= m) {
-        return backtrack(trace, a, b, offset);
+        return backtrack(trace, a, b);
       }
     }
   }
-  return [];
+  return null;
 }
 
-function backtrack(trace, a, b, offset) {
+function backtrack(trace, a, b) {
   let x = a.length;
   let y = b.length;
   const ops = [];
@@ -228,12 +262,12 @@ function backtrack(trace, a, b, offset) {
     const v = trace[d];
     const k = x - y;
     let prevK;
-    if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
+    if (k === -d || (k !== d && v[k - 1 + d] < v[k + 1 + d])) {
       prevK = k + 1;
     } else {
       prevK = k - 1;
     }
-    const prevX = v[offset + prevK];
+    const prevX = v[prevK + d];
     const prevY = prevX - prevK;
 
     while (x > prevX && y > prevY) {
@@ -317,6 +351,26 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
   const oldMid = oldTokens.slice(prefix, oldTokens.length - suffix).map((t) => t.text);
   const newMid = newTokens.slice(prefix, newTokens.length - suffix).map((t) => t.text);
   const midOps = myersDiff(oldMid, newMid);
+  if (midOps === null) {
+    const oldBoxes = oldTokens.slice(prefix, oldTokens.length - suffix);
+    const newBoxes = newTokens.slice(prefix, newTokens.length - suffix);
+    return {
+      status: "ok",
+      similarity,
+      truncated: true,
+      changes: [
+        {
+          id: 1,
+          type: "changed",
+          oldBoxes,
+          newBoxes,
+          oldPage: oldBoxes[0] ? oldBoxes[0].page : null,
+          newPage: newBoxes[0] ? newBoxes[0].page : null,
+        },
+      ],
+      summary: { added: 0, removed: 0, changed: 1 },
+    };
+  }
 
   // Group contiguous edits, merging edits separated by <= MERGE_GAP_WORDS equal words.
   const rawChanges = [];

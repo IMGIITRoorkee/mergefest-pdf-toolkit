@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { diffTokens, extractPageWordTokens } from "./diff.js";
+import diffSource from "./diff.js?raw";
+import workerSource from "./diffWorker.js?raw";
 import { loadDocument } from "./pdfjs.js";
 
 async function extractAllTokens(pdf, isCancelled) {
@@ -16,19 +18,20 @@ async function extractAllTokens(pdf, isCancelled) {
   return tokens;
 }
 
-// Run diffTokens in a self-contained Blob Worker so webpack 4 / CJS builds
-// don't need import.meta.url or worker-loader.
+// Bundle diff.js and diffWorker.js into a self-contained Blob Worker at runtime
+// so all helper functions are present and webpack 4 / CJS builds need no import.meta.url.
+function buildWorkerCode() {
+  const cleanDiff = diffSource.replace(/^export\s+/gm, "");
+  const cleanWorker = workerSource.replace(/^import\s+[^;]+;\s*/gm, "");
+  return `${cleanDiff}\n${cleanWorker}`;
+}
+
 function runDiff(oldTokens, newTokens) {
   if (typeof Worker === "undefined" || typeof Blob === "undefined" || !URL.createObjectURL) {
     return Promise.resolve(diffTokens(oldTokens, newTokens));
   }
   return new Promise((resolve) => {
-    const code = `
-      const diffTokens = ${diffTokens.toString()};
-      self.onmessage = function(e) {
-        self.postMessage({ id: e.data.id, result: diffTokens(e.data.oldTokens, e.data.newTokens) });
-      };
-    `;
+    const code = buildWorkerCode();
     const blob = new Blob([code], { type: "application/javascript" });
     const url = URL.createObjectURL(blob);
     const worker = new Worker(url);

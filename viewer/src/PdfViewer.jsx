@@ -183,11 +183,19 @@ function Viewer({
     setScroll(readScroll(el));
   }, [layout, view, changePage]);
 
+  const lastFocusPageRef = useRef(null);
   useLayoutEffect(() => {
     if (!focusPage || layout.length === 0) return;
+    if (lastFocusPageRef.current === focusPage) return;
+    lastFocusPageRef.current = focusPage;
     const target = Math.min(Math.max(focusPage, 1), layout.length);
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      if (committed.current) {
+        Object.assign(committed.current, readScroll(el), { anchor: null });
+      }
+      setScroll(readScroll(el));
     }
   }, [focusPage, layout]);
 

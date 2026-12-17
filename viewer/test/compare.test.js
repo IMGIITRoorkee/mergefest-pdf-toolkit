@@ -1,3 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -187,4 +192,42 @@ describe("diffTokens edge cases and 50-page performance", () => {
     expect(res.changes).toHaveLength(3);
     expect(elapsedMs).toBeLessThan(500);
   });
+});
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SAMPLES_DIR = path.resolve(__dirname, "../../samples");
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(SAMPLES_DIR, "compare/manifest.json"), "utf8"),
+);
+
+async function extractPdfTokens(relPath) {
+  const data = new Uint8Array(fs.readFileSync(path.join(SAMPLES_DIR, relPath)));
+  const task = pdfjsLib.getDocument({ data, verbosity: 0 });
+  const pdf = await task.promise;
+  try {
+    const tokens = [];
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 1 });
+      const textContent = await page.getTextContent();
+      tokens.push(...extractPageWordTokens(textContent, i, viewport.height));
+    }
+    return tokens;
+  } finally {
+    await task.destroy();
+  }
+}
+
+describe("diffTokens on real PDFs in samples/compare/", () => {
+  for (const entry of manifest) {
+    it(`${entry.id}: matches manifest expectedChanges (${entry.expectedChanges})`, async () => {
+      const [oldTokens, newTokens] = await Promise.all([
+        extractPdfTokens(entry.oldFile),
+        extractPdfTokens(entry.newFile),
+      ]);
+      const res = diffTokens(oldTokens, newTokens);
+      expect(res.status).toBe("ok");
+      expect(res.changes).toHaveLength(entry.expectedChanges);
+    });
+  }
 });
