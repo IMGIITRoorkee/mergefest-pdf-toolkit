@@ -51,7 +51,7 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
+| `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by upload date |
 
 Scanned notices have no text to extract, so search can't find them yet.
 

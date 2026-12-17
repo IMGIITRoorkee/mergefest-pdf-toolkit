@@ -23,6 +23,37 @@ it("draws the first page at the given width", async () => {
   await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
 });
 
+it("shows a placeholder when the PDF can't be opened", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  loadDocument.mockImplementation(() => loadingTask(new Error("Missing PDF")));
+
+  render(<PdfThumbnail url="/missing.pdf" />);
+
+  expect(await screen.findByText("PDF")).toBeInTheDocument();
+  expect(consoleError).not.toHaveBeenCalled();
+  consoleError.mockRestore();
+});
+
+it("explains what to do when the PDF.js worker isn't configured", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  const workerError = new Error('No "GlobalWorkerOptions.workerSrc" specified.');
+  loadDocument.mockImplementation(() => loadingTask(workerError));
+
+  render(<PdfThumbnail url="/notice.pdf" />);
+
+  const errorLabel = await screen.findByText("No worker");
+  expect(errorLabel).not.toHaveAttribute("role");
+  expect(errorLabel).toHaveAttribute(
+    "title",
+    "PDF.js worker is not configured. Call setWorkerSrc() before rendering (see the README).",
+  );
+  expect(consoleError).toHaveBeenCalledWith(
+    "PDF.js worker is not configured. Call setWorkerSrc() before rendering (see the README).",
+    workerError,
+  );
+  consoleError.mockRestore();
+});
+
 it("keeps showing the loading placeholder until the page is drawn", async () => {
   let finishRender;
   const pdf = fakePdf([{ width: 595, height: 842 }]);
