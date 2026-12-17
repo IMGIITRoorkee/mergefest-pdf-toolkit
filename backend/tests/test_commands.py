@@ -66,3 +66,45 @@ def test_reindex_only_some(add_sample, capsys):
     call_command("reindex", str(first.pk))
 
     assert "Re-indexed 1 document(s)" in capsys.readouterr().out
+
+
+def copy_sample(name, folder):
+    (folder / name).write_bytes((SAMPLES / name).read_bytes())
+
+
+def test_add_pdfs_takes_a_folder(db, tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (tmp_path / "notes.txt").write_text("not a pdf")
+    copy_sample("library-rules.pdf", tmp_path)
+    copy_sample("hostel-fee-spring-2027.pdf", sub)
+
+    call_command("add_pdfs", str(tmp_path))
+
+    assert Document.objects.count() == 2
+
+
+def test_add_pdfs_mixes_folders_and_files(db, tmp_path):
+    copy_sample("library-rules.pdf", tmp_path)
+
+    call_command("add_pdfs", str(tmp_path), str(SAMPLES / "hostel-fee-spring-2027.pdf"))
+
+    assert Document.objects.count() == 2
+
+
+def test_add_pdfs_dry_run(db, capsys):
+    call_command("add_pdfs", str(SAMPLES), "--dry-run")
+
+    out = capsys.readouterr().out
+    assert "Would add:" in out
+    assert Document.objects.count() == 0
+
+
+def test_add_pdfs_skips_duplicates(db, tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    copy_sample("library-rules.pdf", sub)
+
+    call_command("add_pdfs", str(tmp_path), str(sub), str(sub / "library-rules.pdf"))
+
+    assert Document.objects.count() == 1

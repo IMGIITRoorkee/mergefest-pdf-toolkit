@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   currentPage,
@@ -56,6 +56,26 @@ function Viewer({
   const [scale, setScale] = useState(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const [page, setPage] = useState(1);
+
+  const [fullscreen, setFullscreen] = useState(false);
+  const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+
+  useEffect(() => {
+    function handleFullscreenChange() {
+      setFullscreen(document.fullscreenElement === viewerRef.current);
+    }
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  function toggleFullscreen() {
+    if (!viewerRef.current) return;
+    if (document.fullscreenElement === viewerRef.current) {
+      if (document.exitFullscreen) document.exitFullscreen();
+    } else if (viewerRef.current.requestFullscreen) {
+      viewerRef.current.requestFullscreen();
+    }
+  }
   // The page to scroll to once the pages are laid out: initialPage when a
   // document opens, and the current page after zooming.
   const pendingPage = useRef(initialPage);
@@ -154,6 +174,7 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
+
       data-theme={theme}
       style={style}
       role={shownTitle ? "region" : undefined}
@@ -166,11 +187,14 @@ function Viewer({
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        fullscreen={fullscreen}
+        canFullscreen={canFullscreen}
         fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onToggleFullscreen={toggleFullscreen}
       />
       <div className="ptk-scroll" ref={scrollRef} onScroll={handleScroll}>
         {content}
