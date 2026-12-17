@@ -1,14 +1,18 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
+  captureAnchor,
+  contentSize,
   currentPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
   pagesNear,
+  restoreAnchor,
   visiblePageRect,
   zoomIn,
   zoomOut,
+  zoomStep,
 } from "./layout.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
@@ -32,6 +36,11 @@ export default function PdfViewer(props) {
   return <Viewer key={props.url} {...props} />;
 }
 
+// Read back what the browser actually accepted, including pixel rounding.
+function readScroll(el) {
+  return { scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+}
+
 function Viewer({
   url,
   title,
@@ -43,7 +52,7 @@ function Viewer({
   style,
 }) {
   const { pdf, error } = useDocument(url);
-  const { pageSizes, sizesExact } = usePageSizes(pdf);
+  const { pageSizes } = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
   const scrollRef = useRef(null);
@@ -54,9 +63,12 @@ function Viewer({
   const compact =
     viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
-  const [scale, setScale] = useState(null);
-  const [scroll, setScroll] = useState({ top: 0, left: 0 });
+  const [zoom, setZoom] = useState(null);
+  const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
+  const pageRef = useRef(1);
+  const firstPage = useRef(initialPage);
+  const committed = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
@@ -77,79 +89,98 @@ function Viewer({
       viewerRef.current.requestFullscreen();
     }
   }
-  // The page to scroll to once the pages are laid out: initialPage when a
-  // document opens, and the current page after zooming.
-  const pendingPage = useRef(initialPage);
-  const programmaticScrollTop = useRef(null);
 
-  // Pages fit the viewer's width until the reader picks a zoom level.
-  const startScale = pageSizes && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
-  const activeScale = pageSizes ? (scale ?? startScale) : null;
-
+  const startScale =
+    pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
+  const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
   );
   const viewWidth = view.width || FALLBACK_VIEW_WIDTH;
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
-  const nearby = useMemo(
-    () => new Set(pagesNear(layout, scroll.top, viewHeight)),
-    [layout, scroll.top, viewHeight],
-  );
-  const contentWidth = layout.reduce((max, box) => Math.max(max, box.width), viewWidth);
+  const nearby = pagesNear(layout, scroll.scrollTop, viewHeight);
+  const { width: contentWidth } = contentSize(layout, viewWidth);
   const viewportRect = {
-    left: scroll.left,
-    top: scroll.top,
+    left: scroll.scrollLeft,
+    top: scroll.scrollTop,
     width: viewWidth,
     height: viewHeight,
   };
 
-  function changePage(number) {
-    if (number === page) return;
-    setPage(number);
-    if (onPageChange) onPageChange(number);
-  }
+  const changePage = useCallback(
+    (number) => {
+      if (pageRef.current === number) return;
+      pageRef.current = number;
+      setPage(number);
+      onPageChange?.(number);
+    },
+    [onPageChange],
+  );
 
   function scrollToPage(number) {
+    const el = scrollRef.current;
+    if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
-    scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
+    el.scrollTop = layout[target - 1].top - PAGE_GAP;
+    if (committed.current) {
+      Object.assign(committed.current, readScroll(el), { anchor: null });
+    }
+    setScroll(readScroll(el));
     changePage(target);
   }
 
-  function handleScroll(event) {
-    const { scrollTop: top, scrollLeft: left } = event.currentTarget;
-    if (
-      programmaticScrollTop.current !== null &&
-      Math.abs(top - programmaticScrollTop.current) <= 1
-    ) {
-      programmaticScrollTop.current = null;
-    } else {
-      pendingPage.current = null;
-      programmaticScrollTop.current = null;
-    }
-    setScroll({ top, left });
-    changePage(currentPage(layout, top, viewHeight));
+  function recordScroll(el) {
+    const previous = committed.current;
+    if (!previous) return;
+    // Resizing can clamp scroll offsets before ResizeObserver delivers the new size.
+    if (el.clientWidth !== previous.width || el.clientHeight !== previous.height) return;
+    const { scrollTop: top, scrollLeft: left } = el;
+    // Programmatic moves were recorded synchronously. Ignore their queued events.
+    if (top === previous.scrollTop && left === previous.scrollLeft) return;
+    const movedVertically = top !== previous.scrollTop;
+    previous.scrollTop = top;
+    previous.scrollLeft = left;
+    previous.anchor = null;
+    setScroll({ scrollTop: top, scrollLeft: left });
+    if (movedVertically) changePage(currentPage(layout, top, viewHeight));
   }
 
-  function handleZoom(newScale) {
-    pendingPage.current = page;
-    setScale(newScale);
+  function handleZoom(next) {
+    if (!activeScale || next === activeScale) return;
+    // A wheel or touch scroll may already have moved the DOM while its
+    // scroll event is still queued. Read it before React changes the layout.
+    if (scrollRef.current) recordScroll(scrollRef.current);
+    const origin = zoom?.origin ?? activeScale;
+    setZoom({ origin, scale: zoomStep(activeScale, next, origin) });
   }
 
-  // Only moves the scroll position. The scroll event that follows updates
-  // the page number.
   useLayoutEffect(() => {
-    if (layout.length === 0 || pendingPage.current === null) return;
-    const target = Math.min(Math.max(pendingPage.current, 1), layout.length);
-    if (sizesExact) {
-      pendingPage.current = null;
+    const el = scrollRef.current;
+    if (!el || !layout.length) return;
+    const { width, height } = view;
+    const previous = committed.current;
+    // Keep the last valid geometry while the viewer is hidden.
+    if (previous && (!width || !height) && previous.width && previous.height) return;
+    if (previous?.layout === layout && previous.width === width && previous.height === height)
+      return;
+
+    let anchor = null;
+    if (!previous || !previous.width || !previous.height) {
+      const target = Math.min(Math.max(firstPage.current, 1), layout.length);
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      changePage(target);
+    } else {
+      // Keep the unrounded anchor across consecutive layout changes. Only a
+      // reader scroll or explicit navigation starts a new reading position.
+      anchor = previous.anchor ?? captureAnchor(previous.layout, previous);
+      const target = restoreAnchor(layout, anchor, view);
+      el.scrollTop = target.scrollTop;
+      el.scrollLeft = target.scrollLeft;
     }
-    const nextTop = layout[target - 1].top - PAGE_GAP;
-    programmaticScrollTop.current = nextTop;
-    scrollRef.current.scrollTop = nextTop;
-    setScroll((prev) => ({ ...prev, top: nextTop }));
-    setPage(target);
-  }, [layout, sizesExact]);
+    committed.current = { layout, width, height, ...readScroll(el), anchor };
+    setScroll(readScroll(el));
+  }, [layout, view, changePage]);
 
   let content;
   if (error) {
@@ -216,7 +247,12 @@ function Viewer({
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}
       />
-      <div className="ptk-scroll" ref={scrollRef} onScroll={handleScroll}>
+      <div
+        className="ptk-scroll"
+        ref={scrollRef}
+        onScroll={(event) => recordScroll(event.currentTarget)}
+        style={{ overflowAnchor: "none" }}
+      >
         {content}
       </div>
     </div>
