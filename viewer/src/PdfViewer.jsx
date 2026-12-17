@@ -88,11 +88,11 @@ function Viewer({
   };
 
   const changePage = useCallback(
-    (number, notify = true) => {
+    (number) => {
       if (pageRef.current === number) return;
       pageRef.current = number;
       setPage(number);
-      if (notify) onPageChange?.(number);
+      onPageChange?.(number);
     },
     [onPageChange],
   );
@@ -156,13 +156,10 @@ function Viewer({
       const target = restoreAnchor(layout, anchor, view);
       el.scrollTop = target.scrollTop;
       el.scrollLeft = target.scrollLeft;
-      // The toolbar uses a one-third line, which may move across a page edge
-      // even when the centre stays fixed. Relayout is not a navigation event.
-      changePage(currentPage(layout, el.scrollTop, viewHeight), false);
     }
     committed.current = { layout, width, height, ...readScroll(el), anchor };
     setScroll(readScroll(el));
-  }, [layout, view, viewHeight, changePage]);
+  }, [layout, view, changePage]);
 
   let content;
   if (error) {

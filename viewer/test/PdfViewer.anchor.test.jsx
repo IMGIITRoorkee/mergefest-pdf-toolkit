@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fireEvent } from "@testing-library/react";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -13,7 +14,7 @@ vi.mock("../src/PdfPage.jsx", () => ({ default: () => null }));
 vi.mock("../src/Toolbar.jsx", () => ({
   default: ({ page, onNext, onPrevious, onZoomIn, onZoomOut }) => (
     <div>
-      <span>{page}</span>
+      <span className="ptk-page-number">{page}</span>
       <button id="next" onClick={onNext}>
         Next
       </button>
@@ -44,7 +45,7 @@ function render(url, initialPage) {
 }
 
 function scroll() {
-  flushSync(() => el.dispatchEvent(new Event("scroll")));
+  fireEvent.scroll(el);
 }
 
 function click(id) {
@@ -113,6 +114,35 @@ describe("PdfViewer reading position", () => {
     scroll();
     expect(onPageChange.mock.calls).toEqual([[7], [121], [1]]);
   });
+
+  it.each(["rotation", "zoom out"])(
+    "keeps the toolbar and onPageChange in sync across %s and the next scroll",
+    (action) => {
+      // The centre is 80px into page 4, so the one-third line is 10px into it.
+      el.scrollTop = layoutPages(sizes, 1)[3].top + 80 - height / 2;
+      scroll();
+      const toolbarPage = () => host.querySelector(".ptk-page-number").textContent;
+      expect(toolbarPage()).toBe("4");
+      expect(onPageChange.mock.calls).toEqual([[7], [4]]);
+
+      if (action === "rotation") {
+        width = 390;
+        height = 760;
+        resize();
+        scroll();
+      } else {
+        click("minus");
+      }
+
+      // The line is now on page 3. Only a reader scroll should change the page.
+      expect(toolbarPage()).toBe("4");
+      expect(onPageChange.mock.calls).toEqual([[7], [4]]);
+      el.scrollTop += 1;
+      scroll();
+      expect(toolbarPage()).toBe("3");
+      expect(onPageChange.mock.calls).toEqual([[7], [4], [3]]);
+    },
+  );
 
   it("ignores a temporary scroll clamp before a resize and handles height-only changes", () => {
     const box = layoutPages(sizes, 1)[20];
