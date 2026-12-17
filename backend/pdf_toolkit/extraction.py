@@ -274,6 +274,27 @@ def _keep_earlier_ocr(document, result):
             result.pages[number - 1] = PageText(before.text, Page.Source.OCR, note)
 
 
+def _record_failure(document, pdf_bytes, error):
+    """Save why the file couldn't be read, and drop pages from another file.
+
+    The old pages stay only if the checksum shows they came from this very
+    file. If the file was replaced, or couldn't be read at all, they go.
+    """
+    fields = ["index_error", "indexed_at"]
+    same_file = (
+        pdf_bytes is not None and document.file_sha256 == hashlib.sha256(pdf_bytes).hexdigest()
+    )
+    with transaction.atomic():
+        if not same_file:
+            document.pages.all().delete()
+            document.page_count = 0
+            document.file_sha256 = ""
+            fields += ["page_count", "file_sha256"]
+        document.index_error = error
+        document.indexed_at = timezone.now()
+        document.save(update_fields=fields)
+
+
 def index_document(document):
     """Extract the document's text page by page and store it for search.
 
@@ -282,18 +303,20 @@ def index_document(document):
     be opened at all is logged and saved on the document as index_error
     instead of raising, so one bad upload doesn't stop the rest.
 
-    Re-indexing on a machine without OCR keeps the text OCR found earlier, as
-    long as the file is the same. A replaced file never keeps the old text.
+    A replaced file never keeps the old file's text: if the new file can't be
+    opened, the old pages are removed, so search doesn't point at a file they
+    aren't in. They are only kept when the same file fails again, e.g. after
+    the extraction code changed. Re-indexing on a machine without OCR keeps
+    the text OCR found earlier, as long as the file is the same.
     """
+    pdf_bytes = None
     try:
         with document.file.open("rb") as f:
             pdf_bytes = f.read()
         result = _extract(pdf_bytes)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
-        document.index_error = str(exc) or exc.__class__.__name__
-        document.indexed_at = timezone.now()
-        document.save(update_fields=["index_error", "indexed_at"])
+        _record_failure(document, pdf_bytes, str(exc) or exc.__class__.__name__)
         return False
 
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()

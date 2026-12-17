@@ -408,3 +408,59 @@ def test_which_pages_go_through_ocr(monkeypatch, spec, ocr_runs):
     page = _extract(pdfs.build_pdf([spec])).pages[0]
 
     assert (page.source == "ocr") is ocr_runs
+
+
+def test_replaced_file_that_cant_be_read_drops_the_old_text(add_sample):
+    """Regression test for PR #84's review."""
+    document = add_sample("library-rules.pdf")
+    document.file.save("corrupted.pdf", ContentFile(b"%PDF-1.4 not really a pdf"), save=True)
+
+    assert index_document(document) is False
+
+    document.refresh_from_db()
+    assert document.index_error
+    assert (document.page_count, document.pages.count(), document.file_sha256) == (0, 0, "")
+    assert search_pages("library") == []
+
+
+def test_same_file_failing_again_keeps_its_pages(add_sample, monkeypatch):
+    document = add_sample("library-rules.pdf")
+    checksum = document.file_sha256
+
+    def broken(_pdf_bytes):
+        raise ValueError("the extraction code broke")
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", broken)
+    assert index_document(document) is False
+
+    document.refresh_from_db()
+    assert document.index_error == "the extraction code broke"
+    assert (document.page_count, document.pages.count()) == (1, 1)
+    assert document.file_sha256 == checksum
+    assert [hit.document for hit in search_pages("library")] == [document]
+
+
+def test_file_that_cant_be_read_at_all_drops_the_old_text(add_sample):
+    document = add_sample("library-rules.pdf")
+    document.file.storage.delete(document.file.name)
+
+    assert index_document(document) is False
+
+    document.refresh_from_db()
+    assert document.index_error
+    assert document.pages.count() == 0
+
+
+def test_unchanged_scan_still_keeps_ocr_text_without_ocr(add_sample, monkeypatch):
+    """The fix for a replaced file mustn't undo keeping OCR text on reindex."""
+    with monkeypatch.context() as m:
+        m.setattr(
+            "pdf_toolkit.extraction._ocr_pages",
+            lambda _pdf, indices, only_if_scanned=(): (dict.fromkeys(indices, "Swimming pool"), {}),
+        )
+        document = add_sample("sports-winter-timings-scan.pdf")
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+
+    assert index_document(document) is True
+
+    assert [hit.document for hit in search_pages("swimming pool")] == [document]
