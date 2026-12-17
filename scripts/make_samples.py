@@ -11,6 +11,10 @@ which are only for measuring table extraction, into backend/tests/tables/pdfs/,
 and writes backend/tests/tables/labels.json with what every table in every
 notice really contains. A label is written from the same rows that draw its
 table, so the two can't disagree.
+
+The PDFs in backend/tests/tables/word/ were exported from Word by hand, so that
+not every table is drawn by fpdf2. They are never rewritten here; their labels,
+in word/labels.json, are copied into labels.json.
 """
 
 import io
@@ -29,6 +33,7 @@ OUT = ROOT / "samples"
 TABLES = ROOT / "backend" / "tests" / "tables"
 TABLE_NOTICES = TABLES / "notices"
 TABLE_PDFS = TABLES / "pdfs"
+WORD_LABELS = TABLES / "word" / "labels.json"
 CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
 
@@ -630,6 +635,7 @@ def main():
     files = sorted(TABLE_NOTICES.glob("*.json"))
     for path in files:
         table_notice(path)
+    LABELS.extend(json.loads(WORD_LABELS.read_text(encoding="utf-8"))["documents"])
     tables = write_labels()
     print(f"{TABLE_PDFS.relative_to(ROOT).as_posix()}: {len(files)} notices")
     print(f"{tables} labelled tables in all")
