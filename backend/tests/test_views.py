@@ -99,3 +99,47 @@ def test_login_required_lets_users_in(client, settings, fee, django_user_model):
     response = client.get(reverse("pdf_toolkit:document-list"))
 
     assert response.status_code == 200
+
+
+@pytest.fixture
+def five_documents(add_sample, settings):
+    settings.PDF_TOOLKIT_PAGE_SIZE = 2
+    return [add_sample("library-rules.pdf", title=f"Notice {n}") for n in range(1, 6)]
+
+
+def get_page(client, page):
+    return client.get(reverse("pdf_toolkit:document-list"), {"page": page})
+
+
+def test_document_list_first_page(client, five_documents):
+    data = client.get(reverse("pdf_toolkit:document-list")).json()
+
+    assert data["count"] == 5
+    assert data["previous"] is None
+    assert data["next"] == "/api/pdf/documents/?page=2"
+    assert [r["title"] for r in data["results"]] == ["Notice 5", "Notice 4"]
+
+
+def test_document_list_middle_page(client, five_documents):
+    data = get_page(client, 2).json()
+
+    assert data["previous"] == "/api/pdf/documents/?page=1"
+    assert data["next"] == "/api/pdf/documents/?page=3"
+    assert [r["title"] for r in data["results"]] == ["Notice 3", "Notice 2"]
+
+
+def test_document_list_last_page(client, five_documents):
+    data = get_page(client, 3).json()
+
+    assert data["previous"] == "/api/pdf/documents/?page=2"
+    assert data["next"] is None
+    assert [r["title"] for r in data["results"]] == ["Notice 1"]
+
+
+@pytest.mark.parametrize("page", ["4", "0"])
+def test_document_list_page_that_does_not_exist(client, five_documents, page):
+    assert get_page(client, page).status_code == 404
+
+
+def test_document_list_page_that_is_not_a_number(client, five_documents):
+    assert get_page(client, "abc").status_code == 400

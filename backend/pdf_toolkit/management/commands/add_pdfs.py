@@ -8,17 +8,46 @@ from pdf_toolkit.models import Document
 
 
 class Command(BaseCommand):
-    help = "Add PDF files from disk as documents and extract their text."
+    help = "Add PDF files (also from the folders) from disk as documents and extract their text."
 
     def add_arguments(self, parser):
         parser.add_argument("paths", nargs="+", type=Path)
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Print the PDFs that would be added, without adding anything.",
+        )
+
+    def collect_pdfs(self, paths):
+        pdfs = []
+        seen = set()
+        for path in paths:
+            if path.is_dir():
+                candidates = sorted(
+                    p for p in path.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"
+                )
+            elif path.is_file() and path.suffix.lower() == ".pdf":
+                candidates = [path]
+            else:
+                raise CommandError(f"Not a PDF file or folder: {path}")
+
+            for candidate in candidates:
+                key = candidate.resolve()
+                if key not in seen:
+                    seen.add(key)
+                    pdfs.append(candidate)
+        return pdfs
 
     def handle(self, *args, paths, **options):
-        for path in paths:
-            if path.suffix.lower() != ".pdf" or not path.is_file():
-                raise CommandError(f"Not a PDF file: {path}")
+        pdfs = self.collect_pdfs(paths)
 
-        for path in paths:
+        if options["dry_run"]:
+            for path in pdfs:
+                self.stdout.write(f"Would add: {path}")
+            self.stdout.write(f"{len(pdfs)} PDF(s) would be added.")
+            return
+
+        for path in pdfs:
             with path.open("rb") as f:
                 title = read_title(f) or path.stem.replace("-", " ").replace("_", " ")
                 f.seek(0)
