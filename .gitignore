@@ -19,6 +19,7 @@ backend/media/
 node_modules/
 viewer/dist/
 viewer/dist-demo/
+viewer/compat/dist/
 coverage/
 npm-debug.log*
 
