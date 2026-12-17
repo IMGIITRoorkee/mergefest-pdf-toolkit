@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
 // The size of every page at scale 1, needed to lay out the whole document
-// before any page is drawn.
+// before any page is drawn. Lays out from page 1's size straight away, then
+// switches to the real sizes once every page has been read.
 export default function usePageSizes(pdf) {
-  const [loaded, setLoaded] = useState({ pdf: null, sizes: null, exact: false });
+  const [loaded, setLoaded] = useState({ pdf: null, sizes: null });
 
   useEffect(() => {
     if (!pdf) return undefined;
@@ -16,10 +17,9 @@ export default function usePageSizes(pdf) {
 
       const firstViewport = firstPage.getViewport({ scale: 1 });
       const initialSize = { width: firstViewport.width, height: firstViewport.height };
-      const isSingle = pdf.numPages <= 1;
-      setLoaded({ pdf, sizes: Array(pdf.numPages).fill(initialSize), exact: isSingle });
+      setLoaded({ pdf, sizes: Array(pdf.numPages).fill(initialSize) });
 
-      if (isSingle) return;
+      if (pdf.numPages <= 1) return;
 
       const numbers = Array.from({ length: pdf.numPages - 1 }, (_, i) => i + 2);
       const pages = await Promise.all(numbers.map((n) => pdf.getPage(n)));
@@ -31,7 +31,7 @@ export default function usePageSizes(pdf) {
         sizes.push({ width, height });
       }
 
-      setLoaded({ pdf, sizes, exact: true });
+      setLoaded({ pdf, sizes });
     }
 
     fetchSizes();
@@ -41,8 +41,5 @@ export default function usePageSizes(pdf) {
     };
   }, [pdf]);
 
-  if (!pdf || loaded.pdf !== pdf) {
-    return { pageSizes: null, sizesExact: false };
-  }
-  return { pageSizes: loaded.sizes, sizesExact: loaded.exact };
+  return pdf && loaded.pdf === pdf ? loaded.sizes : null;
 }

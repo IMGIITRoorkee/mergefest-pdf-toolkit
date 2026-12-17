@@ -52,7 +52,7 @@ function Viewer({
   style,
 }) {
   const { pdf, error } = useDocument(url);
-  const { pageSizes } = usePageSizes(pdf);
+  const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
   const scrollRef = useRef(null);
@@ -99,7 +99,10 @@ function Viewer({
   );
   const viewWidth = view.width || FALLBACK_VIEW_WIDTH;
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
-  const nearby = pagesNear(layout, scroll.scrollTop, viewHeight);
+  const nearby = useMemo(
+    () => new Set(pagesNear(layout, scroll.scrollTop, viewHeight)),
+    [layout, scroll.scrollTop, viewHeight],
+  );
   const { width: contentWidth } = contentSize(layout, viewWidth);
   const viewportRect = {
     left: scroll.scrollLeft,
