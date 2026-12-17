@@ -36,6 +36,8 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
+  focusPage = null,
+  highlights = [],
   onPageChange,
   theme = "auto",
   className,
@@ -111,6 +113,14 @@ function Viewer({
     scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
   }, [layout]);
 
+  useLayoutEffect(() => {
+    if (!focusPage || layout.length === 0) return;
+    const target = Math.min(Math.max(focusPage, 1), layout.length);
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = layout[target - 1].top - PAGE_GAP;
+    }
+  }, [focusPage, layout]);
+
   let content;
   if (error) {
     content = (
@@ -142,6 +152,7 @@ function Viewer({
               scale={activeScale}
               visible={isVisible}
               tile={tile}
+              highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
             />
           );
