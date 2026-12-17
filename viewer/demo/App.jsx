@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { PdfThumbnail, PdfViewer } from "../src/index.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
+import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
@@ -25,6 +26,8 @@ export default function App() {
   const [dates, setDates] = useState({ from: "", to: "" });
   // Only the answer to the latest search is shown.
   const latestSearch = useRef(0);
+  const main = useRef(null);
+  const viewer = useRef(null);
 
   useEffect(() => {
     loadNotices().then((loaded) => {
@@ -66,7 +69,9 @@ export default function App() {
     };
   }, [notices, searchable]);
 
-  function openNotice(notice, page) {
+  function openNotice(notice, page, target = viewer) {
+    // On a narrow screen the notice is below the list.
+    target.current?.scrollIntoView?.({ block: "start" });
     const hash = noticeHash(notice, page);
     if (hash === window.location.hash && hash === activeHash.current) return;
     if (hash !== window.location.hash) window.history.pushState(null, "", hash);
@@ -167,12 +172,18 @@ export default function App() {
               ← All notices
             </button>
             <p className="demo-note">
-              {results.length === 0
+              {results.pages.length === 0 && results.tableRows.length === 0
                 ? `Nothing found for "${query}".`
-                : `${results.length} page${results.length === 1 ? "" : "s"} found`}
+                : `${results.pages.length} page${results.pages.length === 1 ? "" : "s"} found`}
             </p>
+            {results.tableRows.map((row, index) => (
+              <RowCard key={index} columns={row.columns} cells={row.cells} query={searchedQuery}>
+                <span className="demo-meta">{row.document.title}</span>
+                <PageLink page={row.page} onOpen={(page) => openNotice(row.document, page)} />
+              </RowCard>
+            ))}
             <ul className="demo-list">
-              {results.map((result) => (
+              {results.pages.map((result) => (
                 <li key={`${result.document.id}-${result.page}`}>
                   <button
                     type="button"
@@ -198,7 +209,7 @@ export default function App() {
                     className={
                       open && open.notice.id === notice.id ? "demo-notice selected" : "demo-notice"
                     }
-                    onClick={() => openNotice(notice, 1)}
+                    onClick={() => openNotice(notice, 1, main)}
                   >
                     <PdfThumbnail url={notice.fileUrl} width={56} />
                     <span>
@@ -215,19 +226,28 @@ export default function App() {
         )}
       </aside>
 
-      <main className="demo-main">
-        {open ? (
-          <PdfViewer
-            key={open.navigation}
-            url={open.notice.fileUrl}
-            title={open.notice.title}
-            fileName={open.notice.title}
-            initialPage={open.page}
-            onPageChange={(page) => rememberPage(open, page)}
+      <main className="demo-main" ref={main}>
+        {searchable && open && (
+          <NoticeTables
+            key={open.notice.id}
+            notice={open.notice}
+            onOpenPage={(page) => openNotice(open.notice, page)}
           />
-        ) : (
-          <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
         )}
+        <div className="demo-viewer" ref={viewer}>
+          {open ? (
+            <PdfViewer
+              key={open.navigation}
+              url={open.notice.fileUrl}
+              title={open.notice.title}
+              fileName={open.notice.title}
+              initialPage={open.page}
+              onPageChange={(page) => rememberPage(open, page)}
+            />
+          ) : (
+            <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
+          )}
+        </div>
       </main>
     </div>
   );
