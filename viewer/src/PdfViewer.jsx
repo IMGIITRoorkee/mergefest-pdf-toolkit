@@ -36,6 +36,7 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   // The page to scroll to once the pages are laid out: initialPage when a
   // document opens, and the current page after zooming.
   const pendingPage = useRef(initialPage);
+  const programmaticScrollTop = useRef(null);
 
   // Pages fit the viewer's width until the reader picks a zoom level.
   const startScale = pageSizes && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
@@ -64,10 +65,16 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
   }
 
   function handleScroll(event) {
-    if (event.isTrusted) {
-      pendingPage.current = null;
-    }
     const top = event.currentTarget.scrollTop;
+    if (
+      programmaticScrollTop.current !== null &&
+      Math.abs(top - programmaticScrollTop.current) <= 1
+    ) {
+      programmaticScrollTop.current = null;
+    } else {
+      pendingPage.current = null;
+      programmaticScrollTop.current = null;
+    }
     setScrollTop(top);
     changePage(currentPage(layout, top, viewHeight));
   }
@@ -86,6 +93,7 @@ function Viewer({ url, initialPage = 1, onPageChange, className, style }) {
       pendingPage.current = null;
     }
     const nextTop = layout[target - 1].top - PAGE_GAP;
+    programmaticScrollTop.current = nextTop;
     scrollRef.current.scrollTop = nextTop;
     setScrollTop(nextTop);
     setPage(target);
