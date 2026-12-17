@@ -66,16 +66,22 @@ class Piece:
 
 
 def extract_tables(fileobj):
-    """The tables of a PDF in order, or [] if pdfplumber isn't installed."""
+    """The tables of a PDF in order, or None if pdfplumber isn't installed."""
     try:
         import pdfplumber
+        import pypdfium2
     except ImportError:
         logger.debug("pdfplumber is not installed; skipping tables.")
-        return []
+        return None
 
     fileobj.seek(0)
+    with pypdfium2.PdfDocument(fileobj.read()) as pdf:
+        numbers = [n for n, page in enumerate(pdf, start=1) if _may_have_table(page)]
+    if not numbers:
+        return []
+
     pieces = []
-    with pdfplumber.open(fileobj) as pdf:
+    with pdfplumber.open(fileobj, pages=numbers) as pdf:
         for page in pdf.pages:
             pieces.extend(_read_page(page))
             page.close()  # or every page stays in memory
@@ -83,6 +89,15 @@ def extract_tables(fileobj):
 
 
 # Reading one page
+
+
+def _may_have_table(page):
+    """False if nothing drawn on the page has any height, so it has no lines
+    down between columns. pdfplumber is slow, and most pages are only text."""
+    from pypdfium2.raw import FPDF_PAGEOBJ_PATH
+
+    drawn = page.get_objects(filter=[FPDF_PAGEOBJ_PATH])
+    return any(top - bottom > 3 for _, bottom, _, top in (o.get_bounds() for o in drawn))
 
 
 def _is_shading(obj):
@@ -185,7 +200,8 @@ def _read_table(page_number, table, words, shading, edges):
             in_cell[homes[0]].append(word)
         else:
             reasons.append(WORD_ACROSS)
-        if "(cid:" in word["text"] or not all(c["upright"] for c in word["chars"]):
+        unreadable = "(cid:" in word["text"] or not word["text"].isprintable()
+        if unreadable or not all(c["upright"] for c in word["chars"]):
             reasons.append(UNREADABLE)
 
     grid = [[None] * width for _ in range(height)]

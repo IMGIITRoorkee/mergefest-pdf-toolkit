@@ -8,7 +8,8 @@ from django.db import transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Page
+from .models import Page, Table, TableRow
+from .tables import extract_tables
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +288,7 @@ def _record_failure(document, pdf_bytes, error):
     with transaction.atomic():
         if not same_file:
             document.pages.all().delete()
+            document.tables.all().delete()
             document.page_count = 0
             document.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
@@ -295,8 +297,44 @@ def _record_failure(document, pdf_bytes, error):
         document.save(update_fields=fields)
 
 
+def _read_tables(pdf_bytes, document):
+    """The document's tables, or None if they couldn't be read: pdfplumber
+    isn't installed or failed on this file. They are extra, so the text is
+    indexed either way."""
+    try:
+        return extract_tables(io.BytesIO(pdf_bytes))
+    except Exception as exc:
+        logger.warning("Could not read the tables of document %s: %s", document.pk, exc)
+        return None
+
+
+def _store_tables(document, tables):
+    document.tables.all().delete()
+    for number, found in enumerate(tables, start=1):
+        table = Table(
+            document=document,
+            number=number,
+            first_page=found.pages[0],
+            last_page=found.pages[-1],
+            certain=found.certain,
+            reasons=found.reasons,
+        )
+        if not found.certain:
+            table.save()
+            continue
+        table.heading = found.grid[: found.heading_rows]
+        table.spans = found.spans
+        table.save()
+        rows = zip(found.grid, found.row_pages, strict=True)
+        TableRow.objects.bulk_create(
+            TableRow(table=table, number=n, page=page, cells=cells, text="\n".join(cells))
+            for n, (cells, page) in enumerate(list(rows)[found.heading_rows :], start=1)
+        )
+
+
 def index_document(document):
-    """Extract the document's text page by page and store it for search.
+    """Extract the document's text page by page, and its tables, and store
+    them for search.
 
     Returns True if the file could be opened. Each page records whether its
     text came from the PDF or from OCR, or why it's missing. A file that can't
@@ -307,7 +345,8 @@ def index_document(document):
     opened, the old pages are removed, so search doesn't point at a file they
     aren't in. They are only kept when the same file fails again, e.g. after
     the extraction code changed. Re-indexing on a machine without OCR keeps
-    the text OCR found earlier, as long as the file is the same.
+    the text OCR found earlier, as long as the file is the same. Tables
+    follow the same rule.
     """
     pdf_bytes = None
     try:
@@ -320,6 +359,7 @@ def index_document(document):
         return False
 
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    tables = _read_tables(pdf_bytes, document)
     with transaction.atomic():
         if result.ocr_unavailable and document.file_sha256 == sha256:
             _keep_earlier_ocr(document, result)
@@ -334,6 +374,11 @@ def index_document(document):
             )
             for number, page in enumerate(result.pages, start=1)
         )
+        # Tables that couldn't be read now are kept only if they're from this file.
+        if tables is not None:
+            _store_tables(document, tables)
+        elif document.file_sha256 != sha256:
+            document.tables.all().delete()
         document.page_count = len(result.pages)
         document.file_sha256 = sha256
         document.index_error = ""

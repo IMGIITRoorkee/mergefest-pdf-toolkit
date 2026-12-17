@@ -275,6 +275,13 @@ def test_scanned_page_has_no_tables():
         assert extract_tables(f) == []
 
 
+def test_pages_without_tables_do_not_change_page_numbers():
+    letterhead = line(60, 50, 500, 50) + text(60, 30, "IIT Roorkee")
+    found = read_one(letterhead, letterhead + table([HEADING, *ROWS]), letterhead)
+    assert found.pages == [2]
+    assert found.row_pages == [2, 2, 2]
+
+
 def test_two_tables_on_a_page_stay_apart():
     found = read(table([HEADING, *ROWS]) + table([HEADING, *MORE], top=300))
     assert [t.grid for t in found] == [[HEADING, *ROWS], [HEADING, *MORE]]
@@ -384,6 +391,6 @@ def test_doubt_about_one_page_covers_the_whole_table():
     assert not found.certain
 
 
-def test_without_pdfplumber_there_are_no_tables(monkeypatch):
+def test_without_pdfplumber_tables_are_not_read(monkeypatch):
     monkeypatch.setitem(sys.modules, "pdfplumber", None)
-    assert read(table([HEADING, *ROWS])) == []
+    assert read(table([HEADING, *ROWS])) is None
