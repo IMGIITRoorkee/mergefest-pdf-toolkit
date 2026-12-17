@@ -26,10 +26,41 @@ export async function loadNotices() {
   return { notices, searchable: false };
 }
 
-export async function searchNotices(query) {
-  const response = await fetch(`/api/pdf/search/?q=${encodeURIComponent(query)}`);
+export async function searchNotices(query, { from = "", to = "" } = {}) {
+  const params = new URLSearchParams({ q: query });
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const response = await fetch(`/api/pdf/search/?${params}`);
   if (!response.ok) {
-    throw new Error(`Search failed (${response.status})`);
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Search failed (${response.status})`);
   }
   return (await response.json()).results;
+}
+
+export function noticeHash(notice, page) {
+  return `#${new URLSearchParams({ notice: notice.id, page })}`;
+}
+
+export async function readNoticeHash(hash, notices, searchable, signal) {
+  const params = new URLSearchParams(hash.slice(1));
+  const id = params.get("notice");
+  let notice = notices.find((item) => String(item.id) === id);
+  // The backend lists only the latest notices, but search can find older ones.
+  if (!notice && searchable && id && /^[1-9]\d*$/.test(id)) {
+    try {
+      const response = await fetch(`/api/pdf/documents/${id}/`, { signal });
+      if (response.ok) notice = await response.json();
+    } catch {
+      // An unavailable notice falls back to the first one in the demo.
+    }
+  }
+  if (!notice) return notices[0] ? { notice: notices[0], page: 1 } : null;
+
+  const requested = Number(params.get("page"));
+  const page =
+    Number.isSafeInteger(requested) && requested > 0
+      ? Math.min(requested, notice.pageCount || 1)
+      : 1;
+  return { notice, page };
 }

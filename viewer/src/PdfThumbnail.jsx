@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import PdfPage from "./PdfPage.jsx";
-import useDocument from "./useDocument.js";
+import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useInView from "./useInView.js";
 
 // A small picture of one page, e.g. for a list of notices. The PDF is only
@@ -11,21 +11,51 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
   const inView = useInView(ref);
   const { pdf, error } = useDocument(inView ? url : null);
   const number = pdf ? Math.min(page, pdf.numPages) : page;
-  const [loaded, setLoaded] = useState({ pdf: null, number: null, size: null });
+  const [loaded, setLoaded] = useState({ pdf: null, number: null, size: null, error: false });
+  const [drawState, setDrawState] = useState({
+    pdf: null,
+    number: null,
+    drawn: false,
+    error: false,
+  });
 
   useEffect(() => {
     if (!pdf) return undefined;
 
     let cancelled = false;
-    pdf.getPage(number).then((p) => {
-      if (!cancelled) setLoaded({ pdf, number, size: p.getViewport({ scale: 1 }) });
-    });
+    pdf.getPage(number).then(
+      (p) => {
+        if (!cancelled) {
+          setLoaded({ pdf, number, size: p.getViewport({ scale: 1 }), error: false });
+        }
+      },
+      () => {
+        if (!cancelled) setLoaded({ pdf, number, size: null, error: true });
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, [pdf, number]);
 
-  const size = pdf && loaded.pdf === pdf && loaded.number === number ? loaded.size : null;
+  const pageMatches = Boolean(pdf && loaded.pdf === pdf && loaded.number === number);
+  const size = pageMatches ? loaded.size : null;
+  const pageError = pageMatches && loaded.error;
+
+  const drawMatches = Boolean(pdf && drawState.pdf === pdf && drawState.number === number);
+  const drawn = drawMatches && drawState.drawn;
+  const drawError = drawMatches && drawState.error;
+
+  const failed = Boolean(error || pageError || drawError);
+
+  const handleDrawn = useCallback(() => {
+    setDrawState({ pdf, number, drawn: true, error: false });
+  }, [pdf, number]);
+
+  const handleDrawError = useCallback(() => {
+    setDrawState({ pdf, number, drawn: false, error: true });
+  }, [pdf, number]);
+
   const scale = size ? width / size.width : null;
   // A4 proportions until the real size is known.
   const height = size ? Math.floor(size.height * scale) : Math.round(width * Math.SQRT2);
@@ -35,11 +65,32 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
       ref={ref}
       className={className ? `ptk-thumbnail ${className}` : "ptk-thumbnail"}
       style={{ width, height }}
+      role="img"
+      aria-label={`Page ${number}`}
     >
-      {size && (
-        <PdfPage pdf={pdf} number={number} width={width} height={height} scale={scale} visible />
+      {size && !failed && (
+        <PdfPage
+          pdf={pdf}
+          number={number}
+          width={width}
+          height={height}
+          scale={scale}
+          visible
+          decorative
+          onDrawn={handleDrawn}
+          onError={handleDrawError}
+        />
       )}
-      {error && <span className="ptk-thumbnail-error">PDF</span>}
+      {!drawn && !failed && <span className="ptk-thumbnail-placeholder" aria-hidden="true" />}
+      {failed && (
+        <span
+          className="ptk-thumbnail-error"
+          aria-hidden="true"
+          title={isMissingWorkerError(error) ? MISSING_WORKER_MESSAGE : undefined}
+        >
+          {isMissingWorkerError(error) ? "No worker" : "PDF"}
+        </span>
+      )}
     </div>
   );
 }

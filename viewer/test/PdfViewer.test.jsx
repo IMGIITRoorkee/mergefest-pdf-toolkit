@@ -288,6 +288,7 @@ describe("PdfViewer", () => {
   });
 
   it("says so when the PDF can't be opened", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     loadDocument.mockImplementation(() => loadingTask(new Error("Invalid PDF structure.")));
 
     render(<PdfViewer url="/broken.pdf" />);
@@ -296,6 +297,27 @@ describe("PdfViewer", () => {
       "Couldn't open this PDF. Invalid PDF structure.",
     );
     expect(screen.getByLabelText("Next page")).toBeDisabled();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("explains what to do when the PDF.js worker isn't configured", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const workerError = new Error('No "GlobalWorkerOptions.workerSrc" specified.');
+    loadDocument.mockImplementation(() => {
+      throw workerError;
+    });
+
+    render(<PdfViewer url="/notice.pdf" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PDF.js worker is not configured. Call setWorkerSrc() before rendering (see the README).",
+    );
+    expect(consoleError).toHaveBeenCalledWith(
+      "PDF.js worker is not configured. Call setWorkerSrc() before rendering (see the README).",
+      workerError,
+    );
+    consoleError.mockRestore();
   });
 
   it("starts again when the URL changes", async () => {
@@ -322,6 +344,51 @@ describe("PdfViewer", () => {
     expect(task.destroy).toHaveBeenCalled();
   });
 
+  it("hides the full-screen button when the Fullscreen API is missing", async () => {
+    Object.defineProperty(document, "fullscreenEnabled", {
+      value: false,
+      configurable: true,
+    });
+
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 3");
+
+    expect(screen.queryByLabelText("Full screen")).not.toBeInTheDocument();
+  });
+
+  it("enters and exits full screen and updates the button label", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(document, "fullscreenEnabled", {
+      value: true,
+      configurable: true,
+    });
+
+    const { container } = render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 3");
+
+    const viewer = container.firstChild;
+    let currentFullscreen = null;
+    Object.defineProperty(document, "fullscreenElement", {
+      get: () => currentFullscreen,
+      configurable: true,
+    });
+    viewer.requestFullscreen = vi.fn(() => {
+      currentFullscreen = viewer;
+      document.dispatchEvent(new Event("fullscreenchange"));
+    });
+    document.exitFullscreen = vi.fn(() => {
+      currentFullscreen = null;
+      document.dispatchEvent(new Event("fullscreenchange"));
+    });
+
+    await user.click(screen.getByLabelText("Full screen"));
+    expect(viewer.requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Exit full screen")).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("Exit full screen"));
+    expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Full screen")).toBeInTheDocument();
+  });
   it("applies the theme prop", async () => {
     const { container, rerender } = render(<PdfViewer url="/notice.pdf" />);
     await screen.findByText("1 / 3");
