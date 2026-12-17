@@ -1,0 +1,103 @@
+import React from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "../demo/App.jsx";
+
+vi.mock("../src/index.js", () => ({
+  PdfThumbnail: () => null,
+  PdfViewer: ({ title, initialPage, onPageChange }) => (
+    <section aria-label="Open PDF">
+      <p>{`${title}, initial page ${initialPage}`}</p>
+      <button type="button" onClick={() => onPageChange(2)}>
+        Go to page 2
+      </button>
+    </section>
+  ),
+}));
+
+const notices = [
+  { id: 1, title: "Exam schedule", uploadedAt: "2026-12-01", pageCount: 3, fileUrl: "/exam.pdf" },
+  {
+    id: 2,
+    title: "Library rules",
+    uploadedAt: "2026-12-01",
+    pageCount: 2,
+    fileUrl: "/library.pdf",
+  },
+];
+const olderNotice = { id: 91, title: "Older notice", pageCount: 4, fileUrl: "/older.pdf" };
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) => {
+      if (url === "/api/pdf/documents/") return Response.json({ results: notices });
+      if (url === "/api/pdf/documents/91/") return Response.json(olderNotice);
+      if (url === "/api/pdf/search/?q=older") {
+        return Response.json({
+          results: [{ document: olderNotice, page: 3, snippet: "An older notice" }],
+        });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("shareable demo URLs", () => {
+  it("opens the linked notice and page on load", async () => {
+    window.history.replaceState(null, "", "#notice=2&page=2");
+    render(<App />);
+
+    expect(await screen.findByText("Library rules, initial page 2")).toBeVisible();
+    expect(window.location.hash).toBe("#notice=2&page=2");
+  });
+
+  it("opens the first notice at page one for an unknown ID", async () => {
+    window.history.replaceState(null, "", "#notice=999&page=3");
+    render(<App />);
+
+    expect(await screen.findByText("Exam schedule, initial page 1")).toBeVisible();
+    expect(window.location.hash).toBe("#notice=1&page=1");
+  });
+
+  it("keeps the page shareable and restores it with Back and Forward", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText("Exam schedule, initial page 1");
+    const firstHistoryLength = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: "Go to page 2" }));
+    expect(window.location.hash).toBe("#notice=1&page=2");
+    expect(window.history.length).toBe(firstHistoryLength);
+
+    await user.click(screen.getByRole("button", { name: /Library rules/ }));
+    expect(window.location.hash).toBe("#notice=2&page=1");
+    expect(window.history.length).toBe(firstHistoryLength + 1);
+
+    window.history.back();
+    expect(await screen.findByText("Exam schedule, initial page 2")).toBeVisible();
+    window.history.forward();
+    expect(await screen.findByText("Library rules, initial page 1")).toBeVisible();
+  });
+
+  it("links directly to a search result outside the notice list", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    await user.type(await screen.findByRole("searchbox"), "older");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(await screen.findByRole("button", { name: /Older notice.*Page 3/i }));
+    expect(window.location.hash).toBe("#notice=91&page=3");
+    expect(screen.getByText("Older notice, initial page 3")).toBeVisible();
+
+    unmount();
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Older notice, initial page 3")).toBeVisible());
+  });
+});

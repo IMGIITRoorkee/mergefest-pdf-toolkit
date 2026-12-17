@@ -3,7 +3,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 
 export default [
-  { ignores: ["dist", "dist-demo"] },
+  { ignores: ["dist", "dist-demo", "compat/dist"] },
   js.configs.recommended,
   reactHooks.configs.flat.recommended,
   {
@@ -20,7 +20,7 @@ export default [
     },
   },
   {
-    files: ["*.config.js", "demo/vite.config.js", "scripts/*.js"],
+    files: ["*.config.js", "demo/vite.config.js", "compat/webpack.config.js", "scripts/*.js"],
     languageOptions: { globals: { ...globals.node } },
   },
 ];

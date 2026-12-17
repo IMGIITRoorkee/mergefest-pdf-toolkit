@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   captureAnchor,
@@ -68,6 +68,26 @@ function Viewer({
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
   const committed = useRef(null);
+
+  const [fullscreen, setFullscreen] = useState(false);
+  const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+
+  useEffect(() => {
+    function handleFullscreenChange() {
+      setFullscreen(document.fullscreenElement === viewerRef.current);
+    }
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  function toggleFullscreen() {
+    if (!viewerRef.current) return;
+    if (document.fullscreenElement === viewerRef.current) {
+      if (document.exitFullscreen) document.exitFullscreen();
+    } else if (viewerRef.current.requestFullscreen) {
+      viewerRef.current.requestFullscreen();
+    }
+  }
 
   const startScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
@@ -204,6 +224,7 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
+
       data-theme={theme}
       style={style}
       role={shownTitle ? "region" : undefined}
@@ -216,11 +237,14 @@ function Viewer({
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        fullscreen={fullscreen}
+        canFullscreen={canFullscreen}
         fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onToggleFullscreen={toggleFullscreen}
       />
       <div
         className="ptk-scroll"
