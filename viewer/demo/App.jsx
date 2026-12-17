@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { PdfThumbnail, PdfViewer } from "../src/index.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
+import { highlight } from "./highlight.jsx";
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
@@ -20,6 +21,7 @@ export default function App() {
   const [searchError, setSearchError] = useState(null);
   const activeHash = useRef(null);
   const navigation = useRef(0);
+  const [searchedQuery, setSearchedQuery] = useState("");
 
   useEffect(() => {
     loadNotices().then((loaded) => {
@@ -87,6 +89,7 @@ export default function App() {
     }
     try {
       setResults(await searchNotices(query));
+      setSearchedQuery(query);
       setSearchError(null);
     } catch (error) {
       setSearchError(error.message);
@@ -97,6 +100,7 @@ export default function App() {
     setQuery("");
     setResults(null);
     setSearchError(null);
+    setSearchedQuery("");
   }
 
   return (
@@ -144,7 +148,7 @@ export default function App() {
                   >
                     <strong>{result.document.title}</strong>
                     <span className="demo-meta">Page {result.page}</span>
-                    <span className="demo-snippet">{result.snippet}</span>
+                    <span className="demo-snippet">{highlight(result.snippet, searchedQuery)}</span>
                   </button>
                 </li>
               ))}

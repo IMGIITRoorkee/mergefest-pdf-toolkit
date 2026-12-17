@@ -94,6 +94,31 @@ jobs:
       - name: Check that PDF.js is not in the first demo bundle
         run: npm run check:bundle
 
+  compat:
+    name: Viewer compat (webpack 4 + React 16.8.1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: viewer/compat/package-lock.json
+
+      - name: Build the library
+        working-directory: viewer
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build the compat app
+        working-directory: viewer/compat
+        run: |
+          npm ci
+          npm run build
+
   secrets:
     name: No secrets committed
     runs-on: ubuntu-latest
@@ -132,7 +157,7 @@ jobs:
     # The one check branch protection requires, so matrix or job renames never break it.
     name: CI passed
     if: always()
-    needs: [backend, viewer, secrets, workflows]
+    needs: [backend, viewer, compat, secrets, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
