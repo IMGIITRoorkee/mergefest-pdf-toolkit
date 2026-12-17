@@ -389,7 +389,7 @@ describe("PdfViewer", () => {
     const expectedTop = 12 + 800 + 12 + 148 * (400 + 12) - 12;
     expect(scroller.scrollTop).toBe(expectedTop);
     expect(screen.getByText("150 / 300")).toBeInTheDocument();
-});
+  });
   it("hides the full-screen button when the Fullscreen API is missing", async () => {
     Object.defineProperty(document, "fullscreenEnabled", {
       value: false,
