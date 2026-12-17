@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+﻿import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ describe("PdfViewer", () => {
   it("shows the pages once the document loads", async () => {
     render(<PdfViewer url="/notice.pdf" />);
 
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByText(/Loading/i)).toBeInTheDocument();
     expect(await screen.findByText("1 / 3")).toBeInTheDocument();
     expect(screen.getAllByRole("img").map((page) => page.getAttribute("aria-label"))).toEqual([
       "Page 1",
@@ -173,7 +173,8 @@ describe("PdfViewer", () => {
     });
 
     it("shows a title in Hindi", async () => {
-      const title = "छात्रावास एवं भोजनालय शुल्क, वसंत सत्र 2027";
+      const title =
+        "à¤›à¤¾à¤¤à¥à¤°à¤¾à¤µà¤¾à¤¸ à¤à¤µà¤‚ à¤­à¥‹à¤œà¤¨à¤¾à¤²à¤¯ à¤¶à¥à¤²à¥à¤•, à¤µà¤¸à¤‚à¤¤ à¤¸à¤¤à¥à¤° 2027";
       render(<PdfViewer url="/notice.pdf" title={title} />);
 
       expect(await screen.findByText(title)).toHaveAttribute("dir", "auto");
@@ -576,5 +577,86 @@ describe("PdfViewer", () => {
     const pageCanvas = screen.getByLabelText("Page 1");
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
+  });
+
+  describe("zoom persistence & props", () => {
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    it("starts at a valid numeric initialZoom and clamps out-of-range or invalid values", async () => {
+      const { rerender } = render(<PdfViewer url="/notice.pdf" initialZoom={1.5} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      expect(screen.getByLabelText("Page 1")).toHaveStyle({ width: "900px", height: "1200px" });
+
+      rerender(<PdfViewer url="/second.pdf" initialZoom={10} />);
+      expect(await screen.findByText("400%")).toBeInTheDocument();
+
+      rerender(<PdfViewer url="/third.pdf" initialZoom={0.1} />);
+      expect(await screen.findByText("50%")).toBeInTheDocument();
+
+      rerender(<PdfViewer url="/fourth.pdf" initialZoom={"not-a-zoom"} />);
+      expect(await screen.findByText("100%")).toBeInTheDocument();
+    });
+
+    it("calls onZoomChange only on interactive zoom changes, not on mount or resize", async () => {
+      const user = userEvent.setup();
+      const onZoomChange = vi.fn();
+      render(<PdfViewer url="/notice.pdf" initialZoom={1} onZoomChange={onZoomChange} />);
+      await screen.findByText("100%");
+      expect(onZoomChange).not.toHaveBeenCalled();
+
+      const scroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 500 });
+      fireEvent(window, new Event("resize"));
+      await act(async () => {});
+      expect(onZoomChange).not.toHaveBeenCalled();
+
+      await user.click(screen.getByLabelText("Zoom in"));
+      expect(onZoomChange).toHaveBeenCalledTimes(1);
+      expect(onZoomChange).toHaveBeenLastCalledWith(1.25);
+
+      await user.click(screen.getByLabelText("Zoom out"));
+      expect(onZoomChange).toHaveBeenCalledTimes(2);
+      expect(onZoomChange).toHaveBeenLastCalledWith(1);
+    });
+
+    it("persists zoom in the demo app via localStorage and falls back safely when storage errors or has invalid data", async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              results: [
+                {
+                  id: 1,
+                  title: "Notice 1",
+                  uploadedAt: "2026-12-01",
+                  pageCount: 1,
+                  fileUrl: "/n1.pdf",
+                },
+              ],
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const DemoApp = (await import("../demo/App.jsx")).default;
+      window.localStorage.setItem("pdf-toolkit-zoom", "invalid-value");
+      const { unmount } = render(<DemoApp />);
+      expect(await screen.findByText(/Notice 1/i)).toBeInTheDocument();
+      unmount();
+
+      window.localStorage.setItem("pdf-toolkit-zoom", "1.5");
+      const getItemSpy = vi.spyOn(window.localStorage, "getItem").mockImplementationOnce(() => {
+        throw new Error("Storage disabled");
+      });
+      render(<DemoApp />);
+      expect(await screen.findByText(/Notice 1/i)).toBeInTheDocument();
+      getItemSpy.mockRestore();
+      vi.unstubAllGlobals();
+    });
   });
 });

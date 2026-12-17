@@ -1,9 +1,23 @@
-export const PAGE_GAP = 12;
+﻿export const PAGE_GAP = 12;
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // Safely below iOS Safari's 16.7M-pixel and 4096px single-dimension limits,
 // leaving headroom for multiple nearby canvases in a 4GB mobile tab.
 export const MAX_CANVAS_PIXELS = 4_000_000;
 export const MAX_CANVAS_DIMENSION = 4096;
+
+export const MIN_ZOOM = ZOOM_STEPS[0];
+export const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+
+export function clampZoom(value) {
+  return Math.min(Math.max(value, MIN_ZOOM), MAX_ZOOM);
+}
+
+export function normalizeInitialZoom(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return clampZoom(value);
+  }
+  return "fit-width";
+}
 
 // Where each page sits in the scrolling column. Sizes are in PDF points, i.e.
 // at scale 1. Must match the CSS: PAGE_GAP above the first page and below
@@ -62,7 +76,7 @@ export function zoomOut(scale) {
 
 export function fitWidth(pageWidth, viewWidth, gap = PAGE_GAP) {
   const scale = (viewWidth - 2 * gap) / pageWidth;
-  return Math.min(Math.max(scale, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+  return clampZoom(scale);
 }
 
 // Device pixel ratio capped so total pixels <= maxPixels and max side <= maxDimension.

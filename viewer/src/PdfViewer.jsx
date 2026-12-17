@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+﻿import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   captureAnchor,
@@ -6,6 +6,7 @@ import {
   currentPage,
   fitWidth,
   layoutPages,
+  normalizeInitialZoom,
   PAGE_GAP,
   pagesNear,
   restoreAnchor,
@@ -45,7 +46,9 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
+  initialZoom = "fit-width",
   onPageChange,
+  onZoomChange,
   theme = "auto",
   className,
   style,
@@ -62,7 +65,9 @@ function Viewer({
   const compact =
     viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
-  const [zoom, setZoom] = useState(null);
+  const parsedInitialZoom = normalizeInitialZoom(initialZoom);
+  const isFitWidthMode = parsedInitialZoom === "fit-width";
+  const [zoom, setZoom] = useState(() => (isFitWidthMode ? null : { scale: parsedInitialZoom }));
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
   const pageRef = useRef(1);
@@ -89,9 +94,12 @@ function Viewer({
     }
   }
 
-  const startScale =
+  const fitScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
-  const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
+  const startScale = isFitWidthMode ? fitScale : parsedInitialZoom;
+  const activeScale = pageSizes?.length
+    ? (zoom?.scale ?? (isFitWidthMode ? fitScale : startScale))
+    : null;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
@@ -147,11 +155,14 @@ function Viewer({
 
   function handleZoom(next) {
     if (!activeScale || next === activeScale) return;
+    const origin = zoom?.origin ?? activeScale;
+    const resolvedNext = zoomStep(activeScale, next, fitScale);
+    if (resolvedNext === activeScale) return;
     // A wheel or touch scroll may already have moved the DOM while its
     // scroll event is still queued. Read it before React changes the layout.
     if (scrollRef.current) recordScroll(scrollRef.current);
-    const origin = zoom?.origin ?? activeScale;
-    setZoom({ origin, scale: zoomStep(activeScale, next, origin) });
+    setZoom({ origin, scale: resolvedNext });
+    onZoomChange?.(resolvedNext);
   }
 
   useLayoutEffect(() => {
@@ -224,7 +235,6 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
-
       data-theme={theme}
       style={style}
       role={shownTitle ? "region" : undefined}
