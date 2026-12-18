@@ -102,6 +102,47 @@ def test_task_extracts_document_and_updates_status(db):
     assert doc.pages.count() == 2
 
 
+def test_duplicate_tasks_do_not_reextract_or_overwrite_success(db, monkeypatch):
+    doc = Document(title="Duplicate task")
+    with (SAMPLES / "library-rules.pdf").open("rb") as f:
+        doc.file.save("duplicate.pdf", File(f), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    extract_calls = 0
+    duplicate_results = []
+
+    def fake_extract(_pdf_bytes):
+        nonlocal extract_calls
+        extract_calls += 1
+        assert (
+            Document.objects.get(pk=doc.pk).extraction_status
+            == Document.ExtractionStatus.BEING_READ
+        )
+        if extract_calls == 1:
+            duplicate_results.append(tasks.index_document_task(doc.pk, expected_version=1))
+        return Extraction(pages=[PageText("Extracted once", Page.Source.PDF)])
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", fake_extract)
+
+    assert tasks.index_document_task(doc.pk, expected_version=1) is True
+    assert duplicate_results == [False]
+    assert extract_calls == 1
+
+    doc.refresh_from_db()
+    existing_pages = list(doc.pages.values_list("number", "text", "source", "error"))
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+
+    doc.file.storage.delete(doc.file.name)
+    assert tasks.index_document_task(doc.pk, expected_version=1) is False
+
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.index_error == ""
+    assert list(doc.pages.values_list("number", "text", "source", "error")) == existing_pages
+    assert extract_calls == 1
+
+
 def test_task_marks_broken_pdf_failed(db):
     doc = Document(title="Broken")
     doc.file.save("broken.pdf", ContentFile(NOT_A_PDF), save=True)
@@ -125,13 +166,14 @@ def test_stale_task_does_not_overwrite_newer_upload(db):
         doc.file.save("v2.pdf", File(f), save=True)
 
     doc.extraction_version = 2
-    doc.extraction_status = Document.ExtractionStatus.DONE
+    doc.extraction_status = Document.ExtractionStatus.WAITING
     doc.save(update_fields=["extraction_version", "extraction_status"])
 
     # Stale task for version 1 arrives late and must be ignored
     assert tasks.index_document_task(doc.pk, expected_version=1) is False
     doc.refresh_from_db()
     assert doc.extraction_version == 2
+    assert doc.extraction_status == Document.ExtractionStatus.WAITING
     assert doc.pages.count() == 0
 
     # Current task for version 2 succeeds
@@ -210,10 +252,22 @@ def test_admin_upload_queues_when_celery_enabled(
     delay_mock.assert_called_once_with(doc.pk, 1)
 
 
+@pytest.mark.parametrize(
+    "old_status",
+    [Document.ExtractionStatus.BEING_READ, Document.ExtractionStatus.FAILED],
+)
 def test_admin_reindex_action_queues_when_celery_enabled(
-    admin_client, add_sample, settings, monkeypatch, django_capture_on_commit_callbacks
+    admin_client,
+    add_sample,
+    settings,
+    monkeypatch,
+    django_capture_on_commit_callbacks,
+    old_status,
 ):
     doc = add_sample("library-rules.pdf")
+    doc.extraction_version = 4
+    doc.extraction_status = old_status
+    doc.save(update_fields=["extraction_version", "extraction_status"])
     settings.PDF_TOOLKIT_USE_CELERY = True
     delay_mock = _enable_fake_celery(monkeypatch)
 
@@ -227,7 +281,8 @@ def test_admin_reindex_action_queues_when_celery_enabled(
     assert response.status_code == 200
     doc.refresh_from_db()
     assert doc.extraction_status == Document.ExtractionStatus.WAITING
-    delay_mock.assert_called_once_with(doc.pk, doc.extraction_version)
+    assert doc.extraction_version == 5
+    delay_mock.assert_called_once_with(doc.pk, 5)
 
 
 def test_commands_queue_when_celery_enabled(

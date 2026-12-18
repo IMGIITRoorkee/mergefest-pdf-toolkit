@@ -350,13 +350,15 @@ def index_document(document, expected_version=None):
         claimed = Document.objects.filter(
             pk=document.pk,
             extraction_version=expected_version,
+            extraction_status=Document.ExtractionStatus.WAITING,
         ).update(
             extraction_status=Document.ExtractionStatus.BEING_READ,
             index_error="",
         )
         if not claimed:
             logger.info(
-                "Skipping stale or deleted document %s (expected version %s).",
+                "Skipping already claimed/completed, stale, or deleted document %s "
+                "(expected version %s).",
                 document.pk,
                 expected_version,
             )
