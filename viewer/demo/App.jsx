@@ -200,7 +200,11 @@ export default function App() {
                     }
                     onClick={() => openNotice(notice, 1)}
                   >
-                    <PdfThumbnail url={notice.fileUrl} width={56} />
+                    <PdfThumbnail
+                      url={notice.fileUrl}
+                      thumbnailUrl={notice.thumbnailUrl}
+                      width={56}
+                    />
                     <span>
                       <strong>{notice.title}</strong>
                       <span className="demo-meta">

@@ -9,7 +9,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.urls import reverse
 
-from pdf_toolkit import tasks
+from pdf_toolkit import extraction, tasks
 from pdf_toolkit.extraction import Extraction, PageText, index_document, schedule_extraction
 from pdf_toolkit.models import Document, Page
 
@@ -100,6 +100,8 @@ def test_task_extracts_document_and_updates_status(db):
     assert doc.extraction_status == Document.ExtractionStatus.DONE
     assert doc.page_count == 2
     assert doc.pages.count() == 2
+    assert doc.thumbnail
+    assert doc.thumbnail.storage.exists(doc.thumbnail.name)
 
 
 def test_duplicate_tasks_do_not_reextract_or_overwrite_success(db, monkeypatch):
@@ -108,6 +110,8 @@ def test_duplicate_tasks_do_not_reextract_or_overwrite_success(db, monkeypatch):
         doc.file.save("duplicate.pdf", File(f), save=True)
     doc.extraction_version = 1
     doc.save(update_fields=["extraction_version"])
+    thumbnail_mock = MagicMock()
+    monkeypatch.setattr("pdf_toolkit.extraction.make_thumbnail", thumbnail_mock)
 
     extract_calls = 0
     duplicate_results = []
@@ -125,9 +129,11 @@ def test_duplicate_tasks_do_not_reextract_or_overwrite_success(db, monkeypatch):
 
     monkeypatch.setattr("pdf_toolkit.extraction._extract", fake_extract)
 
+    assert tasks.index_document_task(doc.pk, expected_version=0) is False
     assert tasks.index_document_task(doc.pk, expected_version=1) is True
     assert duplicate_results == [False]
     assert extract_calls == 1
+    assert thumbnail_mock.call_count == 1
 
     doc.refresh_from_db()
     existing_pages = list(doc.pages.values_list("number", "text", "source", "error"))
@@ -141,6 +147,70 @@ def test_duplicate_tasks_do_not_reextract_or_overwrite_success(db, monkeypatch):
     assert doc.index_error == ""
     assert list(doc.pages.values_list("number", "text", "source", "error")) == existing_pages
     assert extract_calls == 1
+
+
+def test_thumbnail_failure_does_not_fail_background_extraction(db, monkeypatch):
+    doc = Document(title="Thumbnail failure")
+    with (SAMPLES / "library-rules.pdf").open("rb") as f:
+        doc.file.save("thumbnail-failure.pdf", File(f), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    def fail_thumbnail(*_args, **_kwargs):
+        raise OSError("thumbnail storage unavailable")
+
+    monkeypatch.setattr("pdf_toolkit.extraction.make_thumbnail", fail_thumbnail)
+
+    assert tasks.index_document_task(doc.pk, expected_version=1) is True
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.pages.count() == 1
+
+
+def test_deleted_document_during_extraction_is_safe(db, monkeypatch):
+    doc = Document(title="Deleted during extraction")
+    with (SAMPLES / "library-rules.pdf").open("rb") as f:
+        doc.file.save("deleted-during-extraction.pdf", File(f), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    def delete_during_extraction(_pdf_bytes):
+        Document.objects.filter(pk=doc.pk).delete()
+        return Extraction([PageText("orphan result", Page.Source.PDF)])
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", delete_during_extraction)
+
+    assert tasks.index_document_task(doc.pk, expected_version=1) is False
+    assert not Document.objects.filter(pk=doc.pk).exists()
+
+
+def test_stale_failure_does_not_overwrite_newer_success(db, monkeypatch):
+    old_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    new_pdf = (SAMPLES / "hostel-fee-spring-2027.pdf").read_bytes()
+    doc = Document(title="Stale failure")
+    doc.file.save("old.pdf", ContentFile(old_pdf), save=True)
+    doc.extraction_version = 1
+    doc.save(update_fields=["extraction_version"])
+
+    def replace_then_fail(pdf_bytes):
+        if pdf_bytes == old_pdf:
+            doc.file.save("new.pdf", ContentFile(new_pdf), save=True)
+            Document.objects.filter(pk=doc.pk).update(
+                extraction_version=2,
+                extraction_status=Document.ExtractionStatus.WAITING,
+            )
+            assert tasks.index_document_task(doc.pk, expected_version=2) is True
+            raise ValueError("old extraction failed")
+        return Extraction([PageText("new result", Page.Source.PDF)])
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", replace_then_fail)
+
+    assert tasks.index_document_task(doc.pk, expected_version=1) is False
+    doc.refresh_from_db()
+    assert doc.extraction_version == 2
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.index_error == ""
+    assert doc.pages.get().text == "new result"
 
 
 def test_task_marks_broken_pdf_failed(db):
@@ -344,6 +414,17 @@ def test_real_celery_eager_mode_extracts_on_commit(
     db, settings, monkeypatch, django_capture_on_commit_callbacks
 ):
     pytest.importorskip("celery")
+    make_thumbnail = extraction.make_thumbnail
+    thumbnail_versions = []
+
+    def make_thumbnail_after_extraction(document, expected_version=None):
+        document.refresh_from_db()
+        assert document.extraction_status == Document.ExtractionStatus.DONE
+        assert document.pages.count() == 1
+        thumbnail_versions.append(expected_version)
+        return make_thumbnail(document, expected_version=expected_version)
+
+    monkeypatch.setattr("pdf_toolkit.extraction.make_thumbnail", make_thumbnail_after_extraction)
     monkeypatch.setitem(tasks.index_document_task.app.conf, "task_always_eager", True)
     monkeypatch.setitem(tasks.index_document_task.app.conf, "task_eager_propagates", True)
 
@@ -362,6 +443,8 @@ def test_real_celery_eager_mode_extracts_on_commit(
     assert doc.extraction_status == Document.ExtractionStatus.DONE
     assert doc.extraction_version == 1
     assert doc.pages.count() == 1
+    assert doc.thumbnail
+    assert thumbnail_versions == [1]
 
 
 def test_celery_system_check_passes_when_setting_unset_or_false(settings, monkeypatch):

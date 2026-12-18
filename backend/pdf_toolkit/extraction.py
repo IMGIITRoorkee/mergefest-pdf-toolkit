@@ -12,6 +12,7 @@ from django.utils import timezone
 from pypdf import PdfReader
 
 from .models import Document, Page
+from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +365,16 @@ def index_document(document, expected_version=None):
             )
             return False
 
+    thumbnail_version = (
+        expected_version if expected_version is not None else document.extraction_version
+    )
+
+    def generate_thumbnail():
+        try:
+            make_thumbnail(document, expected_version=thumbnail_version)
+        except Exception:
+            logger.exception("Could not generate thumbnail for document %s.", document.pk)
+
     pdf_bytes = None
     try:
         with document.file.open("rb") as f:
@@ -371,12 +382,14 @@ def index_document(document, expected_version=None):
         result = _extract(pdf_bytes)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
-        _record_failure(
+        failed = _record_failure(
             document,
             pdf_bytes,
             str(exc) or exc.__class__.__name__,
             expected_version=expected_version,
         )
+        if failed:
+            generate_thumbnail()
         return False
 
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
@@ -424,6 +437,7 @@ def index_document(document, expected_version=None):
     document.index_error = ""
     document.indexed_at = locked.indexed_at
     document.extraction_status = Document.ExtractionStatus.DONE
+    generate_thumbnail()
     return True
 
 
