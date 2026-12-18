@@ -77,6 +77,21 @@ it("shows a matching row with its headings and opens its page", async () => {
   expect(screen.getByText("Exam schedule, initial page 2")).toBeVisible();
 });
 
+const page1 = { document: exam, page: 1, snippet: "Slot D3" };
+
+it.each([
+  [[slotD3], [], "1 table row found"],
+  [[slotD3, slotD3], [page1], "2 table rows and 1 page found"],
+  [[], [page1, page1], "2 pages found"],
+])("counts what it found: %#", async (tableRows, pages, message) => {
+  search = { results: pages, tableRows };
+  render(<App />);
+  await searchFor("Slot D3");
+
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText(/0 pages/)).toBeNull();
+});
+
 it("says so when neither pages nor rows are found", async () => {
   render(<App />);
   await searchFor("zzz");

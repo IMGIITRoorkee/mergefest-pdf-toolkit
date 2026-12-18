@@ -5,6 +5,18 @@ import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notice
 import { highlight } from "./highlight.jsx";
 import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
 
+function count(number, thing) {
+  return `${number} ${thing}${number === 1 ? "" : "s"}`;
+}
+
+// "1 table row and 2 pages found", leaving out what wasn't found.
+function foundMessage({ pages, tableRows }, query) {
+  const found = [];
+  if (tableRows.length > 0) found.push(count(tableRows.length, "table row"));
+  if (pages.length > 0) found.push(count(pages.length, "page"));
+  return found.length > 0 ? `${found.join(" and ")} found` : `Nothing found for "${query}".`;
+}
+
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -171,11 +183,7 @@ export default function App() {
             <button type="button" className="demo-link" onClick={clearSearch}>
               ← All notices
             </button>
-            <p className="demo-note">
-              {results.pages.length === 0 && results.tableRows.length === 0
-                ? `Nothing found for "${query}".`
-                : `${results.pages.length} page${results.pages.length === 1 ? "" : "s"} found`}
-            </p>
+            <p className="demo-note">{foundMessage(results, query)}</p>
             {results.tableRows.map((row, index) => (
               <RowCard key={index} columns={row.columns} cells={row.cells} query={searchedQuery}>
                 <span className="demo-meta">{row.document.title}</span>
