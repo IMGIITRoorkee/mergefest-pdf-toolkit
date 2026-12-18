@@ -1,4 +1,3 @@
-
 import React, { memo, useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
@@ -34,8 +33,7 @@ function PdfPage({
   const [failed, setFailed] = useState(false);
   const [annotations, setAnnotations] = useState([]);
 
-  const ratio =
-    typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
   const overCap = baseRatio < ratio;
 
@@ -117,14 +115,7 @@ function PdfPage({
         canvas.width = Math.floor(tile.width * tileRatio);
         canvas.height = Math.floor(tile.height * tileRatio);
 
-        const transform = [
-          1,
-          0,
-          0,
-          1,
-          -tile.left * tileRatio || 0,
-          -tile.top * tileRatio || 0,
-        ];
+        const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
 
         task = page.render({ canvas, viewport, transform });
 
@@ -240,11 +231,7 @@ function PdfPage({
   }, [pdf, number, scale, visible, decorative]);
 
   return (
-    <div
-      className="ptk-page"
-      style={{ width, height, ...style }}
-      data-page={number}
-    >
+    <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
       <canvas
         ref={canvasRef}
         style={{ width, height }}
@@ -303,8 +290,7 @@ function PdfPage({
               target={annotation.url ? "_blank" : undefined}
               rel={annotation.url ? "noopener noreferrer" : undefined}
               aria-label={
-                annotation.title ||
-                (internal ? "Internal PDF link" : "External PDF link")
+                annotation.title || (internal ? "Internal PDF link" : "External PDF link")
               }
               onClick={(event) => {
                 if (internal) {
@@ -316,11 +302,7 @@ function PdfPage({
           );
         })}
 
-      {failed && (
-        <span className="ptk-page-error">
-          This page couldn&apos;t be shown.
-        </span>
-      )}
+      {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
     </div>
   );
 }

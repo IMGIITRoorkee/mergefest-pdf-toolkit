@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -56,8 +55,7 @@ function Viewer({
   const viewer = useElementSize(viewerRef);
 
   const compact =
-    viewer.width > 0 &&
-    viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
+    viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
   const [zoom, setZoom] = useState(null);
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
@@ -68,8 +66,7 @@ function Viewer({
   const committed = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
-  const canFullscreen =
-    typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+  const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
 
   useEffect(() => {
     function handleFullscreenChange() {
@@ -91,9 +88,7 @@ function Viewer({
   }
 
   const startScale =
-    pageSizes?.length && view.width > 0
-      ? fitWidth(pageSizes[0].width, view.width)
-      : 1;
+    pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
 
   const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
 
@@ -159,8 +154,7 @@ function Viewer({
     }
 
     try {
-      const explicitDest =
-        typeof dest === "string" ? await pdf.getDestination(dest) : dest;
+      const explicitDest = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
 
       if (!Array.isArray(explicitDest) || !explicitDest.length) return;
 

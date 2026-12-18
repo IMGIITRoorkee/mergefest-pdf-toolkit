@@ -16,9 +16,7 @@ function createPdf(annotations) {
     getViewport: ({ scale }) => ({
       width: 600 * scale,
       height: 800 * scale,
-      convertToViewportRectangle: ([x1, y1, x2, y2]) => [
-        x1, 800 - y2, x2, 800 - y1,
-      ],
+      convertToViewportRectangle: ([x1, y1, x2, y2]) => [x1, 800 - y2, x2, 800 - y1],
     }),
     getAnnotations: vi.fn(async () => annotations),
     render: vi.fn(() => ({
@@ -75,13 +73,7 @@ it("navigates when an internal PDF link is clicked", async () => {
     },
   ]);
 
-  render(
-    <PdfPage
-      pdf={pdf}
-      {...dimensions}
-      onNavigate={onNavigate}
-    />,
-  );
+  render(<PdfPage pdf={pdf} {...dimensions} onNavigate={onNavigate} />);
 
   const link = await screen.findByRole("link", {
     name: "Go to another page",
