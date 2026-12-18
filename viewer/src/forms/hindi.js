@@ -3,8 +3,8 @@
 //
 // HarfBuzz turns the text into glyphs and positions. We call its wasm files
 // directly rather than through harfbuzzjs's JavaScript, which webpack 4 can't
-// build. The app passes in the bytes of harfbuzz.wasm, harfbuzz-subset.wasm and
-// the font, so this file never fetches anything itself.
+// build. The app passes in the bytes of harfbuzz.wasm and the font, so this
+// file never fetches anything itself.
 //
 // The font is embedded as a Type0 font (Identity-H, CIDFontType2) with only the
 // glyphs the text uses. Copying the text out of the PDF has to give back what
@@ -133,46 +133,138 @@ export async function loadShaper(shapeWasm, fontBytes) {
   return { shape, nominalGlyph, advance, upem, metrics: fontMetrics(fontBytes) };
 }
 
-// Makes a copy of the font with only the glyphs in glyphIds (and what they're
-// built from), using harfbuzz-subset.wasm. Glyph ids stay the same, so the
-// numbers HarfBuzz gave while shaping still work. Tables that a PDF reader
-// doesn't need for drawing glyphs by id are left out.
-export async function subsetFont(subsetWasm, fontBytes, glyphIds) {
-  const { instance } = await WebAssembly.instantiate(subsetWasm, {});
-  const hb = instance.exports;
-  hb._initialize();
-
-  const blob = hb.hb_blob_create(copyInto(hb, fontBytes), fontBytes.length, 2, 0, 0);
-  const face = hb.hb_face_create(blob, 0);
-  const input = hb.hb_subset_input_create_or_fail();
-  const glyphs = hb.hb_subset_input_glyph_set(input);
-  for (const gid of glyphIds) hb.hb_set_add(glyphs, gid);
-
-  // 3 is HB_SUBSET_SETS_DROP_TABLE_TAG.
-  const dropTables = hb.hb_subset_input_set(input, 3);
-  for (const tag of ["GSUB", "GPOS", "GDEF", "name", "post", "OS/2", "cmap", "gasp"]) {
-    hb.hb_set_add(dropTables, tableTag(tag));
+// The tables of a TrueType font, by tag: { offset, length } in its bytes.
+function readTables(fontBytes) {
+  const data = view(fontBytes);
+  const tables = {};
+  for (let i = 0; i < data.getUint16(4); i++) {
+    const record = 12 + i * 16;
+    const tag = String.fromCharCode(...fontBytes.subarray(record, record + 4));
+    tables[tag] = { offset: data.getUint32(record + 8), length: data.getUint32(record + 12) };
   }
-  const NO_HINTING = 0x1;
-  const RETAIN_GIDS = 0x2;
-  const NO_LAYOUT_CLOSURE = 0x200;
-  hb.hb_subset_input_set_flags(input, NO_HINTING | RETAIN_GIDS | NO_LAYOUT_CLOSURE);
-
-  const subset = hb.hb_subset_or_fail(face, input);
-  if (!subset) throw new Error("HarfBuzz couldn't subset the font");
-  const result = hb.hb_face_reference_blob(subset);
-  const start = hb.hb_blob_get_data(result, 0);
-  return new Uint8Array(hb.memory.buffer).slice(start, start + hb.hb_blob_get_length(result));
+  return tables;
 }
 
-function tableTag(tag) {
-  return (
-    ((tag.charCodeAt(0) << 24) |
-      (tag.charCodeAt(1) << 16) |
-      (tag.charCodeAt(2) << 8) |
-      tag.charCodeAt(3)) >>>
-    0
+// Makes a copy of the font that only has outlines for the glyphs in glyphIds,
+// and for the glyphs those are built from. Every other glyph is still there,
+// but empty, so glyph ids stay the same and the numbers HarfBuzz gave while
+// shaping still work. Only the tables a PDF reader needs to draw glyphs by id
+// are kept. This saves loading harfbuzz-subset.wasm, at the cost of about a
+// kilobyte more in each saved PDF.
+//
+// The font has to be an unhinted TrueType font, like the Noto one in
+// assets/hindi, as hinting instructions would need tables this leaves out.
+export function subsetFont(fontBytes, glyphIds) {
+  const data = view(fontBytes);
+  const tables = readTables(fontBytes);
+  const table = (tag) =>
+    fontBytes.subarray(tables[tag].offset, tables[tag].offset + tables[tag].length);
+  const longOffsets = data.getInt16(tables.head.offset + 50) === 1;
+  const glyphCount = data.getUint16(tables.maxp.offset + 4);
+  const glyf = table("glyf");
+  const loca = view(table("loca"));
+  const glyphAt = (gid) =>
+    longOffsets
+      ? glyf.subarray(loca.getUint32(gid * 4), loca.getUint32(gid * 4 + 4))
+      : glyf.subarray(loca.getUint16(gid * 2) * 2, loca.getUint16(gid * 2 + 2) * 2);
+
+  // Glyph 0 is the one shown for anything missing. A composite glyph, with a
+  // negative number of contours, is built from others, which are kept too. A
+  // Set visits what's added to it during the loop, so this follows them all.
+  const keep = new Set([0, ...glyphIds]);
+  for (const gid of keep) {
+    const glyph = glyphAt(gid);
+    if (glyph.length === 0 || view(glyph).getInt16(0) >= 0) continue;
+    const parts = view(glyph);
+    const MORE_COMPONENTS = 0x20;
+    let flags;
+    let at = 10;
+    do {
+      flags = parts.getUint16(at);
+      keep.add(parts.getUint16(at + 2));
+      // The arguments are two words or two bytes, then an optional scale of
+      // one, two or four numbers.
+      at += 4 + (flags & 0x1 ? 4 : 2);
+      if (flags & 0x8) at += 2;
+      else if (flags & 0x40) at += 4;
+      else if (flags & 0x80) at += 8;
+    } while (flags & MORE_COMPONENTS);
+  }
+
+  // The new glyf table, and a loca table with long offsets pointing into it.
+  const newLoca = new Uint8Array((glyphCount + 1) * 4);
+  const kept = [];
+  let size = 0;
+  for (let gid = 0; gid < glyphCount; gid++) {
+    view(newLoca).setUint32(gid * 4, size);
+    if (!keep.has(gid)) continue;
+    const glyph = glyphAt(gid);
+    kept.push([size, glyph]);
+    size += padded(glyph.length);
+  }
+  view(newLoca).setUint32(glyphCount * 4, size);
+  const newGlyf = new Uint8Array(size);
+  for (const [at, glyph] of kept) newGlyf.set(glyph, at);
+
+  // head says the offsets are long, and its checksum is worked out at the end.
+  const head = table("head").slice();
+  view(head).setInt16(50, 1);
+  view(head).setUint32(8, 0);
+
+  return buildFont({
+    glyf: newGlyf,
+    head,
+    hhea: table("hhea"),
+    hmtx: table("hmtx"),
+    loca: newLoca,
+    maxp: table("maxp"),
+  });
+}
+
+function padded(length) {
+  return (length + 3) & ~3;
+}
+
+function checksum(bytes) {
+  const data = view(bytes);
+  let sum = 0;
+  for (let i = 0; i < bytes.length; i += 4) sum = (sum + data.getUint32(i)) >>> 0;
+  return sum;
+}
+
+// Puts tables together into a TrueType font file.
+function buildFont(tables) {
+  const tags = Object.keys(tables).sort();
+  const headerSize = 12 + tags.length * 16;
+  const file = new Uint8Array(
+    tags.reduce((total, tag) => total + padded(tables[tag].length), headerSize),
   );
+  const data = view(file);
+  const power = 2 ** Math.floor(Math.log2(tags.length));
+  data.setUint32(0, 0x00010000);
+  data.setUint16(4, tags.length);
+  data.setUint16(6, power * 16);
+  data.setUint16(8, Math.log2(power));
+  data.setUint16(10, tags.length * 16 - power * 16);
+
+  let offset = headerSize;
+  tags.forEach((tag, i) => {
+    const record = 12 + i * 16;
+    for (let j = 0; j < 4; j++) file[record + j] = tag.charCodeAt(j);
+    file.set(tables[tag], offset);
+    data.setUint32(
+      record + 4,
+      checksum(file.subarray(offset, offset + padded(tables[tag].length))),
+    );
+    data.setUint32(record + 8, offset);
+    data.setUint32(record + 12, tables[tag].length);
+    offset += padded(tables[tag].length);
+  });
+
+  // checkSumAdjustment in head makes the whole file add up to 0xB1B0AFBA.
+  const headOffset = data.getUint32(12 + tags.indexOf("head") * 16 + 8);
+  data.setUint32(headOffset + 8, (0xb1b0afba - checksum(file)) >>> 0);
+  return file;
 }
 
 // The font's box and vertical metrics, scaled to 1000 units, for its
@@ -180,11 +272,7 @@ function tableTag(tag) {
 function fontMetrics(fontBytes) {
   const data = view(fontBytes);
   const tables = {};
-  for (let i = 0; i < data.getUint16(4); i++) {
-    const record = 12 + i * 16;
-    const tag = String.fromCharCode(...fontBytes.subarray(record, record + 4));
-    tables[tag] = data.getUint32(record + 8);
-  }
+  for (const [tag, { offset }] of Object.entries(readTables(fontBytes))) tables[tag] = offset;
   const head = tables.head;
   const scale = 1000 / data.getUint16(head + 18);
   const at = (offset) => Math.round(data.getInt16(offset) * scale);
@@ -262,9 +350,13 @@ export function createShapedFont(doc, shaper) {
   function draw(page, text, { x, y, size }) {
     const toThousandths = 1000 / shaper.upem;
 
-    // Words, and the runs of spaces between them.
+    // Words, and the runs of spaces between them. The text always ends with a
+    // space, outside the words' ActualText, so that what's drawn next, like
+    // the next filled-in box, doesn't join on to it when copied. Acrobat uses
+    // only the ActualText and the spaces between, not where text is drawn.
+    // A space draws nothing.
     const runs = [];
-    for (const cluster of shaper.shape(text)) {
+    for (const cluster of shaper.shape(/\s$/.test(text) ? text : `${text} `)) {
       const space = /^\s+$/.test(cluster.text);
       const last = runs[runs.length - 1];
       if (!last || space || last.space) runs.push({ space, clusters: [] });
@@ -341,7 +433,7 @@ export function createShapedFont(doc, shaper) {
     page.pushOperators(...ops);
   }
 
-  // Adds the font to the document. fontFile is the font subset to glyphIds,
+  // Adds the font to the document. fontFile is the font with only glyphIds,
   // as subsetFont() makes it.
   function finish(fontFile) {
     const toThousandths = 1000 / shaper.upem;

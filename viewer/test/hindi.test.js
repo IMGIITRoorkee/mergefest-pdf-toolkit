@@ -11,22 +11,24 @@ import { createShapedFont, loadShaper, subsetFont } from "../src/forms/hindi.js"
 const read = (path) => new Uint8Array(readFileSync(new URL(path, import.meta.url)));
 const fontBytes = read("../assets/hindi/NotoSansDevanagari-Regular.ttf");
 const shapeWasm = read("../node_modules/harfbuzzjs/dist/harfbuzz.wasm");
-const subsetWasm = read("../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm");
 
 let shaper;
 beforeAll(async () => {
   shaper = await loadShaper(shapeWasm, fontBytes);
 });
 
-// Writes each line of text on its own line of one page, and saves the PDF.
+// Writes each line of text on its own line of one page, and saves the PDF. A
+// line can also be a list of [x, text] for boxes side by side.
 async function writePdf(lines, size = 26) {
   const doc = await PDFDocument.create();
   const page = doc.addPage([500, 60 + lines.length * size * 2]);
   const font = createShapedFont(doc, shaper);
-  lines.forEach((text, i) => {
-    font.draw(page, text, { x: 40, y: page.getHeight() - 50 - i * size * 2, size });
+  lines.forEach((line, i) => {
+    const y = page.getHeight() - 50 - i * size * 2;
+    const boxes = Array.isArray(line) ? line : [[40, line]];
+    for (const [x, text] of boxes) font.draw(page, text, { x, y, size });
   });
-  const fontFile = await subsetFont(subsetWasm, fontBytes, font.glyphIds);
+  const fontFile = subsetFont(fontBytes, font.glyphIds);
   font.finish(fontFile);
   return { bytes: await doc.save(), fontFile, glyphIds: font.glyphIds };
 }
@@ -57,6 +59,19 @@ async function contentOf(bytes) {
     .map((ref) => doc.context.lookup(ref))
     .map((stream) => new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode()))
     .join("\n");
+}
+
+// What each glyph code stands for, from the font's ToUnicode map.
+async function toUnicodeOf(bytes) {
+  const doc = await PDFDocument.load(bytes);
+  const [fontRef] = doc.getPage(0).node.Resources().lookup(PDFName.of("Font")).values();
+  const cmap = doc.context.lookup(fontRef).lookup(PDFName.of("ToUnicode"));
+  const text = new TextDecoder("latin1").decode(decodePDFRawStream(cmap).decode());
+  const codes = new Map();
+  for (const [, code, letters] of text.matchAll(/<([0-9A-F]{4})> <([0-9A-F]+)>/g)) {
+    codes.set(code, String.fromCharCode(...letters.match(/.{4}/g).map((h) => parseInt(h, 16))));
+  }
+  return codes;
 }
 
 // How long each glyph's outline is in a TrueType font.
@@ -95,6 +110,32 @@ describe("Hindi in a PDF", () => {
     expect(await readLines(bytes)).toEqual(lines);
   });
 
+  it("reads boxes side by side with one space between them", async () => {
+    const { bytes } = await writePdf([
+      [
+        [40, "राम"],
+        [200, "श्याम"],
+      ],
+    ]);
+    expect(await readLines(bytes)).toEqual(["राम श्याम"]);
+  });
+
+  it("ends every piece of text with a space outside the words", async () => {
+    // Acrobat copies only the ActualText and the text between the spans, so
+    // without this the next piece of text joins on to the last word.
+    const { bytes } = await writePdf(["क्षत्रिय", "श्री", ["कि", "त्रि"], "नाम: रवि"]);
+    const codes = await toUnicodeOf(bytes);
+    const blocks = (await contentOf(bytes)).match(/\bBT\b[^]*?\bET\b/g);
+    expect(blocks).toHaveLength(5);
+    for (const block of blocks) {
+      const afterLastWord = block.slice(block.lastIndexOf("EMC"));
+      const glyphs = [...afterLastWord.matchAll(/<([0-9A-F]+)>/g)].flatMap(([, hex]) =>
+        hex.match(/.{4}/g),
+      );
+      expect(glyphs.map((code) => codes.get(code)).join("")).toBe(" ");
+    }
+  });
+
   it("puts each word in one ActualText span with one TJ", async () => {
     const { bytes } = await writePdf(["हिन्दी में फ़ॉर्म भरें"]);
     const content = await contentOf(bytes);
@@ -127,12 +168,14 @@ describe("Hindi in a PDF", () => {
 
     const original = glyphLengths(fontBytes);
     const subset = glyphLengths(fontFile);
+    expect(subset).toHaveLength(original.length);
     for (const gid of glyphIds) {
-      expect(subset[gid], `glyph ${gid}`).toBeGreaterThan(0);
-      expect(subset[gid], `glyph ${gid}`).toBeLessThanOrEqual(original[gid]);
+      // The same outline, padded to four bytes. A space has none.
+      expect(subset[gid], `glyph ${gid}`).toBe((original[gid] + 3) & ~3);
     }
     const kept = subset.filter((length) => length > 0).length;
-    // The .notdef glyph is always kept, and a glyph can be built from others.
+    // Glyph 0 is always kept, and a glyph can be built from others.
+    expect(kept).toBeGreaterThan(5);
     expect(kept).toBeLessThan(glyphIds.size + 10);
 
     const doc = await PDFDocument.load(bytes);
