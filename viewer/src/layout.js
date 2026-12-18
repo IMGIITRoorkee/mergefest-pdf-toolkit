@@ -1,4 +1,4 @@
-﻿export const PAGE_GAP = 12;
+export const PAGE_GAP = 12;
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 // Safely below iOS Safari's 16.7M-pixel and 4096px single-dimension limits,
 // leaving headroom for multiple nearby canvases in a 4GB mobile tab.
