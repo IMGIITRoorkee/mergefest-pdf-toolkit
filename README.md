@@ -43,13 +43,14 @@ urlpatterns = [
 ]
 ```
 
-Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text is extracted when a PDF is added. After changing the extraction code, run `python manage.py reindex`.
+Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text and a small first-page thumbnail are generated when a PDF is added. After changing the extraction code, run `python manage.py reindex` to rebuild both.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [...]}` |
+| `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
+| `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
 | `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by upload date |
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
@@ -72,17 +73,24 @@ setWorkerSrc(workerSrc);
   <PdfViewer url="/api/pdf/documents/12/file/" initialPage={2} onPageChange={(page) => {}} />
 </div>
 
-<PdfThumbnail url="/api/pdf/documents/12/file/" width={120} />
+// document is one item from GET /api/pdf/documents/.
+<PdfThumbnail
+  url={document.fileUrl}
+  thumbnailUrl={document.thumbnailUrl}
+  width={120}
+/>
 ```
 
 | Component | Props |
 | --- | --- |
 | `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
-| `PdfThumbnail` | `url` (required), `page` (default 1), `width` in pixels (default 120), `className` |
+| `PdfThumbnail` | `url` (required PDF fallback), `thumbnailUrl` (optional first-page server preview), `page` (default 1), `width` in pixels (default 120), `className` |
 
-`title` shows the notice's title in the toolbar, and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
+`title` shows the notice's title in the toolbar and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
 
-`fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
+`fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain.
+
+`PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
 
 ### Webpack 4 and React 16.8
 
