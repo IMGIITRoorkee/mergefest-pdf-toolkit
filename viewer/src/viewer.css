@@ -105,6 +105,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The page box: looks like the old "3 / 12" text until you click it. */
+.ptk-page-input {
+  box-sizing: content-box;
+  min-width: 1ch;
+  padding: 2px 4px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 4px;
+  background: var(--ptk-toolbar-background);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .ptk-spacer {
   flex: 1;
 }

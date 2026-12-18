@@ -244,6 +244,7 @@ function Viewer({
         fileName={fileName}
         onPrevious={() => scrollToPage(page - 1)}
         onNext={() => scrollToPage(page + 1)}
+        onGoToPage={scrollToPage}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}

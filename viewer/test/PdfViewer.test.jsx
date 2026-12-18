@@ -24,6 +24,16 @@ const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
 let pdf;
 
+// The toolbar shows the page as a box with the number in it, then " / count".
+function pageText() {
+  const box = screen.getByLabelText("Page");
+  return `${box.value}${box.parentElement.textContent}`;
+}
+
+async function findPage(text) {
+  await waitFor(() => expect(pageText()).toBe(text));
+}
+
 beforeEach(() => {
   pdf = fakePdf([PAGE, PAGE, PAGE]);
   loadDocument.mockReset();
@@ -36,7 +46,7 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/notice.pdf" />);
 
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    expect(await screen.findByText("1 / 3")).toBeInTheDocument();
+    await findPage("1 / 3");
     expect(screen.getAllByRole("img").map((page) => page.getAttribute("aria-label"))).toEqual([
       "Page 1",
       "Page 2",
@@ -47,14 +57,14 @@ describe("PdfViewer", () => {
 
   it("draws the pages near the screen", async () => {
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
 
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
   });
 
   it("builds a text layer only for drawn pages near the screen", async () => {
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
 
     await waitFor(() => expect(pdf.pages[0].streamTextContent).toHaveBeenCalled());
     expect(pdf.pages[2].streamTextContent).not.toHaveBeenCalled();
@@ -91,32 +101,71 @@ describe("PdfViewer", () => {
     const user = userEvent.setup();
     const onPageChange = vi.fn();
     render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
 
     expect(screen.getByLabelText("Previous page")).toBeDisabled();
 
     await user.click(screen.getByLabelText("Next page"));
     await user.click(screen.getByLabelText("Next page"));
 
-    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expect(pageText()).toBe("3 / 3");
     expect(screen.getByLabelText("Next page")).toBeDisabled();
     expect(onPageChange.mock.calls).toEqual([[2], [3]]);
 
     await user.click(screen.getByLabelText("Previous page"));
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    expect(pageText()).toBe("2 / 3");
   });
 
   it("updates the page number while scrolling", async () => {
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
     const scroller = document.querySelector(".ptk-scroll");
 
     // Page 2 starts at 12 + 800 + 12 = 824.
     fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    expect(pageText()).toBe("2 / 3");
 
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
-    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expect(pageText()).toBe("1 / 3");
+  });
+
+  it("jumps to the page typed in the page box", async () => {
+    const user = userEvent.setup();
+    const onPageChange = vi.fn();
+    render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
+    await findPage("1 / 3");
+    const box = screen.getByLabelText("Page");
+
+    await user.clear(box);
+    await user.type(box, "3{Enter}");
+    expect(pageText()).toBe("3 / 3");
+    expect(onPageChange).toHaveBeenLastCalledWith(3);
+
+    // Below 1 goes to the first page, above the count to the last.
+    await user.clear(box);
+    await user.type(box, "0{Enter}");
+    expect(pageText()).toBe("1 / 3");
+    await user.clear(box);
+    await user.type(box, "99{Enter}");
+    expect(pageText()).toBe("3 / 3");
+
+    // Anything that isn't a whole number puts the current page back.
+    for (const junk of ["abc", "2.5", ""]) {
+      await user.clear(box);
+      if (junk) await user.type(box, junk);
+      await user.keyboard("{Enter}");
+      expect(pageText()).toBe("3 / 3");
+    }
+
+    // Leaving the box without pressing Enter changes nothing.
+    await user.clear(box);
+    await user.type(box, "2");
+    await user.tab();
+    expect(pageText()).toBe("3 / 3");
+
+    // The box still follows the page while scrolling.
+    fireEvent.scroll(document.querySelector(".ptk-scroll"), { target: { scrollTop: 0 } });
+    expect(pageText()).toBe("1 / 3");
   });
 
   it("zooms in and out in steps", async () => {
@@ -156,7 +205,7 @@ describe("PdfViewer", () => {
   describe("title", () => {
     it("shows nothing and isn't a named region without the prop", async () => {
       render(<PdfViewer url="/notice.pdf" />);
-      await screen.findByText("1 / 3");
+      await findPage("1 / 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
       expect(screen.queryByRole("region")).toBeNull();
@@ -182,7 +231,7 @@ describe("PdfViewer", () => {
 
     it("shows nothing for a blank title", async () => {
       render(<PdfViewer url="/notice.pdf" title={"  \n "} />);
-      await screen.findByText("1 / 3");
+      await findPage("1 / 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
       expect(screen.queryByRole("region")).toBeNull();
@@ -209,7 +258,7 @@ describe("PdfViewer", () => {
     it("shows nothing when the PDF has no title, or a blank one", async () => {
       pdf = fakePdf([PAGE], { info: { Title: "   " } });
       render(<PdfViewer url="/notice.pdf" title />);
-      await screen.findByText("1 / 1");
+      await findPage("1 / 1");
       await waitFor(() => expect(pdf.getMetadata).toHaveBeenCalled());
       await act(async () => {});
 
@@ -220,7 +269,7 @@ describe("PdfViewer", () => {
     it("shows nothing when the metadata can't be read", async () => {
       pdf.getMetadata.mockRejectedValue(new Error("Bad XMP"));
       render(<PdfViewer url="/notice.pdf" title />);
-      await screen.findByText("1 / 3");
+      await findPage("1 / 3");
       await act(async () => {});
 
       expect(document.querySelector(".ptk-title")).toBeNull();
@@ -242,7 +291,7 @@ describe("PdfViewer", () => {
       rerender(<PdfViewer url="/second.pdf" title />);
 
       expect(screen.queryByText("Exam schedule")).toBeNull();
-      await screen.findByText("1 / 2");
+      await findPage("1 / 2");
       expect(screen.queryByText("Exam schedule")).toBeNull();
       expect(document.querySelector(".ptk-title")).toBeNull();
 
@@ -321,13 +370,13 @@ describe("PdfViewer", () => {
   it("starts again when the URL changes", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PdfViewer url="/first.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
     await user.click(screen.getByLabelText("Next page"));
 
     pdf = fakePdf([PAGE]);
     rerender(<PdfViewer url="/second.pdf" />);
 
-    expect(await screen.findByText("1 / 1")).toBeInTheDocument();
+    await findPage("1 / 1");
     expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf");
   });
 
@@ -349,7 +398,7 @@ describe("PdfViewer", () => {
     });
 
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
 
     expect(screen.queryByLabelText("Full screen")).not.toBeInTheDocument();
   });
@@ -362,7 +411,7 @@ describe("PdfViewer", () => {
     });
 
     const { container } = render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
 
     const viewer = container.firstChild;
     let currentFullscreen = null;
@@ -389,7 +438,7 @@ describe("PdfViewer", () => {
   });
   it("applies the theme prop", async () => {
     const { container, rerender } = render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("1 / 3");
     expect(container.firstChild).toHaveAttribute("data-theme", "auto");
 
     rerender(<PdfViewer url="/notice.pdf" theme="dark" />);
@@ -486,7 +535,7 @@ describe("PdfViewer", () => {
   it("releases off-screen canvases on a 50-page PDF so memory stays bounded", async () => {
     pdf = fakePdf(Array(50).fill(PAGE));
     render(<PdfViewer url="/long.pdf" />);
-    await screen.findByText("1 / 50");
+    await findPage("1 / 50");
 
     await waitFor(() => expect(screen.getByLabelText("Page 1").width).toBeGreaterThan(0));
 

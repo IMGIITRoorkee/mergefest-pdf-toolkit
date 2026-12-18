@@ -28,6 +28,43 @@ function DownloadIcon() {
   );
 }
 
+// Only whole numbers count. Anything else puts the current page back.
+const WHOLE_NUMBER = /^\s*-?\d+\s*$/;
+
+function PageBox({ page, pageCount, onGoToPage }) {
+  const [draft, setDraft] = React.useState(null);
+
+  function finish(event) {
+    if (WHOLE_NUMBER.test(draft ?? "")) onGoToPage(Number(draft));
+    setDraft(null);
+    event.currentTarget.blur();
+  }
+
+  return (
+    <span className="ptk-page-number">
+      <input
+        className="ptk-page-input"
+        type="text"
+        inputMode="numeric"
+        aria-label="Page"
+        size={String(pageCount).length}
+        value={draft ?? String(page)}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") finish(event);
+          if (event.key === "Escape") {
+            setDraft(null);
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      {` / ${pageCount}`}
+    </span>
+  );
+}
+
 export default function Toolbar({
   title,
   compact = false,
@@ -40,6 +77,7 @@ export default function Toolbar({
   fileName,
   onPrevious,
   onNext,
+  onGoToPage,
   onZoomIn,
   onZoomOut,
   onToggleFullscreen,
@@ -59,7 +97,11 @@ export default function Toolbar({
       >
         ‹
       </button>
-      <span className="ptk-page-number">{ready ? `${page} / ${pageCount}` : "–"}</span>
+      {ready ? (
+        <PageBox page={page} pageCount={pageCount} onGoToPage={onGoToPage} />
+      ) : (
+        <span className="ptk-page-number">–</span>
+      )}
       <button
         type="button"
         className="ptk-button"
