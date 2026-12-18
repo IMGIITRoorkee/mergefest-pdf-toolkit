@@ -41,7 +41,7 @@ class FakeAnnotationLayer {
 
 vi.mock("../src/pdfjs.js", () => ({
   loadDocument: vi.fn(),
-  renderTextLayer: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+  renderTextLayer: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn(), textDivs: [] })),
   getPdfjs: vi.fn(async () => ({
     AnnotationLayer: FakeAnnotationLayer,
     AnnotationMode: { ENABLE_FORMS: 2 },
@@ -89,7 +89,7 @@ function fakeForm(pageCount = 1, info = { IsAcroFormPresent: true }) {
     return {
       getViewport: ({ scale }) => viewportAt(scale),
       render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
-      streamTextContent: vi.fn(() => ""),
+      getTextContent: vi.fn(async () => ({ items: [] })),
       getAnnotations: vi.fn(async () => [
         { id: `${10 + i}R`, annotationType: WIDGET, fieldName: `Name ${i + 1}` },
         { id: `${90 + i}R`, annotationType: 2, fieldName: "a link" },
@@ -130,7 +130,7 @@ describe("PdfViewer without fillable", () => {
     await screen.findByText("1 / 1");
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
 
-    expect(loadDocument).toHaveBeenCalledWith("/form.pdf");
+    expect(loadDocument).toHaveBeenCalledWith("/form.pdf", { onProgress: expect.any(Function) });
     expect(formCode.loads).toBe(0);
     expect(document.querySelector(".annotationLayer")).toBeNull();
     expect(pdf.pages[0].render.mock.calls[0][0]).not.toHaveProperty("annotationMode");
@@ -151,7 +151,10 @@ describe("PdfViewer with fillable", () => {
     render(<PdfViewer url="/form.pdf" fillable />);
 
     expect(await screen.findByRole("textbox", { name: "Name 1" })).toBeInTheDocument();
-    expect(loadDocument).toHaveBeenCalledWith("/form.pdf", { fillable: true });
+    expect(loadDocument).toHaveBeenCalledWith(
+      "/form.pdf",
+      expect.objectContaining({ fillable: true, onProgress: expect.any(Function) }),
+    );
     expect(formCode.loads).toBe(1);
 
     const [layer] = layers;
@@ -187,10 +190,11 @@ describe("PdfViewer with fillable", () => {
     render(<PdfViewer url="/form.pdf" fillable />);
     await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "Ravi");
 
+    // The page with focus stays loaded, so the reader moves on to page 16.
     const scroller = document.querySelector(".ptk-scroll");
     fireEvent.scroll(scroller, { target: { scrollTop: 15 * 812 } });
-    await screen.findByRole("textbox", { name: "Name 16" });
-    expect(screen.queryByRole("textbox", { name: "Name 1" })).toBeNull();
+    await user.click(await screen.findByRole("textbox", { name: "Name 16" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Name 1" })).toBeNull());
 
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
     expect(await screen.findByRole("textbox", { name: "Name 1" })).toHaveValue("Ravi");
@@ -265,11 +269,53 @@ describe("PdfViewer with fillable", () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
+  it("offers to try again when saving fails for a reason that may pass", async () => {
+    const user = userEvent.setup();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fillCopy.mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"));
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await screen.findByRole("textbox", { name: "Name 1" });
+
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save a filled-in copy.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(fillCopy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't offer to try again when the file itself can't be saved", async () => {
+    const user = userEvent.setup();
+    const problem = new Error("This PDF is protected, so a filled-in copy can't be saved here.");
+    problem.name = "FormSaveError";
+    fillCopy.mockRejectedValueOnce(problem);
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await screen.findByRole("textbox", { name: "Name 1" });
+
+    await user.click(screen.getByRole("button", { name: "Download" }));
+
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("has fields for a screen reader to read on to, on pages that aren't drawn yet", async () => {
+    pdf = fakeForm(20);
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await screen.findByRole("textbox", { name: "Name 1" });
+
+    // Like the pages' text, fields are loaded a few pages past the ones on screen.
+    expect(await screen.findByRole("textbox", { name: "Name 4" })).toBeInTheDocument();
+    expect(pdf.pages[3].render).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Name 12" })).toBeNull();
+  });
+
   it("explains that XFA forms can't be filled in, and downloads the file as it is", async () => {
     pdf = fakeForm(1, { IsXFAPresent: true, IsAcroFormPresent: false });
     render(<PdfViewer url="/xfa.pdf" fillable />);
 
-    expect(await screen.findByRole("status")).toHaveTextContent("XFA");
+    expect(await screen.findByText(/made with XFA/)).toHaveAttribute("role", "status");
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/xfa.pdf");
     expect(document.querySelector(".annotationLayer")).toBeNull();
   });
@@ -323,7 +369,7 @@ describe("Fill in mode", () => {
     await user.keyboard("Ravi");
 
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
-    const scale = parseInt(screen.getByText(/%$/).textContent, 10) / 100;
+    const scale = parseInt(document.querySelector(".ptk-zoom").textContent, 10) / 100;
     expect(scale).toBeGreaterThan(1);
 
     const box = screen.getByRole("textbox", { name: "Text on page 1" });
@@ -401,6 +447,35 @@ describe("Fill in mode", () => {
     expect(screen.getByRole("textbox", { name: "Text on page 1" })).toHaveFocus();
   });
 
+  it("reaches a page's added items, then its fields, with Tab", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+
+    fillLayer().focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /^Move text/ })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("textbox", { name: "Text on page 1" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Remove text" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("textbox", { name: "Name 1" })).toHaveFocus();
+  });
+
+  it("only makes loaded pages a Tab stop", async () => {
+    const user = userEvent.setup();
+    pdf = fakeForm(20);
+    await startFilling(user);
+    await screen.findByRole("textbox", { name: "Name 4" });
+
+    expect(fillLayer(1)).toHaveAttribute("tabindex", "0");
+    expect(fillLayer(1)).toHaveAccessibleName("Press Enter to add text to this page.");
+    expect(fillLayer(4)).toHaveAttribute("tabindex", "0");
+    expect(fillLayer(12)).not.toHaveAttribute("tabindex");
+  });
+
   it("adds an item from the keyboard with Enter on the page", async () => {
     const user = userEvent.setup();
     await startFilling(user);
@@ -435,7 +510,8 @@ describe("Fill in mode", () => {
 
     const scroller = document.querySelector(".ptk-scroll");
     fireEvent.scroll(scroller, { target: { scrollTop: 15 * 812 } });
-    await screen.findByRole("textbox", { name: "Name 16" });
+    await user.click(await screen.findByRole("textbox", { name: "Name 16" }));
+    await waitFor(() => expect(fillLayer(1).querySelector(".ptk-added")).toBeNull());
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
 
     expect(await screen.findByRole("textbox", { name: "Text on page 1" })).toHaveValue("Ravi");

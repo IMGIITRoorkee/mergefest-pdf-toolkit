@@ -262,16 +262,21 @@ export default function PageLayer({ form, pdf, number, scale, visible, canvasMap
 
   const viewport = page ? page.getViewport({ scale }) : null;
   const pointViewport = page ? page.getViewport({ scale: 1 }) : null;
-  const onPage = items.filter((item) => item.page === number);
+  // Like the page's text, its added items are only in the page while it's
+  // loaded, so pages that aren't add nothing to read or to Tab through. They
+  // live in the form's store, and come back when the page does.
+  const onPage = visible && viewport ? items.filter((item) => item.page === number) : [];
+  const adding = filling && visible;
 
   function addAt(left, top) {
     if (viewport) form.addItem(newItem(viewport, scale, number, tool, left, top));
   }
 
-  const fillHandlers = filling && {
+  // Inside the page's own "Page N of M" group, so the label doesn't repeat it.
+  const fillHandlers = adding && {
     tabIndex: 0,
     role: "group",
-    "aria-label": `Page ${number}. Press Enter to add ${tool === "text" ? "text" : "a tick"}.`,
+    "aria-label": `Press Enter to add ${tool === "text" ? "text" : "a tick"} to this page.`,
     onClick(event) {
       if (event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();
@@ -289,23 +294,22 @@ export default function PageLayer({ form, pdf, number, scale, visible, canvasMap
     <>
       <div
         ref={layerRef}
-        className={filling ? "ptk-fill-layer ptk-filling" : "ptk-fill-layer"}
+        className={adding ? "ptk-fill-layer ptk-filling" : "ptk-fill-layer"}
         {...fillHandlers}
       >
-        {viewport &&
-          onPage.map((item) => (
-            <AddedItem
-              key={item.id}
-              form={form}
-              item={item}
-              viewport={viewport}
-              pointViewport={pointViewport}
-              scale={scale}
-              filling={filling}
-              focus={focusId === item.id}
-              onRemoved={() => layerRef.current?.focus()}
-            />
-          ))}
+        {onPage.map((item) => (
+          <AddedItem
+            key={item.id}
+            form={form}
+            item={item}
+            viewport={viewport}
+            pointViewport={pointViewport}
+            scale={scale}
+            filling={filling}
+            focus={focusId === item.id}
+            onRemoved={() => layerRef.current?.focus()}
+          />
+        ))}
       </div>
       <div ref={fieldsRef} className="annotationLayer" />
     </>

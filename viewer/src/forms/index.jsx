@@ -96,15 +96,16 @@ export async function openForm(pdf, pdfjs) {
         downloadBytes(bytes, fileName ?? fileNameFromUrl(url));
         store.update({ saving: false });
       } catch (error) {
-        if (error.name !== "FormSaveError") console.error(error);
+        // A FormSaveError is about the file itself (it's protected, say), so
+        // trying again can't help. Anything else, like a lost connection while
+        // loading pdf-lib, may pass.
+        const known = error.name === "FormSaveError";
+        if (!known) console.error(error);
         store.update({
           saving: false,
-          notice: {
-            error:
-              error.name === "FormSaveError"
-                ? error.message
-                : "Something went wrong while writing it.",
-          },
+          notice: known
+            ? { error: error.message }
+            : { error: "Something went wrong while writing it.", retry: { fileName, url } },
         });
       }
     },
