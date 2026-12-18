@@ -201,7 +201,7 @@ body {
 
 /* Phones: the list and the viewer each fill the screen. Hiding with visibility,
    not display, keeps the list's scroll position. */
-@media (max-width: 700px) {
+@media (max-width: 767px) {
   .demo {
     position: relative;
   }

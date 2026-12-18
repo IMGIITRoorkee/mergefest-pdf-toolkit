@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../demo/App.jsx";
 
 vi.mock("../src/index.js", () => ({
+  PdfCompare: ({ oldTitle }) => <section aria-label="Comparison">{oldTitle}</section>,
   PdfThumbnail: () => null,
   PdfViewer: ({ title, initialPage, onPageChange }) => (
     <section aria-label="Open PDF">
@@ -137,5 +138,21 @@ describe("phone layout", () => {
     await user.click(screen.getByRole("button", { name: /Back/ }));
     expect(layout()).not.toHaveClass("viewing");
     expect(window.location.hash).toBe("");
+  });
+
+  it("opens a comparison full screen and returns to the list", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: /Library rules/ });
+
+    await user.selectOptions(screen.getByLabelText("Old notice"), "/exam.pdf");
+    await user.selectOptions(screen.getByLabelText("New notice"), "/library.pdf");
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    expect(screen.getByLabelText("Comparison")).toBeVisible();
+    expect(layout()).toHaveClass("viewing");
+
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    expect(layout()).not.toHaveClass("viewing");
+    expect(screen.queryByLabelText("Comparison")).toBeNull();
   });
 });
