@@ -95,11 +95,17 @@ def test_add_pdfs_skips_bad_files_and_adds_the_rest(db, settings, tmp_path, caps
 def test_reindex(add_sample, capsys):
     document = add_sample("library-rules.pdf")
     document.pages.all().delete()
+    document.thumbnail.storage.delete(document.thumbnail.name)
+    document.thumbnail = ""
+    document.save(update_fields=["thumbnail"])
 
     call_command("reindex")
 
     assert "Re-indexed 1 document(s), 0 failed." in capsys.readouterr().out
     assert document.pages.count() == 1
+    document.refresh_from_db()
+    assert document.thumbnail
+    assert document.thumbnail.storage.exists(document.thumbnail.name)
 
 
 def test_reindex_only_some(add_sample, capsys):
