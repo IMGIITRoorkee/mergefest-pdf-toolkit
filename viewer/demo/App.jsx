@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import { PdfThumbnail, PdfViewer } from "../src/index.js";
+import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
 import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
@@ -27,8 +27,12 @@ function formatDate(value) {
 
 export default function App() {
   const [notices, setNotices] = useState(null);
+  const [comparePairs, setComparePairs] = useState([]);
   const [searchable, setSearchable] = useState(false);
   const [open, setOpen] = useState(null);
+  const [compare, setCompare] = useState(null);
+  const [pickOld, setPickOld] = useState("");
+  const [pickNew, setPickNew] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
@@ -46,6 +50,10 @@ export default function App() {
       setNotices(loaded.notices);
       setSearchable(loaded.searchable);
     });
+    fetch("/compare/manifest.json")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((pairs) => setComparePairs(pairs))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -217,9 +225,16 @@ export default function App() {
                     className={
                       open && open.notice.id === notice.id ? "demo-notice selected" : "demo-notice"
                     }
-                    onClick={() => openNotice(notice, 1, main)}
+                    onClick={() => {
+                      setCompare(null);
+                      openNotice(notice, 1, main);
+                    }}
                   >
-                    <PdfThumbnail url={notice.fileUrl} width={56} />
+                    <PdfThumbnail
+                      url={notice.fileUrl}
+                      thumbnailUrl={notice.thumbnailUrl}
+                      width={56}
+                    />
                     <span>
                       <strong>{notice.title}</strong>
                       <span className="demo-meta">
@@ -232,30 +247,117 @@ export default function App() {
               ))}
           </ul>
         )}
+
+        {comparePairs.length > 0 && (
+          <>
+            <h2 style={{ fontSize: 15, margin: "18px 0 8px" }}>Compare versions</h2>
+            <ul className="demo-list">
+              {comparePairs.map((pair) => (
+                <li key={pair.id}>
+                  <button
+                    type="button"
+                    className={
+                      compare && compare.id === pair.id ? "demo-notice selected" : "demo-notice"
+                    }
+                    onClick={() => setCompare(pair)}
+                  >
+                    <span>
+                      <strong>{pair.label}</strong>
+                      <span className="demo-meta">
+                        {pair.expectedChanges} expected change
+                        {pair.expectedChanges === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        {notices && notices.length >= 2 && (
+          <div style={{ marginTop: 16 }}>
+            <h2 style={{ fontSize: 15, margin: "0 0 8px" }}>Compare any two</h2>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <select
+                aria-label="Old notice"
+                value={pickOld}
+                onChange={(e) => setPickOld(e.target.value)}
+              >
+                <option value="">Select old notice…</option>
+                {notices.map((n) => (
+                  <option key={n.id} value={n.fileUrl}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="New notice"
+                value={pickNew}
+                onChange={(e) => setPickNew(e.target.value)}
+              >
+                <option value="">Select new notice…</option>
+                {notices.map((n) => (
+                  <option key={n.id} value={n.fileUrl}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!pickOld || !pickNew}
+                onClick={() =>
+                  setCompare({
+                    id: `custom-${pickOld}-${pickNew}`,
+                    label: "Custom comparison",
+                    oldFile: pickOld.replace(/^\/+/, ""),
+                    newFile: pickNew.replace(/^\/+/, ""),
+                  })
+                }
+              >
+                Compare
+              </button>
+            </div>
+          </div>
+        )}
       </aside>
 
       <main className="demo-main" ref={main}>
-        {searchable && open && (
-          <NoticeTables
-            key={open.notice.id}
-            notice={open.notice}
-            onOpenPage={(page) => openNotice(open.notice, page)}
+        {compare ? (
+          <PdfCompare
+            key={compare.id}
+            oldUrl={`/${compare.oldFile}`}
+            newUrl={`/${compare.newFile}`}
+            oldTitle={`${compare.label} — Old`}
+            newTitle={`${compare.label} — New`}
           />
+        ) : (
+          <>
+            {searchable && open && (
+              <NoticeTables
+                key={open.notice.id}
+                notice={open.notice}
+                onOpenPage={(page) => openNotice(open.notice, page)}
+              />
+            )}
+            <div className="demo-viewer" ref={viewer}>
+              {open ? (
+                <PdfViewer
+                  key={open.navigation}
+                  url={open.notice.fileUrl}
+                  title={open.notice.title}
+                  fileName={open.notice.title}
+                  initialPage={open.page}
+                  onPageChange={(page) => rememberPage(open, page)}
+                />
+              ) : (
+                <p className="demo-empty">
+                  {notices?.length === 0 ? "No notices yet." : "Loading…"}
+                </p>
+              )}
+            </div>
+          </>
         )}
-        <div className="demo-viewer" ref={viewer}>
-          {open ? (
-            <PdfViewer
-              key={open.navigation}
-              url={open.notice.fileUrl}
-              title={open.notice.title}
-              fileName={open.notice.title}
-              initialPage={open.page}
-              onPageChange={(page) => rememberPage(open, page)}
-            />
-          ) : (
-            <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
-          )}
-        </div>
       </main>
     </div>
   );

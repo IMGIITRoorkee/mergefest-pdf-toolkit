@@ -5,6 +5,7 @@ import pytest
 from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.db import DatabaseError
+from django.db.models import F
 from pypdf import PdfReader, PdfWriter
 
 from pdf_toolkit import extraction
@@ -129,6 +130,29 @@ def test_replaced_file_drops_old_tables_when_new_ones_cant_be_read(add_sample, m
 
     assert replace_file(document, (SAMPLES / "hostel-fee-spring-2027.pdf").read_bytes())
     assert Table.objects.count() == TableRow.objects.count() == 0
+
+
+def test_stale_run_does_not_write_its_tables(add_sample, monkeypatch):
+    """The file is replaced while an older run is still reading it."""
+    document = add_sample(EXAMS)
+    before = stored(document)
+    Document.objects.filter(pk=document.pk).update(
+        extraction_version=F("extraction_version") + 1,
+        extraction_status=Document.ExtractionStatus.WAITING,
+    )
+    document.refresh_from_db()
+    old_version = document.extraction_version
+    read_tables = extraction._read_tables
+
+    def replaced_meanwhile(pdf_bytes, doc):
+        found = read_tables(pdf_bytes, doc)
+        Document.objects.filter(pk=doc.pk).update(extraction_version=F("extraction_version") + 1)
+        return found[:0]  # would delete the old tables if it were saved
+
+    monkeypatch.setattr(extraction, "_read_tables", replaced_meanwhile)
+
+    assert not index_document(document, expected_version=old_version)
+    assert stored(document) == before
 
 
 def test_only_this_documents_tables_are_replaced(add_sample):
