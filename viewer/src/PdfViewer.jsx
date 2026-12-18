@@ -16,7 +16,7 @@ import {
 } from "./layout.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
-import useDocument from "./useDocument.js";
+import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
@@ -67,6 +67,7 @@ function Viewer({
   const [page, setPage] = useState(1);
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
+  const alignInitialPage = useRef(initialPage > 1);
   const committed = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
@@ -118,6 +119,7 @@ function Viewer({
   );
 
   function scrollToPage(number) {
+    alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
@@ -137,6 +139,7 @@ function Viewer({
     const { scrollTop: top, scrollLeft: left } = el;
     // Programmatic moves were recorded synchronously. Ignore their queued events.
     if (top === previous.scrollTop && left === previous.scrollLeft) return;
+    alignInitialPage.current = false;
     const movedVertically = top !== previous.scrollTop;
     previous.scrollTop = top;
     previous.scrollLeft = left;
@@ -165,7 +168,7 @@ function Viewer({
       return;
 
     let anchor = null;
-    if (!previous || !previous.width || !previous.height) {
+    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -185,7 +188,9 @@ function Viewer({
   if (error) {
     content = (
       <div className="ptk-message" role="alert">
-        Couldn&apos;t open this PDF. {error.message}
+        {isMissingWorkerError(error)
+          ? MISSING_WORKER_MESSAGE
+          : `Couldn't open this PDF. ${error.message}`}
       </div>
     );
   } else if (layout.length === 0) {
