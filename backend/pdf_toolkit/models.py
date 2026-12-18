@@ -86,6 +86,8 @@ class Table(models.Model):
     spans = models.JSONField(default=list, blank=True)
 
     class Meta:
+        # Lets Django check the JSON fields without asking the database.
+        required_db_features = {"supports_json_field"}
         ordering = ["document", "number"]
         constraints = [
             models.UniqueConstraint(fields=["document", "number"], name="pdf_toolkit_unique_table"),
@@ -111,6 +113,8 @@ class TableRow(models.Model):
     text = models.TextField()
 
     class Meta:
+        # Lets Django check the JSON fields without asking the database.
+        required_db_features = {"supports_json_field"}
         ordering = ["table", "number"]
         constraints = [
             models.UniqueConstraint(

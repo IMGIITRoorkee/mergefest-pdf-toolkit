@@ -223,3 +223,11 @@ def test_protected_notice_that_opens_without_a_password(db):
 
     assert document.index_error == ""
     assert document.tables.get().rows.filter(text__contains="Slot D3").count() == 1
+
+
+def test_system_checks_need_no_database():
+    """Django 6 checks a JSONField against the database unless the model says it
+    needs JSON support. Checks run before the database may be ready."""
+    from django.core.checks import run_checks
+
+    assert run_checks(databases=["default"]) == []
