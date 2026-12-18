@@ -234,8 +234,6 @@ export default function App() {
                       </span>
                       <span className="demo-meta">Page {item.page}</span>
                       <span className="demo-snippet">{highlight(item.snippet, searchedQuery)}</span>
-                      </span>
-                    </span>
                     </button>
                   </li>
                 ))}
