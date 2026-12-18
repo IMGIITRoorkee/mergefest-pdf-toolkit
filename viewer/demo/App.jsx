@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
+import { MAX_ZOOM, MIN_ZOOM, clampZoom } from "../src/layout.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
 
