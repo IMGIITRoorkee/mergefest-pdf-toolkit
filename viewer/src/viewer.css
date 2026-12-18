@@ -446,7 +446,10 @@
 }
 
 .ptk-retry {
+  width: max-content;
+  min-width: max-content;
   margin-top: 12px;
+  padding: 0 12px;
   border-color: var(--ptk-border);
   font-size: 14px;
 }
