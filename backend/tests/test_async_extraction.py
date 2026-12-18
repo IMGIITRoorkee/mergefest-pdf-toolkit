@@ -250,3 +250,27 @@ def test_commands_queue_when_celery_enabled(
     out = capsys.readouterr().out
     assert "Queued extraction for 1 document(s)." in out
     delay_mock.assert_called_once_with(doc.pk, 2)
+
+
+def test_real_celery_eager_mode_extracts_on_commit(
+    db, settings, monkeypatch, django_capture_on_commit_callbacks
+):
+    pytest.importorskip("celery")
+    monkeypatch.setitem(tasks.index_document_task.app.conf, "task_always_eager", True)
+    monkeypatch.setitem(tasks.index_document_task.app.conf, "task_eager_propagates", True)
+
+    settings.PDF_TOOLKIT_USE_CELERY = True
+
+    path = SAMPLES / "library-rules.pdf"
+    doc = Document(title="Eager Celery")
+    with path.open("rb") as f:
+        doc.file.save(path.name, File(f), save=True)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        result = schedule_extraction(doc)
+
+    assert result is None
+    doc.refresh_from_db()
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.extraction_version == 1
+    assert doc.pages.count() == 1
