@@ -270,6 +270,7 @@ function Viewer({
     applyZoomAt(next, { stepToOrigin: true, say: true });
   }
 
+
   // Said once the document has loaded: its title, if it has one, and its length.
   const pageCount = layout.length;
   const announcedLoad = useRef(false);
@@ -456,6 +457,7 @@ function Viewer({
       if (wheelTimer.current !== null) clearTimeout(wheelTimer.current);
     };
   }, [activeScale, applyZoomAt, cancelPinchSession, clearWheelSession]);
+
 
 
   function handleKeyDown(event) {
