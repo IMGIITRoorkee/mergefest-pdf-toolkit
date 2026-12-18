@@ -2,6 +2,7 @@ import React, { memo, useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
+import { applyReadingOrder, applyTaggedOrder, readingOrder, taggedStructure } from "./structure.js";
 
 function releaseCanvas(canvas) {
   if (!canvas) return;
@@ -12,10 +13,18 @@ function releaseCanvas(canvas) {
 function PdfPage({
   pdf,
   number,
+  pageCount,
   width,
   height,
   scale,
   visible,
+  // The text layer is kept for more pages than the canvas (see PdfViewer), so
+  // a screen reader can read on past the pages on screen.
+  textVisible = visible,
+  // Pages without text get "button" (next to the loaded ones) or "plain".
+  placeholder = null,
+  onGoToPage,
+  onFocusPage,
   tile,
   highlights,
   style,
@@ -24,6 +33,8 @@ function PdfPage({
   onNavigate,
   decorative = false,
 }) {
+  const pageRef = useRef(null);
+  const buttonFocused = useRef(false);
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
   const textLayerRef = useRef(null);
@@ -31,7 +42,6 @@ function PdfPage({
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
   const [failed, setFailed] = useState(false);
-  const [annotations, setAnnotations] = useState([]);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
@@ -138,9 +148,7 @@ function PdfPage({
 
   // Build the selectable text layer.
   useEffect(() => {
-    if (!visible || decorative || textBuiltAt.current === scale) {
-      return undefined;
-    }
+    if (!visible || decorative || textBuiltAt.current === scale) return undefined;
 
     let cancelled = false;
     let task = null;
@@ -149,18 +157,14 @@ function PdfPage({
       .getPage(number)
       .then((page) => {
         if (cancelled) return undefined;
-
         const container = textLayerRef.current;
         if (!container) return undefined;
-
         container.replaceChildren();
         container.style.setProperty("--total-scale-factor", String(scale));
 
         const viewport = page.getViewport({ scale });
         const textContentSource = page.streamTextContent();
-
         task = renderTextLayer({ textContentSource, container, viewport });
-
         return task.promise.then(() => {
           textBuiltAt.current = scale;
         });
@@ -178,58 +182,6 @@ function PdfPage({
     };
   }, [pdf, number, scale, visible, decorative, onError]);
 
-  // Load PDF link annotations and position them over the page.
-  useEffect(() => {
-    if (!visible || decorative) {
-      return undefined;
-    }
-
-    let cancelled = false;
-
-    pdf
-      .getPage(number)
-      .then(async (page) => {
-        const items =
-          typeof page.getAnnotations === "function"
-            ? await page.getAnnotations({ intent: "display" })
-            : [];
-
-        if (cancelled) return;
-
-        const viewport = page.getViewport({ scale });
-
-        const links = items
-          .filter((item) => item.subtype === "Link" && item.rect)
-          .map((item) => {
-            const rect = viewport.convertToViewportRectangle(item.rect);
-
-            return {
-              id: item.id,
-              url: item.url,
-              dest: item.dest,
-              action: item.action,
-              title: item.title,
-              style: {
-                position: "absolute",
-                left: Math.min(rect[0], rect[2]),
-                top: Math.min(rect[1], rect[3]),
-                width: Math.abs(rect[2] - rect[0]),
-                height: Math.abs(rect[3] - rect[1]),
-              },
-            };
-          });
-
-        if (!cancelled) setAnnotations(links);
-      })
-      .catch(() => {
-        if (!cancelled) setAnnotations([]);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [pdf, number, scale, visible, decorative]);
-
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
       <canvas
@@ -239,11 +191,11 @@ function PdfPage({
         aria-label={decorative ? undefined : `Page ${number}`}
         aria-hidden={decorative || undefined}
       />
-
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}
           className="ptk-page-tile"
+          aria-hidden="true"
           style={{
             position: "absolute",
             left: tile.left,
@@ -256,7 +208,6 @@ function PdfPage({
       )}
 
       <div ref={textLayerRef} className="textLayer" />
-
       {highlights && highlights.length > 0 && (
         <div className="ptk-highlights" aria-hidden="true">
           {highlights.map((h) => (
