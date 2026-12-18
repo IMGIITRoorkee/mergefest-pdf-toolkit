@@ -46,12 +46,9 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
-<<<<<<< HEAD
   initialZoom = "fit-width",
-=======
   focusPage = null,
   highlights = [],
->>>>>>> upstream/main
   onPageChange,
   onZoomChange,
   theme = "auto",

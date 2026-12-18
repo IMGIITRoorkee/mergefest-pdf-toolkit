@@ -1,11 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
-<<<<<<< HEAD
-import { PdfThumbnail, PdfViewer } from "../src/index.js";
-import { MAX_ZOOM, MIN_ZOOM, clampZoom } from "../src/layout.js";
-=======
 import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
->>>>>>> upstream/main
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
 
@@ -251,17 +246,6 @@ export default function App() {
           <p className="demo-empty">No notices yet.</p>
         ) : (
           <ul className="demo-list">
-<<<<<<< HEAD
-            {notices.map((notice) => (
-              <li key={notice.id}>
-                <button type="button" className="demo-notice" onClick={() => openNotice(notice, 1)}>
-                  <PdfThumbnail url={notice.fileUrl} width={56} />
-                  <span className="demo-notice-info">
-                    <strong>{notice.title}</strong>
-                    <span className="demo-meta">
-                      {formatDate(notice.uploadedAt)} · {notice.pageCount} page
-                      {notice.pageCount === 1 ? "" : "s"}
-=======
             {notices === null && <li className="demo-note">Loading…</li>}
             {notices &&
               notices.map((notice) => (
@@ -287,7 +271,10 @@ export default function App() {
                         {formatDate(notice.uploadedAt)} · {notice.pageCount} page
                         {notice.pageCount === 1 ? "" : "s"}
                       </span>
->>>>>>> upstream/main
+                    </span>
+                  </button>
+                </li>
+              ))}
                     </span>
                   </span>
                 </button>
