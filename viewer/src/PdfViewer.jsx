@@ -24,7 +24,6 @@ import usePageSizes from "./usePageSizes.js";
 // Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
-const PAGE_STYLE = { marginBottom: PAGE_GAP };
 // Below these viewer widths the toolbar drops the zoom percentage and shows
 // Download as an icon. The full toolbar needs about 380px, and a title needs
 // room on top of that to be readable.
@@ -68,6 +67,7 @@ function Viewer({
   const [page, setPage] = useState(1);
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
+  const alignInitialPage = useRef(initialPage > 1);
   const committed = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
@@ -99,10 +99,7 @@ function Viewer({
   );
   const viewWidth = view.width || FALLBACK_VIEW_WIDTH;
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
-  const nearby = useMemo(
-    () => new Set(pagesNear(layout, scroll.scrollTop, viewHeight)),
-    [layout, scroll.scrollTop, viewHeight],
-  );
+  const nearby = pagesNear(layout, scroll.scrollTop, viewHeight);
   const { width: contentWidth } = contentSize(layout, viewWidth);
   const viewportRect = {
     left: scroll.scrollLeft,
@@ -122,6 +119,7 @@ function Viewer({
   );
 
   function scrollToPage(number) {
+    alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
@@ -141,6 +139,7 @@ function Viewer({
     const { scrollTop: top, scrollLeft: left } = el;
     // Programmatic moves were recorded synchronously. Ignore their queued events.
     if (top === previous.scrollTop && left === previous.scrollLeft) return;
+    alignInitialPage.current = false;
     const movedVertically = top !== previous.scrollTop;
     previous.scrollTop = top;
     previous.scrollLeft = left;
@@ -169,7 +168,7 @@ function Viewer({
       return;
 
     let anchor = null;
-    if (!previous || !previous.width || !previous.height) {
+    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -200,7 +199,7 @@ function Viewer({
     content = (
       <div className="ptk-pages" style={{ paddingTop: PAGE_GAP }}>
         {layout.map((box, i) => {
-          const isVisible = nearby.has(i + 1);
+          const isVisible = nearby.includes(i + 1);
           const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
           const tile = isVisible
             ? visiblePageRect(
@@ -218,7 +217,7 @@ function Viewer({
               scale={activeScale}
               visible={isVisible}
               tile={tile}
-              style={PAGE_STYLE}
+              style={{ marginBottom: PAGE_GAP }}
             />
           );
         })}

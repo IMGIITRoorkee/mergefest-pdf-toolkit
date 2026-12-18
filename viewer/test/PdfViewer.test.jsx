@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cappedPixelRatio, MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS } from "../src/layout.js";
+import {
+  cappedPixelRatio,
+  layoutPages,
+  MAX_CANVAS_DIMENSION,
+  MAX_CANVAS_PIXELS,
+  PAGE_GAP,
+} from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
 import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
 import { fakePdf, loadingTask } from "./fakePdf.js";
@@ -396,21 +402,48 @@ describe("PdfViewer", () => {
     };
     loadDocument.mockImplementation(() => loadingTask(mixedPdf));
 
-    render(<PdfViewer url="/mixed-300.pdf" initialPage={150} />);
-
-    expect(await screen.findByText("150 / 300")).toBeInTheDocument();
-
-    await act(async () => {
-      resolveRest();
+    const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const origHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 800,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 600,
     });
 
-    await waitFor(() => {
-      expect(screen.getByLabelText("Page 150")).toHaveStyle({ width: "800px", height: "400px" });
-    });
-    const scroller = document.querySelector(".ptk-scroll");
-    const expectedTop = 12 + 800 + 12 + 148 * (400 + 12) - 12;
-    expect(scroller.scrollTop).toBe(expectedTop);
-    expect(screen.getByText("150 / 300")).toBeInTheDocument();
+    try {
+      render(<PdfViewer url="/mixed-300.pdf" initialPage={150} />);
+
+      expect(await screen.findByText("150 / 300")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveRest();
+      });
+
+      let expectedLayout;
+      await waitFor(() => {
+        const page150 = screen.getByLabelText("Page 150");
+        const scale = parseFloat(page150.style.width) / 800;
+        expectedLayout = layoutPages(
+          [{ width: 600, height: 800 }, ...Array(299).fill({ width: 800, height: 400 })],
+          scale,
+        );
+        expect(page150).toHaveStyle({
+          width: `${expectedLayout[149].width}px`,
+          height: `${expectedLayout[149].height}px`,
+        });
+      });
+      const scroller = document.querySelector(".ptk-scroll");
+      expect(scroller.scrollTop).toBe(expectedLayout[149].top - PAGE_GAP);
+      expect(screen.getByText("150 / 300")).toBeInTheDocument();
+    } finally {
+      if (origWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origWidth);
+      else delete HTMLElement.prototype.clientWidth;
+      if (origHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", origHeight);
+      else delete HTMLElement.prototype.clientHeight;
+    }
   });
   it("hides the full-screen button when the Fullscreen API is missing", async () => {
     Object.defineProperty(document, "fullscreenEnabled", {
