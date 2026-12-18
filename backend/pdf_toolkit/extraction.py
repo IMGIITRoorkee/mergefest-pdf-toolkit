@@ -264,7 +264,10 @@ def use_celery():
     if enabled and importlib.util.find_spec("celery") is None:
         raise ImproperlyConfigured(
             "PDF_TOOLKIT_USE_CELERY is True, but celery is not installed. "
-            "Install django-pdf-toolkit[celery]."
+            "Install the optional dependency with "
+            'pip install "django-pdf-toolkit[celery] @ '
+            "git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit"
+            '#subdirectory=backend".'
         )
     return enabled
 

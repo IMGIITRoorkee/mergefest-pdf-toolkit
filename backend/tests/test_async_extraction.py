@@ -296,7 +296,11 @@ def test_celery_system_check_fails_when_enabled_without_celery(settings, monkeyp
     assert len(errors) == 1
     assert isinstance(errors[0], Error)
     assert errors[0].id == "pdf_toolkit.E001"
-    assert 'pip install "django-pdf-toolkit[celery]"' in errors[0].hint
+    assert (
+        'pip install "django-pdf-toolkit[celery] @ '
+        "git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
+        in errors[0].hint
+    )
 
 
 def test_celery_system_check_passes_when_enabled_with_celery(settings, monkeypatch):

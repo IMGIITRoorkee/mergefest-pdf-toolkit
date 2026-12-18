@@ -59,7 +59,7 @@ Scanned notices are read with OCR if Tesseract and the optional `ocr` packages a
 Text extraction runs synchronously during the request or management command when `PDF_TOOLKIT_USE_CELERY` is `False` or unset. To offload extraction to Celery:
 
 ```sh
-pip install "django-pdf-toolkit[celery]"
+pip install "django-pdf-toolkit[celery] @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
 ```
 
 ```python
