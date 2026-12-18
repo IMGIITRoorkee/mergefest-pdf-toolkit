@@ -35,6 +35,8 @@ export default function Toolbar({
   pageCount,
   scale,
   downloadUrl,
+  onDownload,
+  saving = false,
   fullscreen,
   canFullscreen,
   fileName,
@@ -113,7 +115,20 @@ export default function Toolbar({
         </button>
       )}
 
-      {downloadUrl &&
+      {onDownload ? (
+        // A fillable viewer saves a filled-in copy instead of the file as it is.
+        <button
+          type="button"
+          className="ptk-button ptk-download"
+          onClick={() => onDownload(downloadName)}
+          disabled={!ready || saving}
+          aria-label={compact ? "Download" : undefined}
+          title={compact ? "Download" : undefined}
+        >
+          {compact ? <DownloadIcon /> : saving ? "Saving…" : "Download"}
+        </button>
+      ) : (
+        downloadUrl &&
         (compact ? (
           <a
             className="ptk-button ptk-download"
@@ -128,7 +143,8 @@ export default function Toolbar({
           <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
             Download
           </a>
-        ))}
+        ))
+      )}
     </div>
   );
 }

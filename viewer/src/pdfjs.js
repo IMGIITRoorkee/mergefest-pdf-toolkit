@@ -7,7 +7,7 @@ let workerSrc;
 let pdfjsPromise = null;
 let loadedPdfjs = null;
 
-function getPdfjs() {
+export function getPdfjs() {
   if (loadedPdfjs) return Promise.resolve(loadedPdfjs);
   if (!pdfjsPromise) {
     pdfjsPromise = import("pdfjs-dist").then(
@@ -34,13 +34,15 @@ export function setWorkerSrc(src) {
   }
 }
 
-export function loadDocument(url) {
+// With fillable, PDF.js never evaluates code from the document, and the
+// viewer never runs its scripts (see forms/index.js).
+export function loadDocument(url, { fillable = false } = {}) {
   let destroyed = false;
   let innerTask = null;
 
   const promise = getPdfjs().then((pdfjs) => {
     if (destroyed) return undefined;
-    innerTask = pdfjs.getDocument({ url });
+    innerTask = pdfjs.getDocument(fillable ? { url, isEvalSupported: false } : { url });
     return innerTask.promise;
   });
 

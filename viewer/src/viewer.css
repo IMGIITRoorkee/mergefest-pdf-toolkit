@@ -166,6 +166,58 @@
   z-index: 1;
 }
 
+/* Form fields, when the viewer is fillable. PDF.js sizes the layer from these. */
+.ptk-page .annotationLayer {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+
+  z-index: 2;
+}
+
+.ptk-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--ptk-toolbar-background);
+  border-bottom: 1px solid var(--ptk-border);
+}
+
+.ptk-notice > span {
+  flex: 1 1 240px;
+}
+
+.ptk-notice-error {
+  color: #d1242f;
+}
+
+.ptk-viewer[data-theme="dark"] .ptk-notice-error {
+  color: #ff7b72;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ptk-viewer[data-theme="auto"] .ptk-notice-error,
+  .ptk-viewer:not([data-theme]) .ptk-notice-error {
+    color: #ff7b72;
+  }
+}
+
+.ptk-notice-button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ptk-notice-button:hover {
+  background: var(--ptk-button-hover);
+}
+
 .ptk-page-error {
   position: absolute;
   inset: 0;

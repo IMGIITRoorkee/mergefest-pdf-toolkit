@@ -15,8 +15,8 @@ export function isMissingWorkerError(error) {
   );
 }
 
-export default function useDocument(url) {
-  const [loaded, setLoaded] = useState({ url: null, ...NOTHING });
+export default function useDocument(url, fillable = false) {
+  const [loaded, setLoaded] = useState({ url: null, fillable, ...NOTHING });
 
   useEffect(() => {
     if (!url) return undefined;
@@ -24,13 +24,13 @@ export default function useDocument(url) {
     let cancelled = false;
     let task;
     try {
-      task = loadDocument(url);
+      task = fillable ? loadDocument(url, { fillable }) : loadDocument(url);
     } catch (error) {
       if (isMissingWorkerError(error)) {
         console.error(MISSING_WORKER_MESSAGE, error);
       }
       queueMicrotask(() => {
-        if (!cancelled) setLoaded({ url, pdf: null, error });
+        if (!cancelled) setLoaded({ url, fillable, pdf: null, error });
       });
       return () => {
         cancelled = true;
@@ -38,14 +38,14 @@ export default function useDocument(url) {
     }
     task.promise.then(
       (pdf) => {
-        if (!cancelled) setLoaded({ url, pdf, error: null });
+        if (!cancelled) setLoaded({ url, fillable, pdf, error: null });
       },
       (error) => {
         if (!cancelled) {
           if (isMissingWorkerError(error)) {
             console.error(MISSING_WORKER_MESSAGE, error);
           }
-          setLoaded({ url, pdf: null, error });
+          setLoaded({ url, fillable, pdf: null, error });
         }
       },
     );
@@ -54,8 +54,8 @@ export default function useDocument(url) {
       cancelled = true;
       task.destroy();
     };
-  }, [url]);
+  }, [url, fillable]);
 
   // Until the new URL has loaded, don't hand out the previous document.
-  return loaded.url === url ? loaded : NOTHING;
+  return loaded.url === url && loaded.fillable === fillable ? loaded : NOTHING;
 }

@@ -21,6 +21,7 @@ export default function PdfPage({
   onDrawn,
   onError,
   decorative = false,
+  form,
 }) {
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
@@ -29,6 +30,13 @@ export default function PdfPage({
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
   const [failed, setFailed] = useState(false);
+  // With a fillable form: the div PDF.js puts the fields in, the shown
+  // fields, the scale they should be at, and the check box and radio button
+  // drawings the page canvas hands to them.
+  const fieldsRef = useRef(null);
+  const fields = useRef(null);
+  const fieldsScale = useRef(scale);
+  const [fieldCanvases] = useState(() => new Map());
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
@@ -38,6 +46,7 @@ export default function PdfPage({
     if (!visible) {
       releaseCanvas(canvasRef.current);
       drawnAt.current = null;
+      fieldCanvases.clear();
       return undefined;
     }
 
@@ -59,9 +68,12 @@ export default function PdfPage({
         drawnAt.current = null;
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
-        task = page.render({ canvas, viewport });
+        task = page.render(
+          form ? { canvas, viewport, ...form.drawOptions(fieldCanvases) } : { canvas, viewport },
+        );
         return task.promise.then(() => {
           drawnAt.current = drawKey;
+          fields.current?.refresh();
           if (!cancelled) onDrawn?.();
         });
       })
@@ -76,7 +88,7 @@ export default function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError]);
+  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError, form, fieldCanvases]);
 
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
@@ -106,7 +118,13 @@ export default function PdfPage({
         canvas.width = Math.floor(tile.width * tileRatio);
         canvas.height = Math.floor(tile.height * tileRatio);
         const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
-        task = page.render({ canvas, viewport, transform });
+        // The tile's own check box drawings are thrown away: the fields
+        // show the ones from the page canvas.
+        task = page.render(
+          form
+            ? { canvas, viewport, transform, ...form.drawOptions(new Map()) }
+            : { canvas, viewport, transform },
+        );
         return task.promise.then(() => {
           tileDrawnAt.current = tileKey;
           if (!cancelled) canvas.style.visibility = "visible";
@@ -122,7 +140,7 @@ export default function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, overCap, ratio, tile]);
+  }, [pdf, number, scale, visible, overCap, ratio, tile, form]);
 
   useEffect(() => {
     if (!visible || decorative || textBuiltAt.current === scale) return undefined;
@@ -157,6 +175,45 @@ export default function PdfPage({
     };
   }, [pdf, number, scale, visible, decorative, onError]);
 
+  useEffect(() => {
+    if (!form || !visible) return undefined;
+
+    let cancelled = false;
+    let shown = null;
+    pdf
+      .getPage(number)
+      .then((page) => {
+        if (cancelled || !fieldsRef.current) return undefined;
+        const at = fieldsScale.current;
+        return form
+          .showFields({ page, div: fieldsRef.current, scale: at, canvasMap: fieldCanvases })
+          .then((layer) => {
+            if (cancelled) {
+              layer.destroy();
+              return;
+            }
+            shown = layer;
+            fields.current = layer;
+            if (fieldsScale.current !== at) layer.zoom(fieldsScale.current);
+          });
+      })
+      .catch((error) => {
+        if (!cancelled) console.error(`Couldn't show the form fields on page ${number}.`, error);
+      });
+
+    return () => {
+      cancelled = true;
+      if (shown) shown.destroy();
+      fields.current = null;
+    };
+  }, [form, pdf, number, visible, fieldCanvases]);
+
+  useEffect(() => {
+    if (fieldsScale.current === scale) return;
+    fieldsScale.current = scale;
+    fields.current?.zoom(scale);
+  }, [scale]);
+
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
       <canvas
@@ -181,6 +238,7 @@ export default function PdfPage({
         />
       )}
       <div ref={textLayerRef} className="textLayer" />
+      {form && <div ref={fieldsRef} className="annotationLayer" />}
       {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
     </div>
   );

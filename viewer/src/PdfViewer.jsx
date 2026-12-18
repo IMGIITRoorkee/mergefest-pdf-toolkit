@@ -19,6 +19,7 @@ import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
+import useForm from "./useForm.js";
 import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
@@ -49,8 +50,17 @@ function Viewer({
   theme = "auto",
   className,
   style,
+  fillable = false,
 }) {
-  const { pdf, error } = useDocument(url);
+  const canFill = Boolean(fillable);
+  const { pdf, error } = useDocument(url, canFill);
+  const { form, error: formError } = useForm(pdf, canFill);
+  // An XFA-only form has no fields PDF.js can fill in, so it's shown as it is.
+  const fillableForm = form && !form.xfaOnly ? form : undefined;
+  const formPending = canFill && pdf && !form && !formError;
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState(null);
+  const mounted = useRef(false);
   const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
@@ -71,6 +81,37 @@ function Viewer({
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function saveCopy(fileName, confirmed = false) {
+    if (fillableForm.signed && !confirmed) {
+      setSaveNotice({ signed: true, fileName });
+      return;
+    }
+    setSaveNotice(null);
+    setSaving(true);
+    try {
+      await fillableForm.download({ fileName, url });
+    } catch (saveError) {
+      if (saveError.name !== "FormSaveError") console.error(saveError);
+      if (mounted.current) {
+        setSaveNotice({
+          error:
+            saveError.name === "FormSaveError"
+              ? saveError.message
+              : "Something went wrong while writing it.",
+        });
+      }
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  }
 
   useEffect(() => {
     function handleFullscreenChange() {
@@ -190,7 +231,7 @@ function Viewer({
           : `Couldn't open this PDF. ${error.message}`}
       </div>
     );
-  } else if (layout.length === 0) {
+  } else if (layout.length === 0 || formPending) {
     content = <div className="ptk-message">Loading…</div>;
   } else {
     content = (
@@ -215,6 +256,7 @@ function Viewer({
               visible={isVisible}
               tile={tile}
               style={{ marginBottom: PAGE_GAP }}
+              form={fillableForm}
             />
           );
         })}
@@ -239,6 +281,8 @@ function Viewer({
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        onDownload={fillableForm ? (fileName) => saveCopy(fileName) : undefined}
+        saving={saving}
         fullscreen={fullscreen}
         canFullscreen={canFullscreen}
         fileName={fileName}
@@ -248,6 +292,45 @@ function Viewer({
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}
       />
+      {form?.xfaOnly && (
+        <div className="ptk-notice" role="status">
+          This form was made with XFA, which can&apos;t be filled in here. Download it and open it
+          in Adobe Acrobat Reader.
+        </div>
+      )}
+      {formError && (
+        <div className="ptk-notice" role="status">
+          The form fields couldn&apos;t be loaded, so this PDF can only be read here.
+        </div>
+      )}
+      {saveNotice?.signed && (
+        <div className="ptk-notice" role="alert">
+          <span>
+            This PDF is digitally signed. A filled-in copy is a changed file, so its signature
+            won&apos;t be valid any more.
+          </span>
+          <button
+            type="button"
+            className="ptk-notice-button"
+            onClick={() => saveCopy(saveNotice.fileName, true)}
+          >
+            Download anyway
+          </button>
+          <button
+            type="button"
+            className="ptk-notice-button"
+            onClick={() => setSaveNotice(null)}
+            autoFocus
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {saveNotice?.error && (
+        <div className="ptk-notice ptk-notice-error" role="alert">
+          Couldn&apos;t save a filled-in copy. {saveNotice.error}
+        </div>
+      )}
       <div
         className="ptk-scroll"
         ref={scrollRef}
