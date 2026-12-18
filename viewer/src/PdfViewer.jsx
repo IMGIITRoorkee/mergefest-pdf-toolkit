@@ -8,9 +8,9 @@ import {
   layoutPages,
   PAGE_GAP,
   pagesNear,
+  restoreAnchor,
   pinchMetrics,
   pinchScale,
-  restoreAnchor,
   visiblePageRect,
   wheelZoomScale,
   zoomIn,
@@ -32,6 +32,23 @@ const FALLBACK_VIEW_HEIGHT = 800;
 // room on top of that to be readable.
 const COMPACT_BELOW = 400;
 const COMPACT_WITH_TITLE_BELOW = 520;
+// Text layers are built for this many pages either side of the ones on
+// screen. Text is cheap next to a canvas, and it lets a screen reader read on
+// past the pages that are drawn.
+const TEXT_PAGES_AROUND = 3;
+const WHEEL_ZOOM_COMMIT_MS = 150;
+
+/** The pages whose text is loaded: from..to, plus a page that has focus. */
+export function textWindow(nearby, pageCount, focused) {
+  if (!nearby.length) return { from: 0, to: -1, focused };
+  return {
+    from: Math.max(1, nearby[0] - TEXT_PAGES_AROUND),
+    to: Math.min(pageCount, nearby[nearby.length - 1] + TEXT_PAGES_AROUND),
+    focused,
+  };
+}
+
+const pagesLabel = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
@@ -43,17 +60,44 @@ function readScroll(el) {
   return { scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
 }
 
+function DownloadProgress({ progress }) {
+  const known = progress.percent !== null;
+  const text = known ? `Downloading… ${progress.percent}%` : `Downloaded ${progress.mb} MB`;
+  return (
+    <div className="ptk-message">
+      <div
+        className="ptk-progress"
+        role="progressbar"
+        aria-label="Downloading the PDF"
+        aria-valuemin={known ? 0 : undefined}
+        aria-valuemax={known ? 100 : undefined}
+        aria-valuenow={known ? progress.percent : undefined}
+        aria-valuetext={text}
+      >
+        <div
+          className={known ? "ptk-progress-bar" : "ptk-progress-bar ptk-progress-unknown"}
+          style={known ? { width: `${progress.percent}%` } : undefined}
+        />
+      </div>
+      <div aria-hidden="true">{text}</div>
+    </div>
+  );
+}
+
 function Viewer({
   url,
   title,
   fileName,
   initialPage = 1,
+  focusPage = null,
+  highlights = [],
   onPageChange,
   theme = "auto",
   className,
   style,
+  regionLabel = "Pages",
 }) {
-  const { pdf, error } = useDocument(url);
+  const { pdf, error, progress, retry } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
@@ -68,13 +112,25 @@ function Viewer({
   const [zoom, setZoom] = useState(null);
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
-  const [pinchPreview, setPinchPreview] = useState(null);
+  const [gesturePreview, setGesturePreview] = useState(null);
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
+  const alignInitialPage = useRef(initialPage > 1);
   const committed = useRef(null);
   const touchPoints = useRef(new Map());
   const pinchSession = useRef(null);
-  const hasNativeTouch = useRef(false);
+  const wheelSession = useRef(null);
+  const wheelTimer = useRef(null);
+  // The page that has keyboard or screen reader focus keeps its text loaded.
+  const [focusedPage, setFocusedPage] = useState(null);
+
+  // What the polite live region says. `count` makes the same words count as
+  // a change, so "Page 2 of 5" is read again after going away and back.
+  const [announcement, setAnnouncement] = useState({ text: "", count: 0 });
+  const announce = useCallback(
+    (text) => setAnnouncement((previous) => ({ text, count: previous.count + 1 })),
+    [],
+  );
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
@@ -99,7 +155,7 @@ function Viewer({
   const startScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
   const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
-  const displayScale = pinchPreview ? pinchPreview.scale : activeScale;
+  const displayScale = gesturePreview ? gesturePreview.scale : activeScale;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
@@ -125,13 +181,19 @@ function Viewer({
     [onPageChange],
   );
 
-  function scrollToPage(number) {
+  function scrollToPage(number, { say = false } = {}) {
+    alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
+    if (say) announce(`Page ${target} of ${layout.length}`);
     el.scrollTop = layout[target - 1].top - PAGE_GAP;
     if (committed.current) {
-      Object.assign(committed.current, readScroll(el), { anchor: null, focus: null });
+      Object.assign(committed.current, readScroll(el), {
+        anchor: null,
+        focus: null,
+        restoreFocus: null,
+      });
     }
     setScroll(readScroll(el));
     changePage(target);
@@ -145,20 +207,31 @@ function Viewer({
     const { scrollTop: top, scrollLeft: left } = el;
     // Programmatic moves were recorded synchronously. Ignore their queued events.
     if (top === previous.scrollTop && left === previous.scrollLeft) return;
+    alignInitialPage.current = false;
     const movedVertically = top !== previous.scrollTop;
     previous.scrollTop = top;
     previous.scrollLeft = left;
     previous.anchor = null;
     previous.focus = null;
+    previous.restoreFocus = null;
     setScroll({ scrollTop: top, scrollLeft: left });
     if (movedVertically) changePage(currentPage(layout, top, viewHeight));
   }
 
+  const clearWheelSession = useCallback(() => {
+    if (wheelTimer.current !== null) {
+      clearTimeout(wheelTimer.current);
+      wheelTimer.current = null;
+    }
+    wheelSession.current = null;
+  }, []);
+
   const applyZoomAt = useCallback(
-    (next, focus = null, stepToOrigin = false) => {
+    (
+      next,
+      { captureFocus = null, restoreFocus = captureFocus, stepToOrigin = false, say = false } = {},
+    ) => {
       if (!activeScale) return;
-      // A wheel or touch scroll may already have moved the DOM while its
-      // scroll event is still queued. Read it before React changes the layout.
       if (scrollRef.current) recordScroll(scrollRef.current);
       const origin = zoom?.origin ?? activeScale;
       const targetScale = stepToOrigin ? zoomStep(activeScale, next, origin) : next;
@@ -166,60 +239,84 @@ function Viewer({
       const previous = committed.current;
       if (previous && previous.layout.length) {
         const sameFocus =
-          focus && previous.focus && previous.focus.x === focus.x && previous.focus.y === focus.y;
+          captureFocus &&
+          previous.focus &&
+          previous.focus.x === captureFocus.x &&
+          previous.focus.y === captureFocus.y;
         if (!sameFocus) {
           previous.anchor = captureAnchor(
             previous.layout,
-            focus ? { ...previous, focusX: focus.x, focusY: focus.y } : previous,
+            captureFocus
+              ? { ...previous, focusX: captureFocus.x, focusY: captureFocus.y }
+              : previous,
           );
-          previous.focus = focus;
+          previous.focus = captureFocus;
         }
+        previous.restoreFocus = restoreFocus;
       }
       setZoom({ origin, scale: targetScale });
+      if (say) announce(`Zoom ${Math.round(targetScale * 100)}%`);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeScale, zoom, layout, viewHeight, changePage],
+    [activeScale, zoom, layout, viewHeight, changePage, announce],
   );
 
   function handleZoom(next) {
-    applyZoomAt(next, null, true);
+    clearWheelSession();
+    pinchSession.current = null;
+    setGesturePreview(null);
+    applyZoomAt(next, { stepToOrigin: true, say: true });
   }
 
-  function cancelPinchSession() {
+  // Said once the document has loaded: its title, if it has one, and its length.
+  const pageCount = layout.length;
+  const announcedLoad = useRef(false);
+  useEffect(() => {
+    if (announcedLoad.current || !pageCount) return;
+    announcedLoad.current = true;
+    announce(shownTitle ? `${shownTitle}, ${pagesLabel(pageCount)}` : pagesLabel(pageCount));
+  }, [pageCount, shownTitle, announce]);
+
+  // A "Go to page" placeholder: show that page, then carry on reading from it.
+  function goToPage(number) {
+    scrollToPage(number);
+    setFocusedPage(number);
+  }
+
+  const cancelPinchSession = useCallback(() => {
     if (!pinchSession.current) return;
     pinchSession.current = null;
-    setPinchPreview(null);
-  }
+    setGesturePreview(null);
+  }, []);
 
   function commitPinchSession() {
     const session = pinchSession.current;
     if (!session) return;
     pinchSession.current = null;
-    setPinchPreview(null);
-    applyZoomAt(session.previewScale, { x: session.currentCenterX, y: session.currentCenterY });
+    setGesturePreview(null);
+    applyZoomAt(session.previewScale, {
+      captureFocus: { x: session.startCenterX, y: session.startCenterY },
+      restoreFocus: { x: session.currentCenterX, y: session.currentCenterY },
+    });
   }
 
   function handlePointerDown(event) {
-    if (event.pointerType !== "touch" || hasNativeTouch.current) return;
+    if (event.pointerType !== "touch") return;
     const scroller = scrollRef.current;
     if (!scroller) return;
-
     touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-
     if (touchPoints.current.size > 2) {
       cancelPinchSession();
       return;
     }
-
     if (touchPoints.current.size === 2 && activeScale) {
+      clearWheelSession();
       const [p1, p2] = Array.from(touchPoints.current.values());
       const { distance, center } = pinchMetrics(p1, p2);
       if (distance <= 0) return;
-
       const rect = scroller.getBoundingClientRect();
       const startCenterX = center.x - rect.left;
       const startCenterY = center.y - rect.top;
-
       pinchSession.current = {
         startScale: activeScale,
         previewScale: activeScale,
@@ -231,27 +328,24 @@ function Viewer({
         startScrollLeft: scroller.scrollLeft,
         startScrollTop: scroller.scrollTop,
       };
-      setPinchPreview({
+      setGesturePreview({
         scale: activeScale,
         ratio: 1,
         translateX: 0,
         translateY: 0,
+        active: true,
       });
     }
   }
 
   function handlePointerMove(event) {
-    if (event.pointerType !== "touch" || hasNativeTouch.current) return;
-    if (!touchPoints.current.has(event.pointerId)) return;
-
+    if (event.pointerType !== "touch" || !touchPoints.current.has(event.pointerId)) return;
     touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const session = pinchSession.current;
     if (!session || touchPoints.current.size !== 2) return;
-
     event.preventDefault();
     const scroller = scrollRef.current;
     if (!scroller) return;
-
     const [p1, p2] = Array.from(touchPoints.current.values());
     const { distance, center } = pinchMetrics(p1, p2);
     const rect = scroller.getBoundingClientRect();
@@ -259,62 +353,91 @@ function Viewer({
     const currentCenterY = center.y - rect.top;
     const nextScale = pinchScale(session.startScale, session.startDistance, distance);
     const ratio = nextScale / session.startScale;
-
     session.previewScale = nextScale;
     session.currentCenterX = currentCenterX;
     session.currentCenterY = currentCenterY;
-
-    const docAnchorX = session.startScrollLeft + session.startCenterX;
-    const docAnchorY = session.startScrollTop + session.startCenterY;
-    const translateX = session.startScrollLeft + currentCenterX - docAnchorX * ratio;
-    const translateY = session.startScrollTop + currentCenterY - docAnchorY * ratio;
-
-    setPinchPreview({
-      scale: nextScale,
-      ratio,
-      translateX,
-      translateY,
-    });
+    const translateX =
+      session.startScrollLeft +
+      currentCenterX -
+      (session.startScrollLeft + session.startCenterX) * ratio;
+    const translateY =
+      session.startScrollTop +
+      currentCenterY -
+      (session.startScrollTop + session.startCenterY) * ratio;
+    setGesturePreview({ scale: nextScale, ratio, translateX, translateY, active: true });
   }
 
   function handlePointerEnd(event) {
-    if (event.pointerType !== "touch" || hasNativeTouch.current) return;
+    if (event.pointerType !== "touch") return;
     touchPoints.current.delete(event.pointerId);
-
     if (!pinchSession.current) return;
-
-    if (touchPoints.current.size > 1) {
-      cancelPinchSession();
-    } else {
-      commitPinchSession();
-    }
+    if (touchPoints.current.size > 1) cancelPinchSession();
+    else commitPinchSession();
   }
 
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
 
+    function commitWheelSession() {
+      const session = wheelSession.current;
+      wheelTimer.current = null;
+      wheelSession.current = null;
+      setGesturePreview(null);
+      if (!session) return;
+      applyZoomAt(session.previewScale, {
+        captureFocus: { x: session.startCursorX, y: session.startCursorY },
+        restoreFocus: { x: session.cursorX, y: session.cursorY },
+      });
+    }
+
     function onWheel(event) {
-      if (!event.ctrlKey && !event.metaKey) return;
-      if (!activeScale) return;
+      if ((!event.ctrlKey && !event.metaKey) || !activeScale) return;
       event.preventDefault();
       if (pinchSession.current) cancelPinchSession();
-      const nextScale = wheelZoomScale(activeScale, event.deltaY);
       const rect = scroller.getBoundingClientRect();
-      applyZoomAt(nextScale, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+      const cursorX = event.clientX - rect.left;
+      const cursorY = event.clientY - rect.top;
+      if (!wheelSession.current) {
+        wheelSession.current = {
+          startScale: activeScale,
+          previewScale: activeScale,
+          startCursorX: cursorX,
+          startCursorY: cursorY,
+          cursorX,
+          cursorY,
+          startScrollLeft: scroller.scrollLeft,
+          startScrollTop: scroller.scrollTop,
+        };
+      }
+      const session = wheelSession.current;
+      const nextScale = wheelZoomScale(session.previewScale, event.deltaY);
+      const ratio = nextScale / session.startScale;
+      session.previewScale = nextScale;
+      session.cursorX = cursorX;
+      session.cursorY = cursorY;
+      const translateX =
+        session.startScrollLeft +
+        cursorX -
+        (session.startScrollLeft + session.startCursorX) * ratio;
+      const translateY =
+        session.startScrollTop + cursorY - (session.startScrollTop + session.startCursorY) * ratio;
+      setGesturePreview({ scale: nextScale, ratio, translateX, translateY, active: false });
+      if (wheelTimer.current !== null) clearTimeout(wheelTimer.current);
+      wheelTimer.current = setTimeout(commitWheelSession, WHEEL_ZOOM_COMMIT_MS);
     }
 
     function onTouchMove(event) {
       if (event.touches.length >= 2) event.preventDefault();
     }
-
     function onGesture(event) {
       event.preventDefault();
     }
-
     function onWindowBlur() {
       touchPoints.current.clear();
       cancelPinchSession();
+      clearWheelSession();
+      setGesturePreview(null);
     }
 
     scroller.addEventListener("wheel", onWheel, { passive: false });
@@ -328,8 +451,9 @@ function Viewer({
       scroller.removeEventListener("gesturestart", onGesture);
       scroller.removeEventListener("gesturechange", onGesture);
       window.removeEventListener("blur", onWindowBlur);
+      if (wheelTimer.current !== null) clearTimeout(wheelTimer.current);
     };
-  }, [activeScale, applyZoomAt]);
+  }, [activeScale, applyZoomAt, cancelPinchSession, clearWheelSession]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -342,7 +466,7 @@ function Viewer({
       return;
 
     let anchor = null;
-    if (!previous || !previous.width || !previous.height) {
+    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -350,6 +474,13 @@ function Viewer({
       // Keep the unrounded anchor across consecutive layout changes. Only a
       // reader scroll or explicit navigation starts a new reading position.
       anchor = previous.anchor ?? captureAnchor(previous.layout, previous);
+      if (previous.restoreFocus) {
+        anchor = {
+          ...anchor,
+          viewX: width > 0 ? previous.restoreFocus.x / width : 0.5,
+          viewY: height > 0 ? previous.restoreFocus.y / height : 0.5,
+        };
+      }
       const target = restoreAnchor(layout, anchor, view);
       el.scrollTop = target.scrollTop;
       el.scrollLeft = target.scrollLeft;
@@ -361,31 +492,58 @@ function Viewer({
       ...readScroll(el),
       anchor,
       focus: previous?.focus ?? null,
+      restoreFocus: previous?.restoreFocus ?? null,
     };
     setScroll(readScroll(el));
   }, [layout, view, changePage]);
 
+  const lastFocusPageRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!focusPage || layout.length === 0) return;
+    if (lastFocusPageRef.current === focusPage) return;
+    lastFocusPageRef.current = focusPage;
+    const target = Math.min(Math.max(focusPage, 1), layout.length);
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      if (committed.current) {
+        Object.assign(committed.current, readScroll(el), { anchor: null });
+      }
+      setScroll(readScroll(el));
+    }
+  }, [focusPage, layout]);
+
   let content;
   if (error) {
+    const missingWorker = isMissingWorkerError(error);
     content = (
-      <div className="ptk-message" role="alert">
-        {isMissingWorkerError(error)
-          ? MISSING_WORKER_MESSAGE
-          : `Couldn't open this PDF. ${error.message}`}
+      <div className="ptk-message">
+        <div role="alert">
+          {missingWorker ? MISSING_WORKER_MESSAGE : `Couldn't open this PDF. ${error.message}`}
+        </div>
+        {/* Trying again can't fix a missing worker setting, so no button for that. */}
+        {!missingWorker && (
+          <button type="button" className="ptk-button ptk-retry" onClick={retry}>
+            Try again
+          </button>
+        )}
       </div>
     );
+  } else if (progress) {
+    content = <DownloadProgress progress={progress} />;
   } else if (layout.length === 0) {
     content = <div className="ptk-message">Loading…</div>;
   } else {
+    const loaded = textWindow(nearby, layout.length, focusedPage);
     content = (
       <div
         className="ptk-pages"
         style={{
           paddingTop: PAGE_GAP,
-          ...(pinchPreview
+          ...(gesturePreview
             ? {
                 transformOrigin: "0 0",
-                transform: `translate3d(${pinchPreview.translateX}px, ${pinchPreview.translateY}px, 0) scale(${pinchPreview.ratio})`,
+                transform: `translate3d(${gesturePreview.translateX}px, ${gesturePreview.translateY}px, 0) scale(${gesturePreview.ratio})`,
                 willChange: "transform",
               }
             : null),
@@ -393,6 +551,11 @@ function Viewer({
       >
         {layout.map((box, i) => {
           const isVisible = nearby.includes(i + 1);
+          const number = i + 1;
+          const hasText =
+            (number >= loaded.from && number <= loaded.to) || number === loaded.focused;
+          // Only the pages right next to the loaded ones need a way in.
+          const isEdge = number === loaded.from - 1 || number === loaded.to + 1;
           const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
           const tile = isVisible
             ? visiblePageRect(
@@ -404,12 +567,18 @@ function Viewer({
             <PdfPage
               key={i + 1}
               pdf={pdf}
-              number={i + 1}
+              number={number}
+              pageCount={layout.length}
               width={box.width}
               height={box.height}
-              scale={activeScale}
+              scale={displayScale}
               visible={isVisible}
+              textVisible={hasText}
+              placeholder={hasText ? null : isEdge ? "button" : "plain"}
+              onGoToPage={goToPage}
+              onFocusPage={setFocusedPage}
               tile={tile}
+              highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
             />
           );
@@ -438,14 +607,14 @@ function Viewer({
         fullscreen={fullscreen}
         canFullscreen={canFullscreen}
         fileName={fileName}
-        onPrevious={() => scrollToPage(page - 1)}
-        onNext={() => scrollToPage(page + 1)}
+        onPrevious={() => scrollToPage(page - 1, { say: true })}
+        onNext={() => scrollToPage(page + 1, { say: true })}
         onZoomIn={() => handleZoom(zoomIn(displayScale))}
         onZoomOut={() => handleZoom(zoomOut(displayScale))}
         onToggleFullscreen={toggleFullscreen}
       />
       <div
-        className={pinchPreview ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
+        className={gesturePreview?.active ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
         ref={scrollRef}
         onScroll={(event) => recordScroll(event.currentTarget)}
         onPointerDown={handlePointerDown}
@@ -453,8 +622,17 @@ function Viewer({
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         style={{ overflowAnchor: "none" }}
+        // Focusable so the pages can be scrolled with the arrow keys.
+        tabIndex={0}
+        role="region"
+        aria-label={regionLabel}
       >
         {content}
+      </div>
+      <div className="ptk-visually-hidden" role="status">
+        {announcement.text}
+        {/* Alternating this makes a repeat of the same words a change. */}
+        {announcement.count % 2 ? "\u00a0" : ""}
       </div>
     </div>
   );
