@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { getPdfjs } from "./pdfjs.js";
+
 const NOTHING = { form: null, error: null };
 
 // Loads the form code (a separate chunk) for a fillable viewer, and reads the
@@ -10,8 +12,8 @@ export default function useForm(pdf, fillable) {
   useEffect(() => {
     if (!pdf || !fillable) return undefined;
     let cancelled = false;
-    import("./forms/index.js")
-      .then((forms) => forms.openForm(pdf))
+    Promise.all([import("./forms/index.jsx"), getPdfjs()])
+      .then(([forms, pdfjs]) => forms.openForm(pdf, pdfjs))
       .then(
         (form) => {
           if (!cancelled) setLoaded({ pdf, form, error: null });

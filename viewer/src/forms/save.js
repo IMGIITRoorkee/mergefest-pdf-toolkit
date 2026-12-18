@@ -8,6 +8,8 @@
 // missing.
 
 import {
+  degrees,
+  LineCapStyle,
   PDFArray,
   PDFBool,
   PDFCheckBox,
@@ -21,8 +23,11 @@ import {
   PDFRef,
   PDFStream,
   PDFTextField,
+  rgb,
   StandardFonts,
 } from "pdf-lib";
+
+import { pageRotation, TICK_PATH, TICK_STROKE } from "./added.js";
 
 const name = (text) => PDFName.of(text);
 const OFF = name("Off");
@@ -147,11 +152,10 @@ function setChoice(form, field, value, font, unwritable) {
   form.markFieldAsDirty(field.ref);
 }
 
-function fill(doc, values, font) {
+function fill(doc, values, font, unwritable) {
   if (!doc.catalog.getAcroForm()) return;
   const form = doc.getForm();
   const byField = valuesByField(widgetsByRef(doc, form), values);
-  const unwritable = [];
 
   for (const [field, stored] of byField) {
     if (field.isReadOnly()) continue;
@@ -164,13 +168,6 @@ function fill(doc, values, font) {
     }
   }
 
-  if (unwritable.length > 0) {
-    throw new FormSaveError(
-      "Text in Hindi and some symbols, like ₹, can't be saved in a copy yet. " +
-        `Check: ${unwritable.join(", ")}.`,
-    );
-  }
-
   // Readers draw each field from its appearance, as NeedAppearances is
   // turned off below. Draw the ones that changed, and any that had none.
   for (const field of form.getFields()) {
@@ -180,6 +177,43 @@ function fill(doc, values, font) {
     } catch {
       // A field nobody changed, with text the standard font can't write:
       // leave it as the file had it.
+    }
+  }
+}
+
+// Draws the added text and ticks where they were on screen. Their points are
+// in the page's own coordinates, and they're turned by the page's rotation so
+// they read the right way up when the page is shown rotated.
+function drawAdded(doc, items, font, unwritable) {
+  const pages = doc.getPages();
+  for (const item of items) {
+    const page = pages[item.page - 1];
+    if (!page) continue;
+    const rotate = degrees(pageRotation(page.getRotation().angle));
+    if (item.type === "text") {
+      if (!item.text.trim()) continue;
+      if (!canWrite(font, item.text)) {
+        unwritable.push(`text added on page ${item.page}`);
+        continue;
+      }
+      page.drawText(item.text, {
+        x: item.x,
+        y: item.y,
+        size: item.size,
+        font,
+        rotate,
+        color: rgb(0, 0, 0),
+      });
+    } else if (item.type === "tick") {
+      page.drawSvgPath(TICK_PATH, {
+        x: item.x,
+        y: item.y,
+        scale: item.size / 16,
+        rotate,
+        borderColor: rgb(0, 0, 0),
+        borderWidth: TICK_STROKE,
+        borderLineCap: LineCapStyle.Round,
+      });
     }
   }
 }
@@ -281,15 +315,24 @@ export function removeScripts(doc) {
 }
 
 // bytes: the PDF as it was opened. values: PDF.js's stored values, a Map
-// from annotation id to { value }. Returns the bytes of the filled copy.
-export async function fillCopy(bytes, values) {
+// from annotation id to { value }. items: the added text and ticks (see
+// added.js). Returns the bytes of the filled copy.
+export async function fillCopy(bytes, values, items = []) {
   // pdf-lib can't write encrypted files, so they're refused here.
   const doc = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
   if (doc.isEncrypted) {
     throw new FormSaveError("This PDF is protected, so a filled-in copy can't be saved here.");
   }
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  fill(doc, values ?? new Map(), font);
+  const unwritable = [];
+  fill(doc, values ?? new Map(), font, unwritable);
+  drawAdded(doc, items, font, unwritable);
+  if (unwritable.length > 0) {
+    throw new FormSaveError(
+      "Text in Hindi and some symbols, like ₹, can't be saved in a copy yet. " +
+        `Check: ${unwritable.join(", ")}.`,
+    );
+  }
   removeScripts(doc);
   await doc.flush();
   dropUnreachable(doc.context);

@@ -171,7 +171,120 @@
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 
+  z-index: 3;
+}
+
+/* Text and ticks added in Fill in mode. The layer sits under the fields, so
+   clicks on a field reach it, and takes clicks elsewhere only in the mode. */
+.ptk-fill-layer {
+  position: absolute;
+  inset: 0;
   z-index: 2;
+  pointer-events: none;
+}
+
+.ptk-fill-layer.ptk-filling {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.ptk-fill-layer:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: -2px;
+}
+
+.ptk-added {
+  position: absolute;
+  color: #000000;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.2;
+}
+
+.ptk-filling .ptk-added {
+  pointer-events: auto;
+}
+
+.ptk-added-input,
+.ptk-added-view {
+  display: block;
+  box-sizing: content-box;
+  height: 1.2em;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2em;
+  white-space: pre;
+}
+
+.ptk-added-input {
+  border-style: dashed;
+  border-color: rgb(9 105 218 / 0.6);
+  background: rgb(9 105 218 / 0.06);
+  cursor: text;
+}
+
+.ptk-added-input:focus {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
+.ptk-added-handle,
+.ptk-added-remove {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2328;
+  font:
+    16px/1 system-ui,
+    sans-serif;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.ptk-added-handle {
+  right: 100%;
+  margin-right: 2px;
+  cursor: grab;
+}
+
+.ptk-added-remove {
+  left: 100%;
+  margin-left: 2px;
+}
+
+.ptk-added-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+button.ptk-added-mark {
+  outline-offset: 1px;
+  cursor: grab;
+}
+
+.ptk-fillbar [aria-pressed="true"] {
+  border-color: #0969da;
+  background: rgb(9 105 218 / 0.12);
+}
+
+.ptk-fill-toggle[aria-pressed="true"] {
+  border-color: #0969da;
 }
 
 .ptk-notice {

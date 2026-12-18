@@ -2,15 +2,10 @@
 // keyboard, then saves the copy and reads it back.
 import userEvent from "@testing-library/user-event";
 import { PDFDocument } from "pdf-lib";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { openForm } from "../src/forms/index.js";
+import { openForm } from "../src/forms/index.jsx";
 import { fillCopy } from "../src/forms/save.js";
-
-// The legacy build runs PDF.js's parser in the test itself.
-vi.mock("../src/pdfjs.js", () => ({
-  getPdfjs: () => import("pdfjs-dist/legacy/build/pdf.mjs"),
-}));
 
 async function makeForm() {
   const doc = await PDFDocument.create();
@@ -37,10 +32,11 @@ afterEach(async () => {
 describe("PDF.js form fields", () => {
   it("can be filled in by keyboard, and the copy keeps the values", async () => {
     const user = userEvent.setup();
-    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    task = getDocument({ data: await makeForm(), isEvalSupported: false, verbosity: 0 });
+    // The legacy build runs PDF.js's parser in the test itself.
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    task = pdfjs.getDocument({ data: await makeForm(), isEvalSupported: false, verbosity: 0 });
     const pdf = await task.promise;
-    const form = await openForm(pdf);
+    const form = await openForm(pdf, pdfjs);
     const div = document.createElement("div");
     document.body.append(div);
     const fields = await form.showFields({

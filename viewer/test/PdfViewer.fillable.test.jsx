@@ -49,7 +49,7 @@ vi.mock("../src/pdfjs.js", () => ({
   })),
 }));
 
-vi.mock("../src/forms/index.js", async (importOriginal) => {
+vi.mock("../src/forms/index.jsx", async (importOriginal) => {
   formCode.loads += 1;
   return importOriginal();
 });
@@ -71,16 +71,23 @@ class FakeStorage {
   }
 }
 
+// PDF.js's viewport for an unrotated 600 x 800 page: y goes up in PDF points
+// and down on screen.
+function viewportAt(scale) {
+  return {
+    width: 600 * scale,
+    height: 800 * scale,
+    convertToViewportPoint: (x, y) => [x * scale, (800 - y) * scale],
+    convertToPdfPoint: (left, top) => [left / scale, 800 - top / scale],
+    clone: () => viewportAt(scale),
+  };
+}
+
 // A form with one text field on each page.
 function fakeForm(pageCount = 1, info = { IsAcroFormPresent: true }) {
   const pages = Array.from({ length: pageCount }, (_, i) => {
-    const viewport = ({ scale }) => ({
-      width: 600 * scale,
-      height: 800 * scale,
-      clone: () => ({ scale }),
-    });
     return {
-      getViewport: viewport,
+      getViewport: ({ scale }) => viewportAt(scale),
       render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
       streamTextContent: vi.fn(() => ""),
       getAnnotations: vi.fn(async () => [
@@ -201,6 +208,7 @@ describe("PdfViewer with fillable", () => {
     expect(fillCopy).toHaveBeenCalledWith(
       new Uint8Array([1, 2, 3]),
       new Map([["10R", { value: "Ravi" }]]),
+      [],
     );
     expect(click).toHaveBeenCalledTimes(1);
     const link = click.mock.contexts[0];
@@ -264,5 +272,190 @@ describe("PdfViewer with fillable", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("XFA");
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/xfa.pdf");
     expect(document.querySelector(".annotationLayer")).toBeNull();
+  });
+});
+
+// The page's layer for added text and ticks, which takes clicks in Fill in mode.
+function fillLayer(number = 1) {
+  return document.querySelector(`[data-page="${number}"] .ptk-fill-layer`);
+}
+
+// Where an added item is drawn, in pixels from the page's top-left corner.
+function position(element) {
+  const box = element.closest(".ptk-added");
+  return { left: parseFloat(box.style.left), top: parseFloat(box.style.top) };
+}
+
+async function startFilling(user, props = {}) {
+  render(<PdfViewer url="/form.pdf" fillable {...props} />);
+  await screen.findByRole("textbox", { name: "Name 1" });
+  await user.click(screen.getByRole("button", { name: "Fill in" }));
+}
+
+describe("Fill in mode", () => {
+  it("is only offered with fillable", async () => {
+    render(<PdfViewer url="/form.pdf" />);
+    await screen.findByText("1 / 1");
+    expect(screen.queryByRole("button", { name: "Fill in" })).toBeNull();
+  });
+
+  it("adds text where the page is clicked, ready to type", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    expect(screen.getByRole("button", { name: "Fill in" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    const box = await screen.findByRole("textbox", { name: "Text on page 1" });
+    await waitFor(() => expect(box).toHaveFocus());
+    await user.keyboard("Ravi Kumar");
+
+    expect(box).toHaveValue("Ravi Kumar");
+    // The text starts where the click was: 3px of padding and border in, and
+    // its baseline on the click.
+    expect(position(box)).toEqual({ left: 97, top: 200 - 0.9 * 12 - 1 });
+  });
+
+  it("keeps added text on the same spot of the page when zooming", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    const scale = parseInt(screen.getByText(/%$/).textContent, 10) / 100;
+    expect(scale).toBeGreaterThan(1);
+
+    const box = screen.getByRole("textbox", { name: "Text on page 1" });
+    expect(position(box).left).toBeCloseTo(100 * scale - 3, 6);
+    expect(position(box).top).toBeCloseTo((200 - 0.9 * 12) * scale - 1, 6);
+  });
+
+  it("adds a tick centred on the click, nudges it with the arrow keys and removes it with Delete", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    await user.click(screen.getByRole("button", { name: "Tick" }));
+
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    const tick = await screen.findByRole("button", { name: /^Tick\./ });
+    await waitFor(() => expect(tick).toHaveFocus());
+    expect(position(tick)).toEqual({ left: 93, top: 193 });
+
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowUp}");
+    expect(position(tick)).toEqual({ left: 95, top: 192 });
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(position(tick)).toEqual({ left: 95, top: 202 });
+
+    await user.keyboard("{Delete}");
+    expect(screen.queryByRole("button", { name: /^Tick\./ })).toBeNull();
+    expect(fillLayer()).toHaveFocus();
+  });
+
+  it("moves text by dragging its handle", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+    const box = screen.getByRole("textbox", { name: "Text on page 1" });
+    const handle = screen.getByRole("button", { name: /^Move text/ });
+    const before = position(box);
+
+    fireEvent.pointerDown(handle, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 40, clientY: 30, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 60, clientY: 15, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 60, clientY: 15, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 90, clientY: 90, pointerId: 1 });
+
+    expect(position(box)).toEqual({ left: before.left + 50, top: before.top + 5 });
+    expect(handle).toHaveStyle({ touchAction: "none" });
+  });
+
+  it("removes text with ×, and drops boxes left empty", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+    await user.click(screen.getByRole("button", { name: "Remove text" }));
+    expect(screen.queryByRole("textbox", { name: "Text on page 1" })).toBeNull();
+
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 300 });
+    const empty = await screen.findByRole("textbox", { name: "Text on page 1" });
+    await waitFor(() => expect(empty).toHaveFocus());
+    await user.click(screen.getByRole("textbox", { name: "Name 1" }));
+    expect(screen.queryByRole("textbox", { name: "Text on page 1" })).toBeNull();
+  });
+
+  it("moves between added items with Tab", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+    await user.click(screen.getByRole("button", { name: "Tick" }));
+    fireEvent.click(fillLayer(), { clientX: 300, clientY: 400 });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Tick\./ })).toHaveFocus());
+
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Remove text" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("textbox", { name: "Text on page 1" })).toHaveFocus();
+  });
+
+  it("adds an item from the keyboard with Enter on the page", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fillLayer().focus();
+
+    await user.keyboard("{Enter}");
+    const box = await screen.findByRole("textbox", { name: "Text on page 1" });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(position(box)).toEqual({ left: 300 - 3, top: 400 - 0.9 * 12 - 1 });
+  });
+
+  it("shows added text as plain text outside Fill in mode, and clicks add nothing", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+
+    await user.click(screen.getByRole("button", { name: "Fill in" }));
+    expect(screen.queryByRole("textbox", { name: "Text on page 1" })).toBeNull();
+    expect(fillLayer()).toHaveTextContent("Ravi");
+
+    fireEvent.click(fillLayer(), { clientX: 300, clientY: 300 });
+    expect(document.querySelectorAll(".ptk-added")).toHaveLength(1);
+  });
+
+  it("keeps added items when their page is scrolled away and back", async () => {
+    const user = userEvent.setup();
+    pdf = fakeForm(20);
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 15 * 812 } });
+    await screen.findByRole("textbox", { name: "Name 16" });
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+
+    expect(await screen.findByRole("textbox", { name: "Text on page 1" })).toHaveValue("Ravi");
+  });
+
+  it("saves the added text and ticks in the copy", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+    await user.click(screen.getByRole("button", { name: "Tick" }));
+    fireEvent.click(fillLayer(), { clientX: 300, clientY: 400 });
+
+    await user.click(screen.getByRole("button", { name: "Download" }));
+
+    await waitFor(() => expect(fillCopy).toHaveBeenCalled());
+    expect(fillCopy.mock.calls[0][2]).toEqual([
+      expect.objectContaining({ page: 1, type: "text", text: "Ravi", x: 100, y: 600, size: 12 }),
+      expect.objectContaining({ page: 1, type: "tick", x: 293, y: 407, size: 14 }),
+    ]);
   });
 });
