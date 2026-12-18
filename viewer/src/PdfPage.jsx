@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
@@ -9,7 +9,7 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
-export default function PdfPage({
+function PdfPage({
   pdf,
   number,
   width,
@@ -185,3 +185,5 @@ export default function PdfPage({
     </div>
   );
 }
+
+export default memo(PdfPage);
