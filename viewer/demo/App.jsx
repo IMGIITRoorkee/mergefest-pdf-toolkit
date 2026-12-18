@@ -142,6 +142,8 @@ export default function App() {
     activeHash.current = hash;
   }
 
+  const [savedZoom, setSavedZoom] = useState(() => readSavedZoom());
+
   function handleZoomChange(scale) {
     const clamped =
       typeof scale === "number" && Number.isFinite(scale) && scale > 0
