@@ -38,6 +38,9 @@
   --ptk-muted-text: #8b949e;
   --ptk-border: #30363d;
   --ptk-button-hover: #21262d;
+  --ptk-button-disabled-background: #21262d;
+  --ptk-button-disabled-text: #8b949e;
+  --ptk-accent: #23875a;
   --ptk-page-background: #ffffff;
   --ptk-page-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   --ptk-disabled-opacity: 0.3;
@@ -54,6 +57,9 @@
     --ptk-muted-text: #8b949e;
     --ptk-border: #30363d;
     --ptk-button-hover: #21262d;
+    --ptk-button-disabled-background: #21262d;
+    --ptk-button-disabled-text: #8b949e;
+    --ptk-accent: #23875a;
     --ptk-page-background: #ffffff;
     --ptk-page-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
     --ptk-disabled-opacity: 0.3;
@@ -131,7 +137,7 @@
   border-color: var(--ptk-accent);
   border-radius: 6px;
   background: var(--ptk-accent);
-  color: var(--ptk-toolbar-background);
+  color: #ffffff;
   font-size: 14px;
   white-space: nowrap;
 }
@@ -238,10 +244,10 @@
   }
 
   .ptk-button {
-    flex-basis: 34px;
-    min-width: 34px;
-    width: 34px;
-    height: 38px;
+    flex-basis: 40px;
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
   }
 
   .ptk-page-number {
@@ -263,7 +269,8 @@
     flex: 0 0 max-content;
     min-width: max-content;
     width: max-content;
-    height: 38px;
+    height: 40px;
+    min-width: 40px;
     gap: 3px;
     padding: 0 6px;
     font-size: 12px;
@@ -292,9 +299,10 @@
   }
 
   .ptk-button {
-    flex-basis: 32px;
-    min-width: 32px;
-    width: 32px;
+    flex-basis: 40px;
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
   }
 
   .ptk-page-number {
@@ -316,6 +324,8 @@
     flex: 0 0 max-content;
     min-width: max-content;
     width: max-content;
+    min-width: 40px;
+    height: 40px;
     gap: 2px;
     padding: 0 4px;
     font-size: 11px;

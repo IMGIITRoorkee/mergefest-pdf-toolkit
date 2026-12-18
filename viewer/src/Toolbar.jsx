@@ -106,7 +106,13 @@ export default function Toolbar({
           aria-label={fullscreen ? "Exit full screen" : "Full screen"}
           title={fullscreen ? "Exit full screen" : "Full screen"}
         >
-          {fullscreen ? "✕" : "⛶"}
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            {fullscreen ? (
+              <path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5" />
+            ) : (
+              <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+            )}
+          </svg>
         </button>
       )}
 
