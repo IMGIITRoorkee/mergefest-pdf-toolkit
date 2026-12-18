@@ -101,3 +101,41 @@ describe("shareable demo URLs", () => {
     await waitFor(() => expect(screen.getByText("Older notice, initial page 3")).toBeVisible());
   });
 });
+
+describe("phone layout", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+  });
+
+  const layout = () => document.querySelector(".demo");
+
+  it("starts on the list and returns to it with Back", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const notice = await screen.findByRole("button", { name: /Library rules/ });
+    expect(layout()).not.toHaveClass("viewing");
+    expect(window.location.hash).toBe("");
+
+    await user.click(notice);
+    expect(layout()).toHaveClass("viewing");
+
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    await waitFor(() => expect(layout()).not.toHaveClass("viewing"));
+    expect(window.location.hash).toBe("");
+  });
+
+  it("goes back to the list from a shared link", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "#notice=2&page=1");
+    render(<App />);
+    await screen.findByText("Library rules, initial page 1");
+    expect(layout()).toHaveClass("viewing");
+
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    expect(layout()).not.toHaveClass("viewing");
+    expect(window.location.hash).toBe("");
+  });
+});
