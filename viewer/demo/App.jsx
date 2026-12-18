@@ -1,39 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
-import { MAX_ZOOM, MIN_ZOOM, clampZoom } from "../src/layout.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
-
-const ZOOM_STORAGE_KEY = "pdf-toolkit-zoom";
-
-function readSavedZoom() {
-  try {
-    const raw = window.localStorage.getItem(ZOOM_STORAGE_KEY);
-    if (!raw || raw === "fit-width") return "fit-width";
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return clampZoom(parsed);
-    }
-    return "fit-width";
-  } catch {
-    return "fit-width";
-  }
-}
-
-function saveZoomPreference(value) {
-  try {
-    if (value === "fit-width") {
-      window.localStorage.setItem(ZOOM_STORAGE_KEY, "fit-width");
-      return;
-    }
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-      window.localStorage.setItem(ZOOM_STORAGE_KEY, String(clampZoom(value)));
-    }
-  } catch {
-    // Ignore storage quota or privacy-mode errors.
-  }
-}
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
@@ -63,7 +32,6 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
-  const [savedZoom, setSavedZoom] = useState(() => readSavedZoom());
   const activeHash = useRef(null);
   const navigation = useRef(0);
   const [searchedQuery, setSearchedQuery] = useState("");
@@ -142,15 +110,6 @@ export default function App() {
     // Keep the current link shareable without adding a Back entry per page scrolled.
     window.history.replaceState(window.history.state, "", hash);
     activeHash.current = hash;
-  }
-
-  function handleZoomChange(scale) {
-    const clamped =
-      typeof scale === "number" && Number.isFinite(scale) && scale > 0
-        ? Math.min(Math.max(scale, MIN_ZOOM), MAX_ZOOM)
-        : "fit-width";
-    setSavedZoom(clamped);
-    saveZoomPreference(clamped);
   }
 
   function backToList() {
@@ -249,38 +208,29 @@ export default function App() {
         {results ? (
           <>
             <button type="button" className="demo-link" onClick={clearSearch}>
-              ← Back to all notices
+              ← All notices
             </button>
-            <p className="demo-meta">
-              {results.length} {results.length === 1 ? "match" : "matches"} for &ldquo;
-              {searchedQuery}&rdquo;
+            <p className="demo-note">
+              {results.length === 0
+                ? `Nothing found for "${query}".`
+                : `${results.length} page${results.length === 1 ? "" : "s"} found`}
             </p>
-            {results.length === 0 ? (
-              <p className="demo-empty">No notices matched that search.</p>
-            ) : (
-              <ul className="demo-results">
-                {results.map((item, idx) => (
-                  <li key={`${item.document_id}-${item.page}-${idx}`}>
-                    <button
-                      type="button"
-                      className="demo-result"
-                      onClick={() => openNotice(item.document, item.page)}
-                    >
-                      <span className="demo-result-title">
-                        {item.document?.title ?? item.title ?? String(item.document)}
-                      </span>
-                      <span className="demo-meta">Page {item.page}</span>
-                      <span className="demo-snippet">{highlight(item.snippet, searchedQuery)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className="demo-list">
+              {results.map((result) => (
+                <li key={`${result.document.id}-${result.page}`}>
+                  <button
+                    type="button"
+                    className="demo-result"
+                    onClick={() => openNotice(result.document, result.page)}
+                  >
+                    <strong>{result.document.title}</strong>
+                    <span className="demo-meta">Page {result.page}</span>
+                    <span className="demo-snippet">{highlight(result.snippet, searchedQuery)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </>
-        ) : notices === null ? (
-          <p className="demo-empty">Loading…</p>
-        ) : notices.length === 0 ? (
-          <p className="demo-empty">No notices yet.</p>
         ) : (
           <ul className="demo-list">
             {notices === null && <li className="demo-note">Loading…</li>}
@@ -412,9 +362,7 @@ export default function App() {
             title={open.notice.title}
             fileName={open.notice.title}
             initialPage={open.page}
-            initialZoom={savedZoom}
             onPageChange={(page) => rememberPage(open, page)}
-            onZoomChange={handleZoomChange}
           />
         ) : (
           <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
