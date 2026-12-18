@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 
-from pdf_toolkit.extraction import schedule_extraction
-from pdf_toolkit.models import Document
+from pdf_toolkit.extraction import KEPT_OCR_NOTE, schedule_extraction
+from pdf_toolkit.models import Document, Page
 
 
 class Command(BaseCommand):
@@ -15,13 +15,16 @@ class Command(BaseCommand):
         if ids:
             documents = documents.filter(pk__in=ids)
 
-        done = failed = queued = 0
+        done = failed = queued = kept = 0
         for document in documents.iterator():
             result = schedule_extraction(document)
             if result is None:
                 queued += 1
             elif result:
                 done += 1
+                kept += document.pages.filter(
+                    source=Page.Source.OCR, error__startswith=KEPT_OCR_NOTE
+                ).count()
             else:
                 failed += 1
                 self.stderr.write(f"{document.pk} {document.title}: {document.index_error}")
@@ -30,3 +33,9 @@ class Command(BaseCommand):
             self.stdout.write(f"Queued extraction for {queued} document(s).")
         else:
             self.stdout.write(f"Re-indexed {done} document(s), {failed} failed.")
+            if kept:
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"OCR isn't available, so {kept} page(s) kept the text OCR found earlier."
+                    )
+                )

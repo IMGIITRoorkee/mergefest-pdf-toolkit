@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('pdf_toolkit', '0001_initial'),
+        ('pdf_toolkit', '0002_page_source'),
     ]
 
     operations = [

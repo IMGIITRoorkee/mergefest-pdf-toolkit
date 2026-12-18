@@ -9,8 +9,8 @@ from django.core.management import call_command
 from django.urls import reverse
 
 from pdf_toolkit import tasks
-from pdf_toolkit.extraction import index_document, schedule_extraction
-from pdf_toolkit.models import Document
+from pdf_toolkit.extraction import Extraction, PageText, index_document, schedule_extraction
+from pdf_toolkit.models import Document, Page
 
 from .conftest import SAMPLES
 
@@ -147,14 +147,14 @@ def test_stale_task_discarded_if_version_changes_mid_extraction(db, monkeypatch)
     doc.extraction_version = 1
     doc.save(update_fields=["extraction_version"])
 
-    def fake_extract(_fileobj):
+    def fake_extract(_pdf_bytes):
         Document.objects.filter(pk=doc.pk).update(
             extraction_version=2,
             extraction_status=Document.ExtractionStatus.WAITING,
         )
-        return ["Stale page text"], 0
+        return Extraction(pages=[PageText("Stale page text", Page.Source.PDF)])
 
-    monkeypatch.setattr("pdf_toolkit.extraction._extract_pages", fake_extract)
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", fake_extract)
 
     assert index_document(doc, expected_version=1) is False
     doc.refresh_from_db()

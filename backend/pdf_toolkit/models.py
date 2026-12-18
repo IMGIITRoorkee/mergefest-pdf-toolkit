@@ -26,6 +26,9 @@ class Document(models.Model):
         db_index=True,
     )
     extraction_version = models.PositiveIntegerField(default=0)
+    # SHA-256 of the file the pages were extracted from, so a re-index can
+    # tell an unchanged file from a replaced one. Blank if never read.
+    file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
 
     class Meta:
         ordering = ["-uploaded_at", "-id"]
@@ -39,9 +42,17 @@ class Document(models.Model):
 
 
 class Page(models.Model):
+    class Source(models.TextChoices):
+        PDF = "pdf", "From the PDF"
+        OCR = "ocr", "From OCR"
+        MISSING = "missing", "Missing"
+
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="pages")
     number = models.PositiveIntegerField()
     text = models.TextField(blank=True)
+    # How the text was found, and why it couldn't be if it's missing.
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.PDF)
+    error = models.TextField(blank=True)
 
     class Meta:
         ordering = ["document", "number"]
