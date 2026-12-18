@@ -275,11 +275,6 @@ export default function App() {
                   </button>
                 </li>
               ))}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
           </ul>
         )}
 
