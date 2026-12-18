@@ -12,33 +12,35 @@ import {
 } from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
 import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
-import { fakePdf, loadingTask } from "./fakePdf.js";
+import { downloadTask, fakePdf, loadingTask } from "./fakePdf.js";
 
 vi.mock("../src/pdfjs.js", () => ({
   loadDocument: vi.fn(),
+  // Like PDF.js: one span per text item, in textDivs in the same order.
   renderTextLayer: vi.fn(({ textContentSource, container }) => {
-    if (textContentSource) {
+    const textDivs = textContentSource.items.map((item) => {
       const span = document.createElement("span");
-      span.textContent = textContentSource;
+      span.textContent = item.str;
       container.appendChild(span);
-    }
-    return { promise: Promise.resolve(), cancel: vi.fn() };
+      return span;
+    });
+    return { promise: Promise.resolve(), cancel: vi.fn(), textDivs };
   }),
 }));
+
+// The picture of a page. It's hidden from screen readers when the page has
+// text, so it's found by where it is rather than by its name.
+const canvasOf = (number) => document.querySelector(`[data-page="${number}"] > canvas`);
+const status = () => document.querySelector('[role="status"]');
+
+// The page box in the toolbar. Its description says where you are.
+const pageBox = () => screen.getByRole("textbox", { name: "Page" });
+const findPage = (label) => screen.findByRole("textbox", { name: "Page", description: label });
+const expectPage = (label) => expect(pageBox()).toHaveAccessibleDescription(label);
 
 const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
 let pdf;
-
-// The toolbar shows the page as a box with the number in it, then " / count".
-function pageText() {
-  const box = screen.getByLabelText("Page");
-  return `${box.value}${box.parentElement.textContent}`;
-}
-
-async function findPage(text) {
-  await waitFor(() => expect(pageText()).toBe(text));
-}
 
 beforeEach(() => {
   pdf = fakePdf([PAGE, PAGE, PAGE]);
@@ -52,28 +54,41 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/notice.pdf" />);
 
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    await findPage("1 / 3");
-    expect(screen.getAllByRole("img").map((page) => page.getAttribute("aria-label"))).toEqual([
-      "Page 1",
-      "Page 2",
-      "Page 3",
+    await findPage("Page 1 of 3");
+    expect(screen.getAllByRole("group").map((page) => page.getAttribute("aria-label"))).toEqual([
+      "Page 1 of 3",
+      "Page 2 of 3",
+      "Page 3 of 3",
     ]);
-    expect(loadDocument).toHaveBeenCalledWith("/notice.pdf");
+    expect(loadDocument).toHaveBeenCalledWith("/notice.pdf", expect.anything());
   });
 
   it("draws the pages near the screen", async () => {
     render(<PdfViewer url="/notice.pdf" />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 3");
 
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
   });
 
-  it("builds a text layer only for drawn pages near the screen", async () => {
+  it("builds text layers for the pages near the screen and three more either side", async () => {
+    pdf = fakePdf(Array(12).fill(PAGE));
     render(<PdfViewer url="/notice.pdf" />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 12");
 
-    await waitFor(() => expect(pdf.pages[0].streamTextContent).toHaveBeenCalled());
-    expect(pdf.pages[2].streamTextContent).not.toHaveBeenCalled();
+    // Pages 1 and 2 are near the screen (800px tall in tests), so 1 to 5 get text.
+    await waitFor(() => expect(pdf.pages[4].getTextContent).toHaveBeenCalled());
+    expect(pdf.pages[5].getTextContent).not.toHaveBeenCalled();
+    expect(pdf.pages[1].render).toHaveBeenCalled();
+    expect(pdf.pages[4].render).not.toHaveBeenCalled();
+
+    // Only the first page that isn't loaded has a way in.
+    expect(screen.getByRole("group", { name: "Page 6 of 12, not loaded" })).toContainElement(
+      screen.getByRole("button", { name: "Go to page 6" }),
+    );
+    expect(screen.getByRole("group", { name: "Page 7 of 12, not loaded" })).not.toHaveTextContent(
+      /./,
+    );
+    expect(screen.queryByRole("button", { name: "Go to page 7" })).toBeNull();
 
     const firstPage = document.querySelector('[data-page="1"]');
     const textLayer = firstPage.querySelector(".textLayer");
@@ -96,6 +111,13 @@ describe("PdfViewer", () => {
     expect(scannedLayer).toBeInTheDocument();
     expect(scannedLayer).toBeEmptyDOMElement();
 
+    // A page with text: the canvas is only a picture of it, so it's hidden.
+    expect(canvasOf(1)).toHaveAttribute("aria-hidden", "true");
+    // A scanned page: the picture is all there is, and it says so.
+    expect(
+      await screen.findByRole("img", { name: "Page 2 of 2: scanned image, no text to read" }),
+    ).toBe(canvasOf(2));
+
     await user.click(screen.getByLabelText("Zoom in"));
     await waitFor(() => {
       const firstLayer = document.querySelector('[data-page="1"] .textLayer');
@@ -107,71 +129,125 @@ describe("PdfViewer", () => {
     const user = userEvent.setup();
     const onPageChange = vi.fn();
     render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 3");
 
-    expect(screen.getByLabelText("Previous page")).toBeDisabled();
+    expect(screen.getByLabelText("Previous page")).toHaveAttribute("aria-disabled", "true");
 
     await user.click(screen.getByLabelText("Next page"));
+    expect(status()).toHaveTextContent("Page 2 of 3");
     await user.click(screen.getByLabelText("Next page"));
 
-    expect(pageText()).toBe("3 / 3");
-    expect(screen.getByLabelText("Next page")).toBeDisabled();
+    expectPage("Page 3 of 3");
+    expect(status()).toHaveTextContent("Page 3 of 3");
+    // On the last page Next can't be used, but keeps focus.
+    expect(screen.getByLabelText("Next page")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Next page")).toHaveFocus();
+    await user.click(screen.getByLabelText("Next page"));
     expect(onPageChange.mock.calls).toEqual([[2], [3]]);
 
     await user.click(screen.getByLabelText("Previous page"));
-    expect(pageText()).toBe("2 / 3");
-  });
-
-  it("updates the page number while scrolling", async () => {
-    render(<PdfViewer url="/notice.pdf" />);
-    await findPage("1 / 3");
-    const scroller = document.querySelector(".ptk-scroll");
-
-    // Page 2 starts at 12 + 800 + 12 = 824.
-    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
-    expect(pageText()).toBe("2 / 3");
-
-    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
-    expect(pageText()).toBe("1 / 3");
+    expectPage("Page 2 of 3");
   });
 
   it("jumps to the page typed in the page box", async () => {
     const user = userEvent.setup();
     const onPageChange = vi.fn();
     render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
-    await findPage("1 / 3");
-    const box = screen.getByLabelText("Page");
+    await findPage("Page 1 of 3");
+    const box = pageBox();
 
     await user.clear(box);
     await user.type(box, "3{Enter}");
-    expect(pageText()).toBe("3 / 3");
+    expectPage("Page 3 of 3");
+    expect(box).toHaveValue("3");
     expect(onPageChange).toHaveBeenLastCalledWith(3);
+    expect(status()).toHaveTextContent("Page 3 of 3");
+    // Focus stays in the box, with the number selected to type over.
+    expect(box).toHaveFocus();
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, 1]);
 
     // Below 1 goes to the first page, above the count to the last.
-    await user.clear(box);
-    await user.type(box, "0{Enter}");
-    expect(pageText()).toBe("1 / 3");
-    await user.clear(box);
-    await user.type(box, "99{Enter}");
-    expect(pageText()).toBe("3 / 3");
+    await user.keyboard("0{Enter}");
+    expectPage("Page 1 of 3");
+    await user.keyboard("99{Enter}");
+    expectPage("Page 3 of 3");
+    expect(box).toHaveValue("3");
 
     // Anything that isn't a whole number puts the current page back.
     for (const junk of ["abc", "2.5", ""]) {
       await user.clear(box);
       if (junk) await user.type(box, junk);
       await user.keyboard("{Enter}");
-      expect(pageText()).toBe("3 / 3");
+      expect(box).toHaveValue("3");
+      expect(box).toHaveFocus();
     }
+
+    // Escape puts the page back too, and keeps focus.
+    await user.keyboard("2{Escape}");
+    expect(box).toHaveValue("3");
+    expect(box).toHaveFocus();
 
     // Leaving the box without pressing Enter changes nothing.
     await user.clear(box);
     await user.type(box, "2");
     await user.tab();
-    expect(pageText()).toBe("3 / 3");
+    expect(box).toHaveValue("3");
+    expectPage("Page 3 of 3");
 
     // The box still follows the page while scrolling.
     fireEvent.scroll(document.querySelector(".ptk-scroll"), { target: { scrollTop: 0 } });
-    expect(pageText()).toBe("1 / 3");
+    expectPage("Page 1 of 3");
+    expect(box).toHaveValue("1");
+  });
+
+  it("can be used with only the keyboard, and zooming keeps focus", async () => {
+    const user = userEvent.setup();
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    // The toolbar is a named toolbar, and the pages can be scrolled with the keyboard.
+    expect(screen.getByRole("toolbar", { name: "PDF controls" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Pages" })).toHaveAttribute("tabindex", "0");
+
+    screen.getByLabelText("Zoom in").focus();
+    for (let i = 0; i < 6; i += 1) await user.keyboard("{Enter}");
+    expect(screen.getByText("400%")).toBeInTheDocument();
+    expect(status()).toHaveTextContent("Zoom 400%");
+    // At the biggest zoom the button can't be used, but focus stays on it.
+    expect(screen.getByLabelText("Zoom in")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Zoom in")).toHaveFocus();
+  });
+
+  it("says the title and length once the document opens", async () => {
+    render(<PdfViewer url="/notice.pdf" title="Exam schedule" />);
+    await findPage("Page 1 of 3");
+    expect(status()).toHaveTextContent("Exam schedule, 3 pages");
+  });
+
+  it("goes to a page that isn't loaded and moves focus to it", async () => {
+    const user = userEvent.setup();
+    pdf = fakePdf(Array(12).fill(PAGE));
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 12");
+
+    await user.click(screen.getByRole("button", { name: "Go to page 6" }));
+
+    expectPage("Page 6 of 12");
+    await waitFor(() => expect(pdf.pages[5].getTextContent).toHaveBeenCalled());
+    expect(screen.getByRole("group", { name: "Page 6 of 12" })).toBeInTheDocument();
+  });
+
+  it("updates the page number while scrolling", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+    const scroller = document.querySelector(".ptk-scroll");
+
+    // Page 2 starts at 12 + 800 + 12 = 824.
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    expectPage("Page 2 of 3");
+
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+    expectPage("Page 1 of 3");
   });
 
   it("zooms in and out in steps", async () => {
@@ -181,7 +257,10 @@ describe("PdfViewer", () => {
 
     await user.click(screen.getByLabelText("Zoom in"));
     expect(screen.getByText("125%")).toBeInTheDocument();
-    expect(screen.getByLabelText("Page 1")).toHaveStyle({ width: "750px", height: "1000px" });
+    expect(screen.getByRole("group", { name: "Page 1 of 3" })).toHaveStyle({
+      width: "750px",
+      height: "1000px",
+    });
 
     await user.click(screen.getByLabelText("Zoom out"));
     await user.click(screen.getByLabelText("Zoom out"));
@@ -213,10 +292,10 @@ describe("PdfViewer", () => {
   describe("title", () => {
     it("shows nothing and isn't a named region without the prop", async () => {
       render(<PdfViewer url="/notice.pdf" />);
-      await findPage("1 / 3");
+      await findPage("Page 1 of 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
       expect(pdf.getMetadata).not.toHaveBeenCalled();
     });
 
@@ -239,10 +318,10 @@ describe("PdfViewer", () => {
 
     it("shows nothing for a blank title", async () => {
       render(<PdfViewer url="/notice.pdf" title={"  \n "} />);
-      await findPage("1 / 3");
+      await findPage("Page 1 of 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
     });
 
     it("uses the title stored in the PDF with title={true}", async () => {
@@ -266,18 +345,18 @@ describe("PdfViewer", () => {
     it("shows nothing when the PDF has no title, or a blank one", async () => {
       pdf = fakePdf([PAGE], { info: { Title: "   " } });
       render(<PdfViewer url="/notice.pdf" title />);
-      await findPage("1 / 1");
+      await findPage("Page 1 of 1");
       await waitFor(() => expect(pdf.getMetadata).toHaveBeenCalled());
       await act(async () => {});
 
       expect(document.querySelector(".ptk-title")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
     });
 
     it("shows nothing when the metadata can't be read", async () => {
       pdf.getMetadata.mockRejectedValue(new Error("Bad XMP"));
       render(<PdfViewer url="/notice.pdf" title />);
-      await findPage("1 / 3");
+      await findPage("Page 1 of 3");
       await act(async () => {});
 
       expect(document.querySelector(".ptk-title")).toBeNull();
@@ -299,7 +378,7 @@ describe("PdfViewer", () => {
       rerender(<PdfViewer url="/second.pdf" title />);
 
       expect(screen.queryByText("Exam schedule")).toBeNull();
-      await findPage("1 / 2");
+      await findPage("Page 1 of 2");
       expect(screen.queryByText("Exam schedule")).toBeNull();
       expect(document.querySelector(".ptk-title")).toBeNull();
 
@@ -314,7 +393,7 @@ describe("PdfViewer", () => {
       rerender(<PdfViewer url="/second.pdf" />);
 
       expect(screen.queryByText("Exam schedule")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
     });
 
     describe("in a narrow viewer", () => {
@@ -351,7 +430,7 @@ describe("PdfViewer", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't open this PDF. Invalid PDF structure.",
     );
-    expect(screen.getByLabelText("Next page")).toBeDisabled();
+    expect(screen.getByLabelText("Next page")).toHaveAttribute("aria-disabled", "true");
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
@@ -378,14 +457,14 @@ describe("PdfViewer", () => {
   it("starts again when the URL changes", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PdfViewer url="/first.pdf" />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 3");
     await user.click(screen.getByLabelText("Next page"));
 
     pdf = fakePdf([PAGE]);
     rerender(<PdfViewer url="/second.pdf" />);
 
-    await findPage("1 / 1");
-    expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf");
+    await findPage("Page 1 of 1");
+    expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf", expect.anything());
   });
 
   it("stops loading when it goes away", async () => {
@@ -420,15 +499,18 @@ describe("PdfViewer", () => {
 
     render(<PdfViewer url="/mixed.pdf" />);
 
-    await findPage("1 / 2");
-    expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "600px", height: "800px" });
+    await findPage("Page 1 of 2");
+    expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({ width: "600px", height: "800px" });
 
     await act(async () => {
       resolvePage2();
     });
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "800px", height: "400px" });
+      expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({
+        width: "800px",
+        height: "400px",
+      });
     });
   });
 
@@ -467,7 +549,7 @@ describe("PdfViewer", () => {
     try {
       render(<PdfViewer url="/mixed-300.pdf" initialPage={150} />);
 
-      await findPage("150 / 300");
+      await findPage("Page 150 of 300");
 
       await act(async () => {
         resolveRest();
@@ -475,7 +557,7 @@ describe("PdfViewer", () => {
 
       let expectedLayout;
       await waitFor(() => {
-        const page150 = screen.getByLabelText("Page 150");
+        const page150 = screen.getByLabelText(/^Page 150 of/);
         const scale = parseFloat(page150.style.width) / 800;
         expectedLayout = layoutPages(
           [{ width: 600, height: 800 }, ...Array(299).fill({ width: 800, height: 400 })],
@@ -488,7 +570,7 @@ describe("PdfViewer", () => {
       });
       const scroller = document.querySelector(".ptk-scroll");
       expect(scroller.scrollTop).toBe(expectedLayout[149].top - PAGE_GAP);
-      expect(pageText()).toBe("150 / 300");
+      expectPage("Page 150 of 300");
     } finally {
       if (origWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origWidth);
       else delete HTMLElement.prototype.clientWidth;
@@ -503,7 +585,7 @@ describe("PdfViewer", () => {
     });
 
     render(<PdfViewer url="/notice.pdf" />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 3");
 
     expect(screen.queryByLabelText("Full screen")).not.toBeInTheDocument();
   });
@@ -516,7 +598,7 @@ describe("PdfViewer", () => {
     });
 
     const { container } = render(<PdfViewer url="/notice.pdf" />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 3");
 
     const viewer = container.firstChild;
     let currentFullscreen = null;
@@ -543,7 +625,7 @@ describe("PdfViewer", () => {
   });
   it("applies the theme prop", async () => {
     const { container, rerender } = render(<PdfViewer url="/notice.pdf" />);
-    await findPage("1 / 3");
+    await findPage("Page 1 of 3");
     expect(container.firstChild).toHaveAttribute("data-theme", "auto");
 
     rerender(<PdfViewer url="/notice.pdf" theme="dark" />);
@@ -573,7 +655,7 @@ describe("PdfViewer", () => {
         expect(tile.width).toBeGreaterThan(0);
       });
 
-      const baseCanvas = screen.getByLabelText("Page 1");
+      const baseCanvas = canvasOf(1);
       expect(baseCanvas.width * baseCanvas.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
       expect(Math.max(baseCanvas.width, baseCanvas.height)).toBeLessThanOrEqual(
         MAX_CANVAS_DIMENSION,
@@ -640,21 +722,21 @@ describe("PdfViewer", () => {
   it("releases off-screen canvases on a 50-page PDF so memory stays bounded", async () => {
     pdf = fakePdf(Array(50).fill(PAGE));
     render(<PdfViewer url="/long.pdf" />);
-    await findPage("1 / 50");
+    await findPage("Page 1 of 50");
 
-    await waitFor(() => expect(screen.getByLabelText("Page 1").width).toBeGreaterThan(0));
+    await waitFor(() => expect(canvasOf(1).width).toBeGreaterThan(0));
 
     const scroller = document.querySelector(".ptk-scroll");
     // Scroll down near page 25 (each page is 800 + 12 = 812px).
     fireEvent.scroll(scroller, { target: { scrollTop: 24 * 812 } });
 
-    await waitFor(() => expect(screen.getByLabelText("Page 25").width).toBeGreaterThan(0));
-    expect(screen.getByLabelText("Page 1").width).toBe(0);
-    expect(screen.getByLabelText("Page 1").height).toBe(0);
+    await waitFor(() => expect(canvasOf(25).width).toBeGreaterThan(0));
+    expect(canvasOf(1).width).toBe(0);
+    expect(canvasOf(1).height).toBe(0);
 
-    const activeCanvases = screen
-      .getAllByRole("img")
-      .filter((canvas) => canvas.width > 0 && canvas.height > 0);
+    const activeCanvases = Array.from(
+      document.querySelectorAll("[data-page] > canvas:not(.ptk-page-tile)"),
+    ).filter((canvas) => canvas.width > 0 && canvas.height > 0);
     expect(activeCanvases.length).toBeLessThanOrEqual(4);
   });
 
@@ -749,8 +831,100 @@ describe("PdfViewer", () => {
       await baseTasks[2].promise;
     });
 
-    const pageCanvas = screen.getByLabelText("Page 1");
+    const pageCanvas = canvasOf(1);
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
+  });
+
+  it("shows how much of the PDF has downloaded", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+
+    render(<PdfViewer url="/notice.pdf" />);
+    download.report(40_000, 100_000);
+
+    const bar = await screen.findByRole("progressbar", { name: "Downloading the PDF" });
+    expect(bar).toHaveAttribute("aria-valuenow", "40");
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByText("Downloading… 40%")).toBeInTheDocument();
+  });
+
+  it("shows the megabytes downloaded when the size isn't known", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+
+    render(<PdfViewer url="/notice.pdf" />);
+    download.report(3.25 * 1024 * 1024, 0);
+
+    const bar = await screen.findByRole("progressbar", { name: "Downloading the PDF" });
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveAttribute("aria-valuetext", "Downloaded 3.2 MB");
+    expect(screen.getByText("Downloaded 3.2 MB")).toBeInTheDocument();
+  });
+
+  it("tries again after a failed download, as often as needed", async () => {
+    const attempts = [downloadTask(), downloadTask(), downloadTask()];
+    attempts.forEach((download) => loadDocument.mockImplementationOnce(download.load));
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+    attempts[0].report(50, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+
+    attempts[0].fail(new Error("Network error"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't open this PDF. Network error",
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    attempts[1].fail(new Error("Network error"));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    // A late report from the first attempt mustn't show on the third.
+    attempts[0].report(90, 100);
+    attempts[2].report(20, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
+
+    attempts[2].succeed(pdf);
+    await findPage("Page 1 of 3");
+    expect(loadDocument).toHaveBeenCalledTimes(3);
+  });
+
+  it("never shows an earlier URL's progress", async () => {
+    const first = downloadTask();
+    const second = downloadTask();
+    loadDocument.mockImplementationOnce(first.load).mockImplementationOnce(second.load);
+
+    const { rerender } = render(<PdfViewer url="/first.pdf" />);
+    first.report(70, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "70");
+
+    rerender(<PdfViewer url="/second.pdf" />);
+    first.report(80, 100);
+    second.report(20, 100);
+    await waitFor(() =>
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20"),
+    );
+  });
+
+  it("doesn't re-render the viewer for every progress report", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+    const onRender = vi.fn();
+    render(
+      <React.Profiler id="viewer" onRender={onRender}>
+        <PdfViewer url="/notice.pdf" />
+      </React.Profiler>,
+    );
+    const rendersBefore = onRender.mock.calls.length;
+
+    // 300 reports over 30 frames, from 0% to just under 3%.
+    for (let frame = 0; frame < 30; frame += 1) {
+      for (let i = 0; i < 10; i += 1) download.report(frame * 10 + i, 10_000);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    }
+
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+    expect(onRender.mock.calls.length - rendersBefore).toBeLessThan(10);
   });
 });
