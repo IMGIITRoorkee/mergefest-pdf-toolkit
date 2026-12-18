@@ -206,35 +206,14 @@ body {
   cursor: pointer;
 }
 
+.demo-back {
+  display: none;
+}
+
 .demo-empty {
   padding: 48px;
   color: #59636e;
   text-align: center;
-}
-
-/* On a phone the notice goes below the list, at the full width. */
-@media (max-width: 700px) {
-  .demo {
-    display: block;
-    height: auto;
-  }
-
-  .demo-sidebar {
-    width: auto;
-    border-right: none;
-  }
-
-  .demo-main {
-    display: block;
-  }
-
-  .demo-tables {
-    max-height: none;
-  }
-
-  .demo-viewer {
-    height: 85vh;
-  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -291,29 +270,40 @@ body {
   }
 }
 
+/* Phones: the list and the viewer each fill the screen. Hiding with visibility,
+   not display, keeps the list's scroll position. */
 @media (max-width: 767px) {
   .demo {
-    flex-direction: column;
-    height: auto;
-    min-height: 100%;
+    position: relative;
   }
 
-  .demo-sidebar {
-    width: 100%;
-    max-height: 40vh;
-    border-right: none;
-    border-bottom: 1px solid #d1d9e0;
-  }
-
+  .demo-sidebar,
   .demo-main {
-    flex: none;
-    height: 75vh;
-    min-height: 480px;
+    position: absolute;
+    inset: 0;
   }
-}
 
-@media (max-width: 767px) and (prefers-color-scheme: dark) {
   .demo-sidebar {
-    border-bottom-color: #30363d;
+    width: auto;
+    border-right: none;
+  }
+
+  /* Back, then the notice's tables, then the notice or the comparison. */
+  .demo-main {
+    visibility: hidden;
+  }
+
+  .demo-back {
+    display: block;
+    align-self: flex-start;
+    padding: 10px 16px;
+  }
+
+  .demo.viewing .demo-sidebar {
+    visibility: hidden;
+  }
+
+  .demo.viewing .demo-main {
+    visibility: visible;
   }
 }

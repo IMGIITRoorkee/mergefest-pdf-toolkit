@@ -12,7 +12,7 @@ import {
 } from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
 import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
-import { fakePdf, loadingTask } from "./fakePdf.js";
+import { downloadTask, fakePdf, loadingTask } from "./fakePdf.js";
 
 vi.mock("../src/pdfjs.js", () => ({
   loadDocument: vi.fn(),
@@ -55,7 +55,7 @@ describe("PdfViewer", () => {
       "Page 2 of 3",
       "Page 3 of 3",
     ]);
-    expect(loadDocument).toHaveBeenCalledWith("/notice.pdf");
+    expect(loadDocument).toHaveBeenCalledWith("/notice.pdf", expect.anything());
   });
 
   it("draws the pages near the screen", async () => {
@@ -408,7 +408,7 @@ describe("PdfViewer", () => {
     rerender(<PdfViewer url="/second.pdf" />);
 
     expect(await screen.findByText("1 / 1")).toBeInTheDocument();
-    expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf");
+    expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf", expect.anything());
   });
 
   it("stops loading when it goes away", async () => {
@@ -778,5 +778,97 @@ describe("PdfViewer", () => {
     const pageCanvas = canvasOf(1);
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
+  });
+
+  it("shows how much of the PDF has downloaded", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+
+    render(<PdfViewer url="/notice.pdf" />);
+    download.report(40_000, 100_000);
+
+    const bar = await screen.findByRole("progressbar", { name: "Downloading the PDF" });
+    expect(bar).toHaveAttribute("aria-valuenow", "40");
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByText("Downloading… 40%")).toBeInTheDocument();
+  });
+
+  it("shows the megabytes downloaded when the size isn't known", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+
+    render(<PdfViewer url="/notice.pdf" />);
+    download.report(3.25 * 1024 * 1024, 0);
+
+    const bar = await screen.findByRole("progressbar", { name: "Downloading the PDF" });
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveAttribute("aria-valuetext", "Downloaded 3.2 MB");
+    expect(screen.getByText("Downloaded 3.2 MB")).toBeInTheDocument();
+  });
+
+  it("tries again after a failed download, as often as needed", async () => {
+    const attempts = [downloadTask(), downloadTask(), downloadTask()];
+    attempts.forEach((download) => loadDocument.mockImplementationOnce(download.load));
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+    attempts[0].report(50, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+
+    attempts[0].fail(new Error("Network error"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't open this PDF. Network error",
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    attempts[1].fail(new Error("Network error"));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    // A late report from the first attempt mustn't show on the third.
+    attempts[0].report(90, 100);
+    attempts[2].report(20, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
+
+    attempts[2].succeed(pdf);
+    expect(await screen.findByText("1 / 3")).toBeInTheDocument();
+    expect(loadDocument).toHaveBeenCalledTimes(3);
+  });
+
+  it("never shows an earlier URL's progress", async () => {
+    const first = downloadTask();
+    const second = downloadTask();
+    loadDocument.mockImplementationOnce(first.load).mockImplementationOnce(second.load);
+
+    const { rerender } = render(<PdfViewer url="/first.pdf" />);
+    first.report(70, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "70");
+
+    rerender(<PdfViewer url="/second.pdf" />);
+    first.report(80, 100);
+    second.report(20, 100);
+    await waitFor(() =>
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20"),
+    );
+  });
+
+  it("doesn't re-render the viewer for every progress report", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+    const onRender = vi.fn();
+    render(
+      <React.Profiler id="viewer" onRender={onRender}>
+        <PdfViewer url="/notice.pdf" />
+      </React.Profiler>,
+    );
+    const rendersBefore = onRender.mock.calls.length;
+
+    // 300 reports over 30 frames, from 0% to just under 3%.
+    for (let frame = 0; frame < 30; frame += 1) {
+      for (let i = 0; i < 10; i += 1) download.report(frame * 10 + i, 10_000);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    }
+
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+    expect(onRender.mock.calls.length - rendersBefore).toBeLessThan(10);
   });
 });

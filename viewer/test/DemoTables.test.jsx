@@ -156,3 +156,29 @@ it("does not ask for tables without the backend", async () => {
   await waitFor(() => expect(screen.getByText(/Start the backend/)).toBeVisible());
   expect(fetch.mock.calls.some(([url]) => url.includes("/tables/"))).toBe(false);
 });
+
+it("on a phone, opens a matching row's notice full screen and goes back", async () => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({ matches: true })),
+  );
+  search.tableRows = [slotD3];
+  tables[1] = [examTable];
+  render(<App />);
+  const user = await searchFor("Slot D3");
+  const layout = document.querySelector(".demo");
+  const list = within(document.querySelector(".demo-sidebar"));
+  const notice = within(document.querySelector(".demo-main"));
+  expect(layout).not.toHaveClass("viewing");
+
+  // The first notice is already open behind the list, with its own cards.
+  await list.findByText("19 Dec 2026");
+  await user.click(list.getByRole("button", { name: /Open page 2/ }));
+  expect(layout).toHaveClass("viewing");
+  expect(notice.getByText("Exam schedule, initial page 2")).toBeVisible();
+  expect(await notice.findByText("Read the table as cards")).toBeVisible();
+
+  await user.click(notice.getByRole("button", { name: /Back/ }));
+  await waitFor(() => expect(layout).not.toHaveClass("viewing"));
+  expect(list.getByText("19 Dec 2026")).toBeVisible();
+});

@@ -25,6 +25,15 @@ function formatDate(value) {
   });
 }
 
+// Must match the breakpoint in demo.css.
+function isNarrow() {
+  return window.matchMedia?.("(max-width: 767px)").matches ?? false;
+}
+
+function hasNoticeHash() {
+  return new URLSearchParams(window.location.hash.slice(1)).has("notice");
+}
+
 export default function App() {
   const [notices, setNotices] = useState(null);
   const [comparePairs, setComparePairs] = useState([]);
@@ -42,8 +51,8 @@ export default function App() {
   const [dates, setDates] = useState({ from: "", to: "" });
   // Only the answer to the latest search is shown.
   const latestSearch = useRef(0);
-  const main = useRef(null);
-  const viewer = useRef(null);
+  // Only matters on narrow screens, where the list and the viewer take turns.
+  const [viewing, setViewing] = useState(hasNoticeHash);
 
   useEffect(() => {
     loadNotices().then((loaded) => {
@@ -65,6 +74,13 @@ export default function App() {
       const { signal } = (pending = new AbortController());
       const hash = window.location.hash;
       const previousNavigation = navigation.current;
+      const linked = hasNoticeHash();
+      // A phone starts on the list, so don't put the default notice in the URL.
+      const showList = !linked && isNarrow();
+      if (showList) {
+        setViewing(false);
+        if (navigation.current) return;
+      }
       const selection = await readNoticeHash(hash, notices, searchable, signal);
       if (
         signal.aborted ||
@@ -73,12 +89,13 @@ export default function App() {
       )
         return;
 
-      if (selection) {
+      if (selection && !showList) {
         const nextHash = noticeHash(selection.notice, selection.page);
         if (nextHash !== hash) window.history.replaceState(window.history.state, "", nextHash);
         activeHash.current = nextHash;
       }
       setOpen(selection && { ...selection, navigation: ++navigation.current });
+      setViewing(linked);
     }
 
     restoreNotice();
@@ -89,12 +106,11 @@ export default function App() {
     };
   }, [notices, searchable]);
 
-  function openNotice(notice, page, target = viewer) {
-    // On a narrow screen the notice is below the list.
-    target.current?.scrollIntoView?.({ block: "start" });
+  function openNotice(notice, page) {
     const hash = noticeHash(notice, page);
+    setViewing(true);
     if (hash === window.location.hash && hash === activeHash.current) return;
-    if (hash !== window.location.hash) window.history.pushState(null, "", hash);
+    if (hash !== window.location.hash) window.history.pushState({ fromList: true }, "", hash);
     activeHash.current = hash;
     setOpen({ notice, page, navigation: ++navigation.current });
   }
@@ -107,6 +123,22 @@ export default function App() {
     // Keep the current link shareable without adding a Back entry per page scrolled.
     window.history.replaceState(window.history.state, "", hash);
     activeHash.current = hash;
+  }
+
+  function backToList() {
+    if (compare) {
+      setCompare(null);
+      setViewing(false);
+      return;
+    }
+    if (window.history.state?.fromList) {
+      window.history.back();
+      return;
+    }
+    // Opened from a shared link, so there is no list entry to go back to.
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    activeHash.current = null;
+    setViewing(false);
   }
 
   async function runSearch(range) {
@@ -150,7 +182,7 @@ export default function App() {
   }
 
   return (
-    <div className="demo">
+    <div className={viewing ? "demo viewing" : "demo"}>
       <aside className="demo-sidebar">
         <h1>Notices</h1>
 
@@ -227,7 +259,7 @@ export default function App() {
                     }
                     onClick={() => {
                       setCompare(null);
-                      openNotice(notice, 1, main);
+                      openNotice(notice, 1);
                     }}
                   >
                     <PdfThumbnail
@@ -259,7 +291,10 @@ export default function App() {
                     className={
                       compare && compare.id === pair.id ? "demo-notice selected" : "demo-notice"
                     }
-                    onClick={() => setCompare(pair)}
+                    onClick={() => {
+                      setCompare(pair);
+                      setViewing(true);
+                    }}
                   >
                     <span>
                       <strong>{pair.label}</strong>
@@ -306,14 +341,15 @@ export default function App() {
               <button
                 type="button"
                 disabled={!pickOld || !pickNew}
-                onClick={() =>
+                onClick={() => {
                   setCompare({
                     id: `custom-${pickOld}-${pickNew}`,
                     label: "Custom comparison",
                     oldFile: pickOld.replace(/^\/+/, ""),
                     newFile: pickNew.replace(/^\/+/, ""),
-                  })
-                }
+                  });
+                  setViewing(true);
+                }}
               >
                 Compare
               </button>
@@ -322,7 +358,10 @@ export default function App() {
         )}
       </aside>
 
-      <main className="demo-main" ref={main}>
+      <main className="demo-main">
+        <button type="button" className="demo-link demo-back" onClick={backToList}>
+          ← Back
+        </button>
         {compare ? (
           <PdfCompare
             key={compare.id}
@@ -330,6 +369,7 @@ export default function App() {
             newUrl={`/${compare.newFile}`}
             oldTitle={`${compare.label} — Old`}
             newTitle={`${compare.label} — New`}
+            className="demo-viewer"
           />
         ) : (
           <>
@@ -340,7 +380,7 @@ export default function App() {
                 onOpenPage={(page) => openNotice(open.notice, page)}
               />
             )}
-            <div className="demo-viewer" ref={viewer}>
+            <div className="demo-viewer">
               {open ? (
                 <PdfViewer
                   key={open.navigation}

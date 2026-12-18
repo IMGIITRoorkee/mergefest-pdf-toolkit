@@ -56,6 +56,30 @@ function readScroll(el) {
   return { scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
 }
 
+function DownloadProgress({ progress }) {
+  const known = progress.percent !== null;
+  const text = known ? `Downloading… ${progress.percent}%` : `Downloaded ${progress.mb} MB`;
+  return (
+    <div className="ptk-message">
+      <div
+        className="ptk-progress"
+        role="progressbar"
+        aria-label="Downloading the PDF"
+        aria-valuemin={known ? 0 : undefined}
+        aria-valuemax={known ? 100 : undefined}
+        aria-valuenow={known ? progress.percent : undefined}
+        aria-valuetext={text}
+      >
+        <div
+          className={known ? "ptk-progress-bar" : "ptk-progress-bar ptk-progress-unknown"}
+          style={known ? { width: `${progress.percent}%` } : undefined}
+        />
+      </div>
+      <div aria-hidden="true">{text}</div>
+    </div>
+  );
+}
+
 function Viewer({
   url,
   title,
@@ -69,7 +93,7 @@ function Viewer({
   style,
   regionLabel = "Pages",
 }) {
-  const { pdf, error } = useDocument(url);
+  const { pdf, error, progress, retry } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
@@ -249,13 +273,22 @@ function Viewer({
 
   let content;
   if (error) {
+    const missingWorker = isMissingWorkerError(error);
     content = (
-      <div className="ptk-message" role="alert">
-        {isMissingWorkerError(error)
-          ? MISSING_WORKER_MESSAGE
-          : `Couldn't open this PDF. ${error.message}`}
+      <div className="ptk-message">
+        <div role="alert">
+          {missingWorker ? MISSING_WORKER_MESSAGE : `Couldn't open this PDF. ${error.message}`}
+        </div>
+        {/* Trying again can't fix a missing worker setting, so no button for that. */}
+        {!missingWorker && (
+          <button type="button" className="ptk-button ptk-retry" onClick={retry}>
+            Try again
+          </button>
+        )}
       </div>
     );
+  } else if (progress) {
+    content = <DownloadProgress progress={progress} />;
   } else if (layout.length === 0) {
     content = <div className="ptk-message">Loading…</div>;
   } else {
