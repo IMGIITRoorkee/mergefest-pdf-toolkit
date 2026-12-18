@@ -270,6 +270,8 @@ export default function App() {
                       <span className="demo-meta">
                         {formatDate(notice.uploadedAt)} · {notice.pageCount} page
                         {notice.pageCount === 1 ? "" : "s"}
+                      </span>
+                    </span>
                   </button>
                 </li>
               ))}
