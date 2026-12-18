@@ -27,7 +27,6 @@ export default function Toolbar({
   onNext,
   onZoomIn,
   onZoomOut,
-  onFitPage,
   onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
@@ -98,19 +97,6 @@ export default function Toolbar({
           </svg>
         </button>
       </div>
-
-      <button
-        type="button"
-        className="ptk-button"
-        onClick={onFitPage}
-        disabled={!ready}
-        aria-label="Fit page"
-        title="Fit page"
-      >
-        <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-          <path d="M4 3h16v18H4zM9 8H7v2M15 8h2v2M7 14v2h2M17 14v2h-2" />
-        </svg>
-      </button>
 
       {canFullscreen && (
         <button

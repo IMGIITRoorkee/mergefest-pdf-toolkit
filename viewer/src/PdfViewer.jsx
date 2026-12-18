@@ -4,7 +4,6 @@ import {
   captureAnchor,
   contentSize,
   currentPage,
-  fitPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
@@ -65,7 +64,6 @@ function Viewer({
   const firstPage = useRef(initialPage);
   const alignInitialPage = useRef(initialPage > 1);
   const committed = useRef(null);
-  const pendingFitPageRef = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
@@ -253,26 +251,6 @@ function Viewer({
     setZoom({ origin, scale: zoomStep(activeScale, next, origin) });
   }
 
-  function handleFitPage() {
-    const el = scrollRef.current;
-    if (!el || !pageSizes?.length || !activeScale) return;
-
-    recordScroll(el);
-    const targetPage = currentPage(layout, el.scrollTop, viewHeight);
-    const size = pageSizes[targetPage - 1];
-    if (!size) return;
-
-    const scale = fitPage(size.width, size.height, viewWidth, viewHeight);
-    if (scale === activeScale) {
-      scrollToPage(targetPage);
-      return;
-    }
-
-    pendingFitPageRef.current = targetPage;
-    const origin = zoom?.origin ?? activeScale;
-    setZoom({ origin, scale });
-  }
-
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !layout.length) return;
@@ -287,14 +265,8 @@ function Viewer({
       return;
 
     let anchor = null;
-    const pendingFitPage = pendingFitPageRef.current;
 
-    if (pendingFitPage) {
-      const target = Math.min(Math.max(pendingFitPage, 1), layout.length);
-      el.scrollTop = layout[target - 1].top - PAGE_GAP;
-      changePage(target);
-      pendingFitPageRef.current = null;
-    } else if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
+    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -400,7 +372,6 @@ function Viewer({
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
-        onFitPage={handleFitPage}
         onToggleFullscreen={toggleFullscreen}
       />
 

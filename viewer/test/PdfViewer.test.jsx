@@ -125,29 +125,6 @@ describe("PdfViewer", () => {
     expect(screen.getByText("1 / 3")).toBeInTheDocument();
   });
 
-  it("scrolls the current page to the top when fitting the page", async () => {
-    const user = userEvent.setup();
-    render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
-
-    const scroller = document.querySelector(".ptk-scroll");
-    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
-
-    await user.click(screen.getByLabelText("Fit page"));
-
-    await waitFor(() => {
-      const page = screen.getByLabelText("Page 2");
-      const scale = parseFloat(page.style.width) / PAGE.width;
-      const pages = Array.from({ length: 3 }, () => ({
-        width: PAGE.width,
-        height: PAGE.height,
-      }));
-      const expected = layoutPages(pages, scale);
-      expect(scroller.scrollTop).toBe(expected[1].top - PAGE_GAP);
-    });
-  });
-
   it("zooms in and out in steps", async () => {
     const user = userEvent.setup();
     render(<PdfViewer url="/notice.pdf" />);
@@ -168,7 +145,7 @@ describe("PdfViewer", () => {
     const download = await screen.findByText("Download");
     expect(download).toHaveAttribute("href", "/notice.pdf");
     expect(download).toHaveAttribute("download", "");
-    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(6);
+    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(5);
     expect(download.querySelector("svg")).toHaveClass("ptk-icon");
   });
 
