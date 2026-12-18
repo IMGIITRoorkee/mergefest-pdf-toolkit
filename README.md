@@ -48,6 +48,8 @@ urlpatterns = [
 
 Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text and a small first-page thumbnail are generated when a PDF is added. After changing the extraction code, run `python manage.py reindex` to rebuild both.
 
+A document's PDF is deleted from storage when the document is deleted, or when its file is replaced, once the database transaction commits and only if no other document uses the same file. `python manage.py unused_pdfs` lists PDFs under `pdf_toolkit/` that no document uses, such as ones left behind before this was added, and deletes them with `--delete`. Other files there, like thumbnails, are never listed or deleted. It leaves out files changed in the last hour, which may still be uploading; change that with `--min-age MINUTES`.
+
 | Endpoint | Returns |
 | --- | --- |
 | `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
