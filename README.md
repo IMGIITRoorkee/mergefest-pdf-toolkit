@@ -36,6 +36,9 @@ INSTALLED_APPS = [
 # Only logged-in users can use the API. Off by default.
 PDF_TOOLKIT_LOGIN_REQUIRED = True
 
+# The largest PDF the admin and add_pdfs accept, in MB. 25 by default.
+PDF_TOOLKIT_MAX_UPLOAD_MB = 25
+
 # urls.py
 urlpatterns = [
     # ...
