@@ -8,6 +8,8 @@ from django.utils import timezone
 
 BEFORE = [("pdf_toolkit", "0001_initial")]
 AFTER = [("pdf_toolkit", "0002_page_source")]
+STATUS_BEFORE = [("pdf_toolkit", "0002_document_extraction_status_and_more")]
+LATEST = [("pdf_toolkit", "0003_populate_extraction_status")]
 
 
 def migrate(targets):
@@ -56,3 +58,54 @@ def test_existing_pages_and_documents_get_sensible_values():
         "never": "",
         "gone": "",
     }
+
+
+@pytest.mark.django_db(transaction=True)
+def test_extraction_status_backfill_preserves_existing_data():
+    try:
+        apps = migrate(STATUS_BEFORE)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        Page = apps.get_model("pdf_toolkit", "Page")
+
+        def add(title, content, **fields):
+            document = Document(title=title, page_count=1, **fields)
+            document.file.save(f"{title}.pdf", ContentFile(content), save=True)
+            Page.objects.create(
+                document=document,
+                number=1,
+                text=f"{title} page text",
+                source="pdf",
+            )
+            return document
+
+        now = timezone.now()
+        add("completed", b"completed file", indexed_at=now, index_error="")
+        add("failed", b"failed file", indexed_at=now, index_error="Broken")
+        add("waiting", b"waiting file")
+
+        apps = migrate(LATEST)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        Page = apps.get_model("pdf_toolkit", "Page")
+
+        assert dict(Document.objects.values_list("title", "extraction_status")) == {
+            "completed": "done",
+            "failed": "failed",
+            "waiting": "waiting",
+        }
+        assert dict(Document.objects.values_list("title", "page_count")) == {
+            "completed": 1,
+            "failed": 1,
+            "waiting": 1,
+        }
+        assert dict(Document.objects.values_list("title", "index_error")) == {
+            "completed": "",
+            "failed": "Broken",
+            "waiting": "",
+        }
+        assert dict(Page.objects.values_list("document__title", "text")) == {
+            "completed": "completed page text",
+            "failed": "failed page text",
+            "waiting": "waiting page text",
+        }
+    finally:
+        migrate(LATEST)

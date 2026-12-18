@@ -183,6 +183,34 @@ def test_stale_task_does_not_overwrite_newer_upload(db):
     assert doc.pages.count() == 1
 
 
+def test_stale_task_does_not_modify_newer_completed_extraction(db, add_sample, monkeypatch):
+    doc = add_sample("library-rules.pdf")
+    doc.extraction_version = 2
+    doc.extraction_status = Document.ExtractionStatus.DONE
+    doc.index_error = "Preserve existing error state"
+    doc.save(update_fields=["extraction_version", "extraction_status", "index_error"])
+    existing_pages = list(doc.pages.values_list("number", "text", "source", "error"))
+    existing_page_count = doc.page_count
+    existing_index_error = doc.index_error
+    extract_calls = []
+
+    def fake_extract(_pdf_bytes):
+        extract_calls.append(True)
+        pytest.fail("A stale task must not perform extraction")
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", fake_extract)
+
+    assert tasks.index_document_task(doc.pk, expected_version=1) is False
+    doc.refresh_from_db()
+
+    assert extract_calls == []
+    assert doc.extraction_version == 2
+    assert doc.extraction_status == Document.ExtractionStatus.DONE
+    assert doc.page_count == existing_page_count
+    assert doc.index_error == existing_index_error
+    assert list(doc.pages.values_list("number", "text", "source", "error")) == existing_pages
+
+
 def test_stale_task_discarded_if_version_changes_mid_extraction(db, monkeypatch):
     doc = Document(title="Race condition")
     with (SAMPLES / "library-rules.pdf").open("rb") as f:
@@ -254,7 +282,11 @@ def test_admin_upload_queues_when_celery_enabled(
 
 @pytest.mark.parametrize(
     "old_status",
-    [Document.ExtractionStatus.BEING_READ, Document.ExtractionStatus.FAILED],
+    [
+        Document.ExtractionStatus.BEING_READ,
+        Document.ExtractionStatus.FAILED,
+        Document.ExtractionStatus.DONE,
+    ],
 )
 def test_admin_reindex_action_queues_when_celery_enabled(
     admin_client,
