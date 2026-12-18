@@ -76,7 +76,7 @@ app.autodiscover_tasks()
 
 In the Django admin, each document's extraction status is shown as **Waiting**, **Being read**, **Done**, or **Failed**. If a worker dies and leaves a document stuck in **Being read**, select it and run the **Extract the text again** admin action.
 
-If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, scheduling extraction raises `ImproperlyConfigured`. If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
+If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's system check (`pdf_toolkit.E001`) fails at startup (and scheduling extraction raises `ImproperlyConfigured` if checks are bypassed). If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
 
 ## Using the viewer
 

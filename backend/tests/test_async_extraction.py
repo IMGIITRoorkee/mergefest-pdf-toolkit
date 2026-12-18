@@ -2,6 +2,7 @@ import sys
 from unittest.mock import MagicMock
 
 import pytest
+from django.core.checks import Error, run_checks
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files import File
 from django.core.files.base import ContentFile
@@ -274,3 +275,35 @@ def test_real_celery_eager_mode_extracts_on_commit(
     assert doc.extraction_status == Document.ExtractionStatus.DONE
     assert doc.extraction_version == 1
     assert doc.pages.count() == 1
+
+
+def test_celery_system_check_passes_when_setting_unset_or_false(settings, monkeypatch):
+    monkeypatch.setattr("pdf_toolkit.checks.importlib.util.find_spec", lambda _name: None)
+
+    if hasattr(settings, "PDF_TOOLKIT_USE_CELERY"):
+        delattr(settings, "PDF_TOOLKIT_USE_CELERY")
+    assert run_checks() == []
+
+    settings.PDF_TOOLKIT_USE_CELERY = False
+    assert run_checks() == []
+
+
+def test_celery_system_check_fails_when_enabled_without_celery(settings, monkeypatch):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    monkeypatch.setattr("pdf_toolkit.checks.importlib.util.find_spec", lambda _name: None)
+
+    errors = run_checks()
+    assert len(errors) == 1
+    assert isinstance(errors[0], Error)
+    assert errors[0].id == "pdf_toolkit.E001"
+    assert 'pip install "django-pdf-toolkit[celery]"' in errors[0].hint
+
+
+def test_celery_system_check_passes_when_enabled_with_celery(settings, monkeypatch):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    monkeypatch.setattr(
+        "pdf_toolkit.checks.importlib.util.find_spec",
+        lambda name: object() if name == "celery" else None,
+    )
+
+    assert run_checks() == []
