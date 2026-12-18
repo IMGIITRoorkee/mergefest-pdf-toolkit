@@ -1,3 +1,4 @@
+
 import React, { useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
@@ -20,6 +21,7 @@ export default function PdfPage({
   style,
   onDrawn,
   onError,
+  onNavigate,
   decorative = false,
 }) {
   const canvasRef = useRef(null);
@@ -28,6 +30,7 @@ export default function PdfPage({
   const drawnAt = useRef(null);
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
+  const [annotations, setAnnotations] = useState([]);
   const [failed, setFailed] = useState(false);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
@@ -46,31 +49,27 @@ export default function PdfPage({
 
     let cancelled = false;
     let task = null;
-    pdf
-      .getPage(number)
-      .then((page) => {
-        if (cancelled) return undefined;
-        // Draw at the screen's real pixel density (capped so mobile browsers
-        // don't drop huge canvases). CSS then scales it to width x height.
-        const viewport = page.getViewport({ scale: scale * baseRatio });
-        const canvas = canvasRef.current;
-        // Resizing clears the canvas, so invalidate drawnAt immediately in
-        // case this render is cancelled before it finishes (e.g. zoom back).
-        drawnAt.current = null;
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        task = page.render({ canvas, viewport });
-        return task.promise.then(() => {
-          drawnAt.current = drawKey;
-          if (!cancelled) onDrawn?.();
-        });
-      })
-      .catch((error) => {
-        if (!cancelled && error.name !== "RenderingCancelledException") {
-          setFailed(true);
-          onError?.();
-        }
+
+    pdf.getPage(number).then((page) => {
+      if (cancelled) return undefined;
+
+      const viewport = page.getViewport({ scale: scale * baseRatio });
+      const canvas = canvasRef.current;
+      drawnAt.current = null;
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      task = page.render({ canvas, viewport });
+
+      return task.promise.then(() => {
+        drawnAt.current = drawKey;
+        if (!cancelled) onDrawn?.();
       });
+    }).catch((error) => {
+      if (!cancelled && error.name !== "RenderingCancelledException") {
+        setFailed(true);
+        onError?.();
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -80,6 +79,7 @@ export default function PdfPage({
 
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
+
     if (!visible || !overCap || !tile) {
       releaseCanvas(tileCanvas);
       tileDrawnAt.current = null;
@@ -88,35 +88,44 @@ export default function PdfPage({
 
     const tileRatio = cappedPixelRatio(tile.width, tile.height, ratio);
     const tileKey = `${scale}:${tile.left}:${tile.top}:${tile.width}:${tile.height}:${tileRatio}`;
+
     if (tileDrawnAt.current === tileKey) return undefined;
 
     let cancelled = false;
     let task = null;
-    // Hide the stale overlay while redrawing so the base canvas shows cleanly
-    // underneath, and invalidate tileDrawnAt so scrolling back redraws it.
+
     tileDrawnAt.current = null;
     if (tileCanvas) tileCanvas.style.visibility = "hidden";
 
-    pdf
-      .getPage(number)
-      .then((page) => {
-        if (cancelled || !tileCanvasRef.current) return undefined;
-        const canvas = tileCanvasRef.current;
-        const viewport = page.getViewport({ scale: scale * tileRatio });
-        canvas.width = Math.floor(tile.width * tileRatio);
-        canvas.height = Math.floor(tile.height * tileRatio);
-        const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
-        task = page.render({ canvas, viewport, transform });
-        return task.promise.then(() => {
-          tileDrawnAt.current = tileKey;
-          if (!cancelled) canvas.style.visibility = "visible";
-        });
-      })
-      .catch((error) => {
-        if (!cancelled && error.name !== "RenderingCancelledException") {
-          setFailed(true);
-        }
+    pdf.getPage(number).then((page) => {
+      if (cancelled || !tileCanvasRef.current) return undefined;
+
+      const canvas = tileCanvasRef.current;
+      const viewport = page.getViewport({ scale: scale * tileRatio });
+
+      canvas.width = Math.floor(tile.width * tileRatio);
+      canvas.height = Math.floor(tile.height * tileRatio);
+
+      const transform = [
+        1,
+        0,
+        0,
+        1,
+        -tile.left * tileRatio || 0,
+        -tile.top * tileRatio || 0,
+      ];
+
+      task = page.render({ canvas, viewport, transform });
+
+      return task.promise.then(() => {
+        tileDrawnAt.current = tileKey;
+        if (!cancelled) canvas.style.visibility = "visible";
       });
+    }).catch((error) => {
+      if (!cancelled && error.name !== "RenderingCancelledException") {
+        setFailed(true);
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -129,33 +138,88 @@ export default function PdfPage({
 
     let cancelled = false;
     let task = null;
-    pdf
-      .getPage(number)
-      .then((page) => {
-        if (cancelled) return undefined;
-        const container = textLayerRef.current;
-        if (!container) return undefined;
-        container.replaceChildren();
-        container.style.setProperty("--total-scale-factor", String(scale));
-        const viewport = page.getViewport({ scale });
-        const textContentSource = page.streamTextContent();
-        task = renderTextLayer({ textContentSource, container, viewport });
-        return task.promise.then(() => {
-          textBuiltAt.current = scale;
-        });
-      })
-      .catch((error) => {
-        if (!cancelled && error.name !== "AbortException") {
-          setFailed(true);
-          onError?.();
-        }
+
+    pdf.getPage(number).then((page) => {
+      if (cancelled) return undefined;
+
+      const container = textLayerRef.current;
+      if (!container) return undefined;
+
+      container.replaceChildren();
+      container.style.setProperty("--total-scale-factor", String(scale));
+
+      const viewport = page.getViewport({ scale });
+
+      task = renderTextLayer({
+        textContentSource: page.streamTextContent(),
+        container,
+        viewport,
       });
+
+      return task.promise.then(() => {
+        textBuiltAt.current = scale;
+      });
+    }).catch((error) => {
+      if (!cancelled && error.name !== "AbortException") {
+        setFailed(true);
+        onError?.();
+      }
+    });
 
     return () => {
       cancelled = true;
       if (task) task.cancel();
     };
   }, [pdf, number, scale, visible, decorative, onError]);
+
+  // Load PDF link annotations and position them over the page.
+  useEffect(() => {
+  if (!visible || decorative) {
+    return undefined;
+  }
+
+    let cancelled = false;
+
+    pdf.getPage(number).then(async (page) => {
+      const items =
+        typeof page.getAnnotations === "function"
+          ? await page.getAnnotations({ intent: "display" })
+          : [];
+
+      if (cancelled) return;
+
+      const viewport = page.getViewport({ scale });
+
+      const links = items
+        .filter((item) => item.subtype === "Link" && item.rect)
+        .map((item) => {
+          const rect = viewport.convertToViewportRectangle(item.rect);
+
+          return {
+            id: item.id,
+            url: item.url,
+            dest: item.dest,
+            action: item.action,
+            title: item.title,
+            style: {
+              position: "absolute",
+              left: Math.min(rect[0], rect[2]),
+              top: Math.min(rect[1], rect[3]),
+              width: Math.abs(rect[2] - rect[0]),
+              height: Math.abs(rect[3] - rect[1]),
+            },
+          };
+        });
+
+      if (!cancelled) setAnnotations(links);
+    }).catch(() => {
+      if (!cancelled) setAnnotations([]);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, number, scale, visible, decorative]);
 
   return (
     <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
@@ -166,6 +230,7 @@ export default function PdfPage({
         aria-label={decorative ? undefined : `Page ${number}`}
         aria-hidden={decorative || undefined}
       />
+
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}
@@ -180,8 +245,39 @@ export default function PdfPage({
           }}
         />
       )}
+
       <div ref={textLayerRef} className="textLayer" />
-      {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
+
+      {!decorative && annotations.map((annotation, index) => {
+        const internal = Boolean(annotation.dest || annotation.action);
+
+        return (
+          <a
+            key={annotation.id || index}
+            className="ptk-pdf-link"
+            style={annotation.style}
+            href={annotation.url || "#"}
+            target={annotation.url ? "_blank" : undefined}
+            rel={annotation.url ? "noopener noreferrer" : undefined}
+            aria-label={
+              annotation.title ||
+              (internal ? "Internal PDF link" : "External PDF link")
+            }
+            onClick={(event) => {
+              if (internal) {
+                event.preventDefault();
+                onNavigate?.(annotation.dest, annotation.action);
+              }
+            }}
+          />
+        );
+      })}
+
+      {failed && (
+        <span className="ptk-page-error">
+          This page couldn&apos;t be shown.
+        </span>
+      )}
     </div>
   );
 }
