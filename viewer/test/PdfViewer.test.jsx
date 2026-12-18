@@ -140,11 +140,13 @@ describe("PdfViewer", () => {
   });
 
   it("links to the file for download", async () => {
-    render(<PdfViewer url="/notice.pdf" />);
+    const { container } = render(<PdfViewer url="/notice.pdf" />);
 
-    const link = await screen.findByText("Download");
-    expect(link).toHaveAttribute("href", "/notice.pdf");
-    expect(link).toHaveAttribute("download", "");
+    const download = await screen.findByText("Download");
+    expect(download).toHaveAttribute("href", "/notice.pdf");
+    expect(download).toHaveAttribute("download", "");
+    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(5);
+    expect(download.querySelector("svg")).toHaveClass("ptk-icon");
   });
 
   it("uses fileName for the downloaded file and replaces invalid characters", async () => {
