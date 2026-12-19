@@ -86,6 +86,7 @@ function DownloadProgress({ progress }) {
 
 function Viewer({
   url,
+  document: externalDocument,
   title,
   fileName,
   initialPage = 1,
@@ -97,7 +98,8 @@ function Viewer({
   style,
   regionLabel = "Pages",
 }) {
-  const { pdf, error, progress, retry } = useDocument(url);
+  const ownDocument = useDocument(externalDocument ? null : url);
+  const { pdf, error, progress, retry } = externalDocument || ownDocument;
   const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
