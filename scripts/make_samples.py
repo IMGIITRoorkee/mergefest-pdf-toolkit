@@ -23,6 +23,7 @@ import pikepdf
 from fpdf import FPDF
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.rl_accel import fp_str
 from reportlab.pdfgen.canvas import Canvas
 
 OUT = Path(__file__).resolve().parent.parent / "samples"
@@ -619,6 +620,35 @@ def form_page(c, page, pages, heading):
     c.setFont("Helvetica", 11)
 
 
+def circle_arcs(size, r, arcs=(0, 1, 2, 3), rotated=False):
+    """reportlab's AcroForm.circleArcStream, without its size / 20 scaling.
+
+    reportlab draws a radio button's circles scaled by size / 20, so they're
+    only right at its default size of 20. A 14pt button's come out at 70%, in
+    the lower-left corner, on top of the full-size circle forceBorder draws on
+    the page: readers that show both draw two circles that don't line up. This
+    draws them full size, around the button's centre.
+    """
+    centre = fp_str(size / 2)
+    k = fp_str(0.55231 * r)
+    r = fp_str(r)
+    # Each quarter circle: where it starts, then its Bézier curve.
+    quarters = [
+        (f"{r} 0", f"{r} {k} {k} {r} 0 {r}"),
+        (f"0 {r}", f"-{k} {r} -{r} {k} -{r} 0"),
+        (f"-{r} 0", f"-{r} -{k} -{k} -{r} 0 -{r}"),
+        (f"0 -{r}", f"{k} -{r} {r} -{k} {r} 0"),
+    ]
+    turn = "0.7071 0.7071 -0.7071 0.7071" if rotated else "1 0 0 1"
+    ops = [f"{turn} {centre} {centre} cm"]
+    for quarter, (start, curve) in enumerate(quarters):
+        if quarter in arcs:
+            if len(ops) == 1:
+                ops.append(f"{start} m")
+            ops.append(f"{curve} c")
+    return "\n".join(ops)
+
+
 def fillable_form():
     """A form with fields, to fill in with the viewer's fillable prop.
 
@@ -636,6 +666,7 @@ def fillable_form():
     c.setTitle(title)
     c.setCreator("scripts/make_samples.py")
     form = c.acroForm
+    form.circleArcStream = circle_arcs
     box = {"borderWidth": 1, "forceBorder": True}
 
     def text(field, tooltip, y, width=300, height=20, flags=""):

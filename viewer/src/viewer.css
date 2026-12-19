@@ -484,6 +484,29 @@
   display: block;
 }
 
+/* PDF.js keeps 2px of a text field or dropdown for a border it shows on hover
+   and focus, and that doesn't shrink with the page. On a phone, or zoomed
+   out, that left less room than a line of text, and its bottom was cut off.
+   Show hover and focus with outlines, which take no room. */
+.ptk-page
+  .annotationLayer
+  :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select) {
+  border-width: 0;
+  padding-block: 0;
+}
+
+.ptk-page
+  .annotationLayer
+  :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select):hover {
+  outline: 2px solid var(--input-hover-border-color);
+}
+
+.ptk-page
+  .annotationLayer
+  :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select):focus {
+  outline: 2px solid var(--input-focus-border-color);
+}
+
 /* Text and ticks added in Fill in mode. The layer sits under the fields, so
    clicks on a field reach it, and takes clicks elsewhere only in the mode. */
 .ptk-fill-layer {

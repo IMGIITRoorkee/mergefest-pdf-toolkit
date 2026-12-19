@@ -10,7 +10,7 @@
 //   portrait, a landscape and a rotated page.
 import { within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { decodePDFRawStream, PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { newItem } from "../src/forms/added.js";
@@ -36,6 +36,50 @@ beforeAll(async () => {
 });
 
 const getShaper = async () => shaper;
+
+// The box a drawing reaches, [left, bottom, right, top], from its moves, lines,
+// curves and rectangles. The sample's drawings only move their origin with
+// cm, inside q … Q. A circle's curve points reach exactly as far as it does.
+function drawnBox(content) {
+  const saved = [];
+  let [x0, y0] = [0, 0];
+  let operands = [];
+  const xs = [];
+  const ys = [];
+  for (const token of content.split(/\s+/).filter(Boolean)) {
+    if (/^-?[\d.]+$/.test(token)) {
+      operands.push(Number(token));
+      continue;
+    }
+    if (token === "q") saved.push([x0, y0]);
+    if (token === "Q") [x0, y0] = saved.pop();
+    if (token === "cm") [x0, y0] = [x0 + operands[4], y0 + operands[5]];
+    if (["m", "l", "c"].includes(token)) {
+      for (let i = 0; i < operands.length; i += 2) {
+        xs.push(x0 + operands[i]);
+        ys.push(y0 + operands[i + 1]);
+      }
+    }
+    if (token === "re") {
+      const [x, y, width, height] = operands;
+      xs.push(x0 + x, x0 + x + width);
+      ys.push(y0 + y, y0 + y + height);
+    }
+    operands = [];
+  }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+// Every drawing of a check box or radio button: normal, pressed and under the
+// mouse, each on and off.
+function drawings(widget) {
+  const streams = Object.values(widget.getAppearances() ?? {}).flatMap((look) =>
+    look instanceof PDFDict ? look.keys().map((state) => look.lookup(state)) : [look],
+  );
+  return streams.map((stream) =>
+    new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode()),
+  );
+}
 
 describe("the sample form with fields", () => {
   const original = read("../../samples/sports-kit-loan-form.pdf");
@@ -120,6 +164,46 @@ describe("the sample form with fields", () => {
       expect.arrayContaining(["रवि कुमार", "Civil Engineering", "50", "12 गंगा भवन", "Roorkee"]),
     );
     expect(await drawn(2)).toEqual(expect.arrayContaining(["रवि कुमार"]));
+  });
+
+  it("draws its check box and radio buttons filling their boxes, as the page outlines them", async () => {
+    const form = (await PDFDocument.load(original)).getForm();
+    for (const field of [form.getCheckBox("agree"), form.getRadioGroup("programme")]) {
+      for (const widget of field.acroField.getWidgets()) {
+        const { width, height } = widget.getRectangle();
+        const all = drawings(widget);
+        expect(all.length).toBeGreaterThanOrEqual(6);
+        // Each starts with its background, which fills the box. reportlab drew
+        // the radio buttons' at 70%, in the lower-left corner, so the page's
+        // full-size circle showed around them: two circles.
+        for (const drawing of all) {
+          const [left, bottom, right, top] = drawnBox(drawing);
+          expect(left).toBeCloseTo(0);
+          expect(bottom).toBeCloseTo(0);
+          expect(right).toBeCloseTo(width);
+          expect(top).toBeCloseTo(height);
+        }
+      }
+    }
+  });
+
+  it("shows its check box and radio buttons without a square around them", async () => {
+    const {
+      pages: [first],
+    } = await showForm();
+    const border = (field) => field.closest("section").style.borderWidth;
+
+    // Their own drawing has their border. PDF.js would add a square of its own.
+    expect(border(first.getByRole("radio", { name: "Programme: Postgraduate" }))).toMatch(/^0/);
+    expect(
+      border(
+        first.getByRole("checkbox", {
+          name: "I will return the kit within 7 days, as I received it",
+        }),
+      ),
+    ).toMatch(/^0/);
+    // Other fields keep theirs.
+    expect(border(first.getByRole("textbox", { name: "Department" }))).toBe("1px");
   });
 
   it("loses its scripts in the copy", async () => {

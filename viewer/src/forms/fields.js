@@ -83,6 +83,12 @@ export async function showFields(
   const annotations = (await page.getAnnotations({ intent: "display" }))
     .filter((annotation) => annotation.annotationType === pdfjs.AnnotationType.WIDGET)
     .map((annotation) => {
+      if (annotation.checkBox || annotation.radioButton) {
+        // The form's own drawing of these has their border (round, for most
+        // radio buttons). PDF.js would add a square one around it, which no
+        // other reader draws.
+        return { ...annotation, borderColor: null };
+      }
       if (!isWorkedOut(annotation)) return annotation;
       workedOut.add(annotation.id);
       // An ordinary field to type in, not read-only, and not drawn as a picture.

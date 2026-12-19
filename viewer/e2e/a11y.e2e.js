@@ -352,5 +352,40 @@ test.describe("the sample forms", () => {
     }) => {
       await writeOnFlatForm(page, "tap");
     });
+
+    test("the chosen kit and typed text fit in their fields at every zoom", async ({ page }) => {
+      await openNotice(page, sampleForm("sports-kit-loan-form.pdf"));
+      const kit = page.getByRole("combobox", { name: "Kit" });
+      await expect(kit).toHaveValue("Football");
+      const department = page.getByRole("textbox", { name: "Department" });
+      await department.fill("Civil Engineering");
+      await department.blur();
+      // The room inside a field, less the height of a line of its text.
+      const spare = (field) =>
+        field.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const context = document.createElement("canvas").getContext("2d");
+          context.font = `${style.fontSize} ${style.fontFamily}`;
+          const text = context.measureText(element.value);
+          const room =
+            element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+          return room - (text.fontBoundingBoxAscent + text.fontBoundingBoxDescent);
+        });
+      const fits = async () => {
+        for (const field of [kit, department]) {
+          await expect.poll(() => spare(field)).toBeGreaterThanOrEqual(0);
+        }
+      };
+
+      // As the page opens, then each zoom out to the smallest and in to the largest.
+      await fits();
+      for (const name of ["Zoom out", "Zoom in"]) {
+        const zoom = page.getByRole("button", { name });
+        while (await zoom.isEnabled()) {
+          await zoom.click();
+          await fits();
+        }
+      }
+    });
   });
 });
