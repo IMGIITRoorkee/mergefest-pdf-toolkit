@@ -125,38 +125,64 @@ test("on a narrow screen the form footer is one short line that still says every
 test("on a narrow screen the toolbar, with the page box and Fill in, is one row", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
   const toolbar = page.locator(".ptk-viewer .ptk-toolbar");
-  // Every control's middle is at the same height, and none sticks out.
-  const oneRow = async () => {
-    const { middles, outside, overflow } = await toolbar.evaluate((bar) => {
+  // Every control's middle is at the same height, none sticks out, and there's
+  // room to spare for a font wider than the one used here: past the last
+  // control, plus what the title can give up by shrinking.
+  const oneRow = async (width) => {
+    await page.setViewportSize({ width, height: 640 });
+    const { middles, outside, overflow, room } = await toolbar.evaluate((bar) => {
       const edges = bar.getBoundingClientRect();
       const shown = [...bar.querySelectorAll("button, a, input")]
         .map((control) => control.getBoundingClientRect())
         .filter((box) => box.width > 0 && box.height > 0);
+      const title = bar.querySelector(".ptk-title");
+      const titleStyle = title && getComputedStyle(title);
+      const titleText = title
+        ? title.clientWidth -
+          parseFloat(titleStyle.paddingLeft) -
+          parseFloat(titleStyle.paddingRight)
+        : 0;
       return {
         middles: shown.map((box) => Math.round(box.top + box.height / 2)),
         outside: shown.filter((box) => box.left < edges.left || box.right > edges.right).length,
         overflow: bar.scrollWidth - bar.clientWidth,
+        room: edges.right - Math.max(...shown.map((box) => box.right)) + Math.max(0, titleText),
       };
     });
-    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
-    expect(outside).toBe(0);
-    expect(overflow).toBeLessThanOrEqual(0);
+    expect(Math.max(...middles) - Math.min(...middles), `${width}px`).toBeLessThanOrEqual(2);
+    expect(outside, `${width}px`).toBe(0);
+    expect(overflow, `${width}px`).toBeLessThanOrEqual(0);
+    expect(room, `${width}px`).toBeGreaterThanOrEqual(12);
   };
+  // The narrowest phone, and just past each width where the toolbar changes.
+  const widths = [320, 341, 381];
 
-  for (const file of ["tour-application-flat.pdf", "sports-kit-loan-form.pdf"]) {
-    await openNotice(
-      page,
-      samples.find((notice) => notice.file === file),
-    );
-    await expect(toolbar.getByRole("textbox", { name: "Page" })).toBeVisible();
-    const fillIn = toolbar.getByRole("button", { name: "Fill in" });
-    await expect(fillIn).toBeVisible();
-    await oneRow();
-    await fillIn.click();
-    await expect(fillIn).toHaveAttribute("aria-pressed", "true");
-    await oneRow();
+  // With the demo's own font, then the widest common sans-serif fonts, as a
+  // runner with other fonts might use.
+  for (const font of [null, 'Verdana, "DejaVu Sans", sans-serif']) {
+    for (const file of ["tour-application-flat.pdf", "sports-kit-loan-form.pdf"]) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await openNotice(
+        page,
+        samples.find((notice) => notice.file === file),
+      );
+      const pageBox = toolbar.getByRole("textbox", { name: "Page" });
+      await expect(pageBox).toBeVisible();
+      if (font) {
+        await page.addStyleTag({
+          content: `.ptk-toolbar, .ptk-toolbar * { font-family: ${font} !important; }`,
+        });
+        await expect(pageBox).toHaveCSS("font-family", font);
+      }
+      const fillIn = toolbar.getByRole("button", { name: "Fill in" });
+      await expect(fillIn).toBeVisible();
+      if ((await fillIn.getAttribute("aria-pressed")) === "true") await fillIn.click();
+      for (const width of widths) await oneRow(width);
+      await fillIn.click();
+      await expect(fillIn).toHaveAttribute("aria-pressed", "true");
+      for (const width of widths) await oneRow(width);
+    }
   }
 });
 

@@ -62,6 +62,9 @@ function PageBox({ page, pageCount, onGoToPage }) {
         aria-label="Page"
         aria-describedby={labelId}
         size={String(pageCount).length}
+        // viewer.css sizes the box from this, in digit widths, because the
+        // width `size` gives depends on the font's widest character.
+        style={{ "--ptk-page-digits": String(pageCount).length }}
         value={draft ?? String(page)}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setDraft(event.target.value)}

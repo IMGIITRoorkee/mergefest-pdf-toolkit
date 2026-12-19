@@ -91,9 +91,12 @@
   gap: 4px;
 }
 
-/* The page box: looks like the old "3 / 12" text until you click it. */
+/* The page box: looks like the old "3 / 12" text until you click it. As wide
+   as the page count's digits; the width the size attribute gives comes from
+   the font's average and widest characters, and changes a lot between fonts. */
 .ptk-page-input {
   box-sizing: content-box;
+  width: calc(var(--ptk-page-digits, 2) * 1ch);
   min-width: 1ch;
   padding: 2px 4px;
   border: 1px solid var(--ptk-border);
@@ -654,24 +657,39 @@ button.ptk-added-mark {
   white-space: nowrap;
 }
 
-/* A fillable viewer's toolbar has one more button, Fill in. On the narrowest
-   phones its buttons are a little narrower (still 40px tall), so Download
-   fits instead of being scrolled out of sight. With the page box there's no
-   room left for the title (it would show as one letter), so it's left out,
-   and the page box is a little narrower. */
+/* A fillable viewer's toolbar has one more button, Fill in. On phones its
+   buttons are a little narrower (still 40px tall), and so are the page box and
+   the toolbar's edges, so Download fits, with room to spare for a wider font
+   than ours, instead of being scrolled out of sight. The title takes what's
+   left and is the first thing to shrink; on the narrowest phones there's no
+   room for it (it would show as one letter), so it's left out. */
 @container ptk-viewer (max-width: 340px) {
+  .ptk-toolbar-fillable .ptk-title {
+    display: none;
+  }
+}
+
+@container ptk-viewer (max-width: 380px) {
+  .ptk-toolbar-fillable {
+    padding-inline: 2px;
+  }
+
   .ptk-toolbar-fillable .ptk-button {
     flex-basis: 36px;
     width: 36px;
     min-width: 36px;
   }
 
-  .ptk-toolbar-fillable .ptk-title {
-    display: none;
+  .ptk-toolbar-fillable .ptk-page-number {
+    padding: 0 1px;
   }
 
   .ptk-toolbar-fillable .ptk-page-input {
     padding-inline: 2px;
+  }
+
+  .ptk-toolbar-fillable .ptk-download {
+    margin-left: 0;
   }
 }
 
