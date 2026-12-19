@@ -281,9 +281,9 @@ function Viewer({
     // A wheel or touch scroll may already have moved the DOM while its
     // scroll event is still queued. Read it before React changes the layout.
     if (scrollRef.current) recordScroll(scrollRef.current);
-    setZoom({ origin, scale });
-    onZoomChange?.(scale);
-    announce(`Zoom ${Math.round(scale * 100)}%`);
+    setZoom({ origin, scale: next });
+    onZoomChange?.(next);
+    announce(`Zoom ${Math.round(next * 100)}%`);
   }
 
   // Said once the document has loaded: its title, if it has one, and its length.
