@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.urls import reverse
 from django.utils import timezone
 
@@ -23,6 +24,11 @@ def reading(age=3600):
         extraction_status=READING,
         extraction_started_at=timezone.now() - timedelta(seconds=age),
     )
+
+
+def test_stuck_cannot_reindex_a_registered_model():
+    with pytest.raises(CommandError, match="--stuck only applies to documents"):
+        call_command("reindex", "--model", "testapp.notice", "--stuck")
 
 
 def test_interrupted_import_recovers_same_document(db, settings, monkeypatch, capsys):

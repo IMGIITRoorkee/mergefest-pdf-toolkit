@@ -9,8 +9,8 @@ from django.utils import timezone
 BEFORE = [("pdf_toolkit", "0001_initial")]
 PAGE_SOURCE = [("pdf_toolkit", "0002_page_source")]
 THUMBNAIL = [("pdf_toolkit", "0003_document_thumbnail")]
-STATUS = [("pdf_toolkit", "0005_populate_extraction_status")]
-LATEST = [("pdf_toolkit", "0006_extraction_times")]
+INDEXED_FILE = [("pdf_toolkit", "0006_indexed_file")]
+LATEST = [("pdf_toolkit", "0007_extraction_times")]
 
 
 def migrate(targets):
@@ -132,7 +132,7 @@ def test_extraction_status_migration_preserves_data_and_rolls_back():
 @pytest.mark.django_db(transaction=True)
 def test_only_existing_readers_get_a_grace_period():
     try:
-        apps = migrate(STATUS)
+        apps = migrate(INDEXED_FILE)
         Document = apps.get_model("pdf_toolkit", "Document")
         for status in ("waiting", "being_read", "done", "failed"):
             Document.objects.create(
