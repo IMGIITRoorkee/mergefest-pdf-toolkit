@@ -164,8 +164,23 @@ export function Bar({ form }) {
   );
 }
 
+// Words a narrow viewer shows in one line, and screen readers get in full.
+// The short ones are hidden from screen readers, and the long ones only
+// hidden from view (see .ptk-form-footer-short in viewer.css).
+function Words({ long, short }) {
+  return (
+    <>
+      <span className="ptk-form-footer-long">{long}</span>
+      <span className="ptk-form-footer-short" aria-hidden="true">
+        {short}
+      </span>
+    </>
+  );
+}
+
 // Under the pages: where what's filled in is kept, "Don't keep on this
-// computer", and Clear, which asks first.
+// computer", and Clear, which asks first. A narrow viewer shows it in one
+// line, with shorter words.
 export function Footer({ form }) {
   const { keep, keepFailed } = useStore(form.store);
   const [asking, setAsking] = useState(false);
@@ -179,14 +194,22 @@ export function Footer({ form }) {
   }, [asking]);
 
   let where;
+  let short = "Never sent anywhere";
   if (!keep) where = "What you fill in is only kept until this page is closed or reloaded.";
-  else if (keepFailed)
+  else if (keepFailed) {
     where = "This browser won't keep what you fill in, so reloading the page loses it.";
-  else where = "What you fill in is kept in this tab until you close it.";
+    short = "Lost if you reload. Never sent";
+  } else where = "What you fill in is kept in this tab until you close it.";
 
   return (
-    <div className="ptk-form-footer" role="group" aria-label="What you fill in">
-      <span className="ptk-form-footer-text">{where} It&apos;s never sent anywhere.</span>
+    <div
+      className={asking ? "ptk-form-footer ptk-form-footer-asking" : "ptk-form-footer"}
+      role="group"
+      aria-label="What you fill in"
+    >
+      <span className="ptk-form-footer-text">
+        <Words long={`${where} It's never sent anywhere.`} short={short} />
+      </span>
       {/* With storage refused, nothing is kept either way. */}
       {(!keepFailed || !keep) && (
         <label className="ptk-form-footer-keep">
@@ -195,12 +218,19 @@ export function Footer({ form }) {
             checked={!keep}
             onChange={(event) => form.setKeep(!event.target.checked)}
           />
-          Don&apos;t keep on this computer
+          {/* One span, so the label's gap doesn't widen the space. The space
+              stays outside the inner span: some accessible-name calculators
+              drop one at the start of an element. */}
+          <span>
+            Don&apos;t keep <span className="ptk-form-footer-long">on this computer</span>
+          </span>
         </label>
       )}
       {asking ? (
         <span className="ptk-form-footer-ask">
-          <span>Clear everything you&apos;ve typed and added?</span>
+          <span>
+            <Words long="Clear everything you've typed and added?" short="Clear everything?" />
+          </span>
           <button
             type="button"
             className="ptk-notice-button"

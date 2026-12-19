@@ -363,7 +363,7 @@ export default function App() {
             fileName={open.notice.title}
             initialPage={open.page}
             onPageChange={(page) => rememberPage(open, page)}
-            fillable
+            fillable={Boolean(open.notice.fillable)}
           />
         ) : (
           <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>

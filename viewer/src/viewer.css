@@ -697,6 +697,55 @@ button.ptk-added-mark {
   color: var(--ptk-text);
 }
 
+.ptk-form-footer-short {
+  display: none;
+}
+
+/* A narrow viewer (a phone, say) gets the footer in one line, 40px high:
+   short words on screen, the full ones still read by screen readers. While
+   Clear asks, the question and its buttons have the line to themselves. */
+@container ptk-viewer (max-width: 479px) {
+  .ptk-form-footer {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+
+  .ptk-form-footer-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ptk-form-footer-keep,
+  .ptk-form-footer .ptk-notice-button {
+    flex: none;
+  }
+
+  .ptk-form-footer-ask {
+    flex-wrap: nowrap;
+  }
+
+  .ptk-form-footer-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ptk-form-footer-short {
+    display: inline;
+  }
+
+  .ptk-form-footer-asking .ptk-form-footer-text,
+  .ptk-form-footer-asking .ptk-form-footer-keep {
+    display: none;
+  }
+}
+
 .ptk-page-error {
   position: absolute;
   inset: 0;

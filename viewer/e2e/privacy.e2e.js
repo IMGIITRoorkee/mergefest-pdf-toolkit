@@ -12,8 +12,9 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 const MARKER = "ZZTEST-9988-क्ष";
 const OTHER_MARKER = "ZZTEST-1177-ज्ञ";
 
-// The demo notice whose PDF is swapped for a made-up form.
-const NOTICE = { id: 3, file: "/internship-registration-2027.pdf" };
+// The demo's sample form with fields, whose PDF is swapped for the made-up
+// form below (it's opened fillable).
+const NOTICE = { id: 8, file: "/sports-kit-loan-form.pdf" };
 
 // What the page may ask for while it loads: the demo and its notices, the
 // viewer's code and styles, the PDF.js worker, and the PDFs.

@@ -4,20 +4,10 @@
 // fillCopy() writes the copy. The copy is then read back with pdf-lib and
 // PDF.js.
 
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import {
-  PDFArray,
-  PDFDict,
-  PDFDocument,
-  PDFName,
-  PDFRawStream,
-  PDFRef,
-  PDFStream,
-  PDFString,
-  decodePDFRawStream,
-} from "pdf-lib";
+import { PDFDocument, PDFName, PDFRef, PDFString } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { fillCopy, pdfjsId, refFromPdfjsId } from "../src/forms/save.js";
+import { readWidgets, textOfEveryObject } from "./readBack.js";
 
 const SCRIPT = "app.alert('ZZSCRIPT')";
 
@@ -98,19 +88,6 @@ async function makeForm() {
   return doc.save({ useObjectStreams: false });
 }
 
-// The widgets PDF.js finds, as { id, fieldName, buttonValue, exportValue,
-// fieldValue }.
-async function readWidgets(bytes) {
-  const task = getDocument({ data: bytes.slice(), verbosity: 0 });
-  try {
-    const pdf = await task.promise;
-    const annotations = await (await pdf.getPage(1)).getAnnotations({ intent: "display" });
-    return annotations.filter((a) => a.subtype === "Widget");
-  } finally {
-    await task.destroy();
-  }
-}
-
 // What the viewer would have stored after someone filled in the form.
 function filledValues(widgets) {
   const of = (field, pick = () => true) =>
@@ -130,28 +107,6 @@ function filledValues(widgets) {
   values.set(of("subjects")[0], { value: ["Maths", "Chemistry"] });
   values.set("pdfjs_internal_editor_0", { value: "not a field" });
   return values;
-}
-
-function allObjects(doc) {
-  const found = [];
-  const seen = new Set();
-  const walk = (object) => {
-    if (object instanceof PDFStream) {
-      found.push(object);
-      walk(object.dict);
-    } else if (object instanceof PDFDict) {
-      if (seen.has(object)) return;
-      seen.add(object);
-      found.push(object);
-      for (const [, value] of object.entries()) walk(value);
-    } else if (object instanceof PDFArray) {
-      for (const item of object.asArray()) walk(item);
-    } else if (object) {
-      found.push(object);
-    }
-  };
-  for (const [, object] of doc.context.enumerateIndirectObjects()) walk(object);
-  return found;
 }
 
 describe("PDF.js ids", () => {
@@ -220,13 +175,7 @@ describe("fillCopy", () => {
     const copy = await fillCopy(original, filledValues(await readWidgets(original)));
     const doc = await PDFDocument.load(copy);
 
-    const text = allObjects(doc)
-      .map((object) =>
-        object instanceof PDFRawStream
-          ? new TextDecoder("latin1").decode(decodePDFRawStream(object).decode())
-          : object.toString(),
-      )
-      .join("\n");
+    const text = textOfEveryObject(doc);
     expect(text).not.toContain("ZZSCRIPT");
     expect(text).not.toContain("/JavaScript");
     expect(text).not.toContain("/AA");

@@ -3,17 +3,13 @@
 // through PDF.js's page viewport, and drawn into the saved copy at the same
 // place and the right way up, on pages turned every way.
 
-import { readFileSync } from "node:fs";
-import { getDocument, OPS, Util } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { degrees, PDFDocument } from "pdf-lib";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { moveOnScreen, newItem, pageRotation, toPdf, toScreen } from "../src/forms/added.js";
 import { MISSING_HINDI_MESSAGE } from "../src/forms/errors.js";
 import { fillCopy } from "../src/forms/save.js";
-import { loadShaper } from "../src/forms/shaper.js";
-
-const read = (path) => new Uint8Array(readFileSync(new URL(path, import.meta.url)));
+import { close, lastTickOnScreen, loadTestShaper, pdfOpener, textOnScreen } from "./readBack.js";
 
 // Portrait, landscape, each rotation, and a page whose box doesn't start at 0, 0.
 const PAGES = [
@@ -25,15 +21,9 @@ const PAGES = [
   { name: "rotated 90, box at 50, 100", size: [400, 600], rotation: 90, box: [50, 100] },
 ];
 
+const open = pdfOpener();
 let flat;
 let shaper;
-const tasks = [];
-
-async function open(bytes) {
-  const task = getDocument({ data: bytes.slice(), verbosity: 0 });
-  tasks.push(task);
-  return task.promise;
-}
 
 beforeAll(async () => {
   const doc = await PDFDocument.create();
@@ -43,21 +33,8 @@ beforeAll(async () => {
     page.setRotation(degrees(rotation));
   }
   flat = await doc.save();
-  shaper = await loadShaper(
-    read("../node_modules/harfbuzzjs/dist/harfbuzz.wasm"),
-    read("../assets/hindi/NotoSansDevanagari-Regular.ttf"),
-  );
+  shaper = await loadTestShaper();
 });
-
-afterEach(async () => {
-  await Promise.all(tasks.splice(0).map((task) => task.destroy()));
-});
-
-const close = (actual, expected, within = 1) => Math.abs(actual - expected) <= within;
-
-// A point through a PDF matrix. (PDF.js 6's Util.applyTransform changes the
-// point in place instead of returning it.)
-const apply = ([x, y], [a, b, c, d, e, f]) => [a * x + c * y + e, b * x + d * y + f];
 
 describe("page rotation", () => {
   it("is read the way PDF.js shows it", () => {
@@ -111,12 +88,8 @@ describe.each(PAGES.map((page, index) => ({ ...page, index })))("on a $name page
 
     const copy = await fillCopy(flat, new Map(), [item]);
     const saved = await pageOf(copy);
-    const { items } = await saved.getTextContent();
-    const text = items.find((found) => found.str === "Ravi Kumar");
-    const [a, b, c, d, left, top] = Util.transform(
-      saved.getViewport({ scale: 1.25 }).transform,
-      text.transform,
-    );
+    const text = await textOnScreen(saved, saved.getViewport({ scale: 1.25 }));
+    const { left, top, matrix } = text.find((found) => found.str === "Ravi Kumar");
 
     // The text starts on the baseline where it was placed, within 1 point.
     expect(close(left, at.left, 1.25)).toBe(true);
@@ -124,7 +97,7 @@ describe.each(PAGES.map((page, index) => ({ ...page, index })))("on a $name page
     // Left to right and upright on screen: x grows to the right, and the
     // text's up is the screen's up.
     const size = 12 * 1.25;
-    expect([a, b, c, d].map((n) => Math.round(n * 100) / 100)).toEqual([size, 0, 0, -size]);
+    expect(matrix.map((n) => Math.round(n * 100) / 100)).toEqual([size, 0, 0, -size]);
   });
 
   it("saves Hindi text where it was on screen, the right way up", async () => {
@@ -136,20 +109,18 @@ describe.each(PAGES.map((page, index) => ({ ...page, index })))("on a $name page
 
     const copy = await fillCopy(flat, new Map(), [item], { getShaper: async () => shaper });
     const saved = await pageOf(copy);
-    const { items } = await saved.getTextContent();
-    const screen = saved.getViewport({ scale: 1.25 }).transform;
-    const placed = (str) =>
-      Util.transform(screen, items.find((found) => found.str === str).transform);
+    const text = await textOnScreen(saved, saved.getViewport({ scale: 1.25 }));
+    const placed = (str) => text.find((found) => found.str === str);
 
     // The Hindi starts on the baseline where it was placed, within 1 point,
     // and reads upright, left to right.
-    const [a, b, c, d, left, top] = placed("रवि");
+    const { left, top, matrix } = placed("रवि");
     expect(close(left, at.left, 1.25)).toBe(true);
     expect(close(top, at.top, 1.25)).toBe(true);
     const size = 12 * 1.25;
-    expect([a, b, c, d].map((n) => Math.round(n * 100) / 100 || 0)).toEqual([size, 0, 0, -size]);
+    expect(matrix.map((n) => Math.round(n * 100) / 100 || 0)).toEqual([size, 0, 0, -size]);
     // "Kumar", in Helvetica, carries on along the same baseline after it.
-    const [, , , , kumarLeft, kumarTop] = placed("Kumar");
+    const { left: kumarLeft, top: kumarTop } = placed("Kumar");
     expect(close(kumarTop, at.top, 1.25)).toBe(true);
     expect(kumarLeft).toBeGreaterThan(left + size);
   });
@@ -161,21 +132,9 @@ describe.each(PAGES.map((page, index) => ({ ...page, index })))("on a $name page
     const item = newItem(viewport, 1, setup.index + 1, "tick", at.left, at.top);
 
     const copy = await fillCopy(flat, new Map(), [item]);
-    const saved = await pageOf(copy);
-    // The tick is the last thing drawn: moved to its corner, turned with the
-    // page, then scaled into its box with y going down.
-    const { fnArray, argsArray } = await saved.getOperatorList();
-    const moves = fnArray
-      .map((fn, i) => (fn === OPS.transform ? argsArray[i] : null))
-      .filter(Boolean)
-      .slice(-3);
-    expect(moves).toHaveLength(3);
-    const matrix = moves.reduce((all, next) => Util.transform(all, next));
-    const onScreen = (point) => apply(apply(point, matrix), viewport.transform);
+    const { left, top, right, bottom } = await lastTickOnScreen(await pageOf(copy), viewport);
 
     // The tick's 16 x 16 box is 14 points wide, centred where it was placed.
-    const [left, top] = onScreen([0, 0]);
-    const [right, bottom] = onScreen([16, 16]);
     expect(close(left, at.left - 7)).toBe(true);
     expect(close(top, at.top - 7)).toBe(true);
     expect(close(right, at.left + 7)).toBe(true);

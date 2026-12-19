@@ -30,6 +30,18 @@ function showStoredText(div, storage) {
   }
 }
 
+// PDF.js puts a field's tooltip (/TU, which forms use to say what goes in the
+// field) on the box around the field, so the field itself has no name for a
+// screen reader. Each one gets the tooltip, or else the field's name in the
+// file, unless it has a name already (from a tagged PDF, say).
+function nameFields(div) {
+  for (const element of div.querySelectorAll("input, textarea, select")) {
+    if (element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby")) continue;
+    const name = element.closest("[data-annotation-id]")?.title || element.name;
+    if (name) element.setAttribute("aria-label", name);
+  }
+}
+
 // Puts the page's fields into div. Values are read from and written to the
 // document's annotation storage, so they outlive the layer: a page scrolled
 // away and back, or zoomed, shows them again. Scripts never run.
@@ -60,6 +72,7 @@ export async function showFields(
     fieldObjects,
   });
   showStoredText(div, storage);
+  nameFields(div);
   return {
     zoom(at) {
       div.style.setProperty("--total-scale-factor", String(at));

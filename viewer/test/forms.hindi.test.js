@@ -3,8 +3,6 @@
 // copy: in form fields, as the field's value and its appearance, and in added
 // text. Mixed text switches fonts per run. Read back with pdf-lib and PDF.js.
 
-import { readFileSync } from "node:fs";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
   decodePDFRawStream,
   PDFDocument,
@@ -13,11 +11,11 @@ import {
   PDFStream,
   StandardFonts,
 } from "pdf-lib";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { needsShaping, splitRuns, standardFontCanWrite } from "../src/forms/charset.js";
 import { fillCopy } from "../src/forms/save.js";
-import { loadShaper } from "../src/forms/shaper.js";
+import { loadTestShaper, pdfOpener, shownLines } from "./readBack.js";
 
 const { writerCode } = vi.hoisted(() => ({ writerCode: { loads: 0 } }));
 
@@ -27,22 +25,13 @@ vi.mock("../src/forms/mixedText.js", async (importOriginal) => {
   return importOriginal();
 });
 
-const read = (path) => new Uint8Array(readFileSync(new URL(path, import.meta.url)));
-
+const open = pdfOpener();
 let shaper;
 let original;
-const tasks = [];
 
 beforeAll(async () => {
-  shaper = await loadShaper(
-    read("../node_modules/harfbuzzjs/dist/harfbuzz.wasm"),
-    read("../assets/hindi/NotoSansDevanagari-Regular.ttf"),
-  );
+  shaper = await loadTestShaper();
   original = await makeForm();
-});
-
-afterEach(async () => {
-  await Promise.all(tasks.splice(0).map((task) => task.destroy()));
 });
 
 // A made-up form: text fields, one of several lines, a dropdown with a Hindi
@@ -71,12 +60,6 @@ async function makeForm() {
   return doc.save({ updateFieldAppearances: false });
 }
 
-async function open(bytes) {
-  const task = getDocument({ data: bytes.slice(), verbosity: 0 });
-  tasks.push(task);
-  return task.promise;
-}
-
 // What the viewer stores for each field, by PDF.js's widget ids.
 async function valuesFor(fields) {
   const annotations = await (await (await open(original)).getPage(1)).getAnnotations();
@@ -85,23 +68,6 @@ async function valuesFor(fields) {
 }
 
 const getShaper = async () => shaper;
-
-// The lines of text a reader sees, as { text, y } with y the baseline: the
-// fields' appearances drawn into the page, as flattening does, and read by
-// PDF.js like copying text would.
-async function shownLines(bytes) {
-  const doc = await PDFDocument.load(bytes);
-  doc.getForm().flatten({ updateFieldAppearances: false });
-  const page = await (await open(await doc.save())).getPage(1);
-  const lines = [];
-  for (const { str, transform } of (await page.getTextContent()).items) {
-    const y = Math.round(transform[5]);
-    const last = lines[lines.length - 1];
-    if (last?.y === y) last.text += str;
-    else if (str) lines.push({ text: str, y });
-  }
-  return lines.map(({ text, y }) => ({ text: text.trim(), y }));
-}
 
 // The drawing instructions of a field's appearance, as text.
 async function appearanceOf(bytes, fieldName) {
@@ -184,7 +150,7 @@ describe("a filled-in copy", () => {
     expect(annotations.find((a) => a.fieldName === "name").fieldValue).toBe("रवि कुमार");
 
     // What's drawn reads back as typed: the added text, then the fields.
-    const lines = await shownLines(copy);
+    const lines = await shownLines(open, copy);
     expect(lines.map((line) => line.text)).toEqual([
       "श्री ₹500",
       "Ravi रवि",

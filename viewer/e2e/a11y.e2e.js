@@ -80,6 +80,46 @@ test("the text stays lined up with the drawn page after reordering", async ({ pa
   expect(Math.abs(box.height - 10 * scale * 1.15)).toBeLessThan(4);
 });
 
+test("on a narrow screen the form footer is one short line that still says everything", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openNotice(
+    page,
+    samples.find((notice) => notice.file === "sports-kit-loan-form.pdf"),
+  );
+  const footer = page.getByRole("group", { name: "What you fill in" });
+  await expect(footer).toBeVisible();
+  const fitsOneLine = async () => {
+    const box = await footer.boundingBox();
+    expect(box.height).toBeLessThanOrEqual(44);
+    expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  };
+  await fitsOneLine();
+  // Short words on screen, the full sentence for screen readers.
+  await expect(footer.getByText("Never sent anywhere", { exact: true })).toBeVisible();
+  await expect(footer).toContainText("It's never sent anywhere.");
+
+  const keep = footer.getByRole("checkbox", { name: "Don't keep on this computer" });
+  const clear = footer.getByRole("button", { name: "Clear" });
+  await expect(keep).toBeVisible();
+  await expect(clear).toBeVisible();
+  await keep.focus();
+  await page.keyboard.press("Tab");
+  await expect(clear).toBeFocused();
+
+  // Asking before clearing also fits, with Cancel ready.
+  await page.keyboard.press("Enter");
+  await expect(footer.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(footer.getByRole("button", { name: "Clear" })).toBeVisible();
+  await expect(footer).toContainText("Clear everything you've typed and added?");
+  await fitsOneLine();
+  const results = await new AxeBuilder({ page }).include(".ptk-form-footer").analyze();
+  expect(results.violations.map(({ id }) => id)).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(clear).toBeFocused();
+});
+
 test("axe finds no problems in the compare view", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Changed deadline date/ }).click();
