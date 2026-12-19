@@ -180,7 +180,7 @@ afterEach(() => {
 describe("PdfViewer without fillable", () => {
   it("doesn't load the form code or show fields", async () => {
     render(<PdfViewer url="/form.pdf" />);
-    await screen.findByText("1 / 1");
+    await screen.findByRole("textbox", { name: "Page", description: "Page 1 of 1" });
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
 
     expect(loadDocument).toHaveBeenCalledWith("/form.pdf", { onProgress: expect.any(Function) });
@@ -196,6 +196,19 @@ describe("PdfViewer without fillable", () => {
 
     expect(formCode.loads).toBe(0);
     expect(document.querySelector(".annotationLayer")).toBeNull();
+  });
+
+  // PdfCompare hands its viewers the documents it has loaded, for viewing.
+  it("never fills in a document it's handed, even with fillable", async () => {
+    const handed = { pdf, error: null, progress: null, retry: vi.fn() };
+    render(<PdfViewer url="/form.pdf" document={handed} fillable />);
+    await screen.findByRole("textbox", { name: "Page", description: "Page 1 of 1" });
+    await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+
+    expect(loadDocument).not.toHaveBeenCalled();
+    expect(formCode.loads).toBe(0);
+    expect(document.querySelector(".annotationLayer")).toBeNull();
+    expect(screen.queryByRole("button", { name: /fill in/i })).toBeNull();
   });
 });
 
@@ -395,7 +408,7 @@ async function startFilling(user, props = {}) {
 describe("Fill in mode", () => {
   it("is only offered with fillable", async () => {
     render(<PdfViewer url="/form.pdf" />);
-    await screen.findByText("1 / 1");
+    await screen.findByRole("textbox", { name: "Page", description: "Page 1 of 1" });
     expect(screen.queryByRole("button", { name: "Fill in" })).toBeNull();
   });
 
@@ -468,6 +481,45 @@ describe("Fill in mode", () => {
 
     expect(position(box)).toEqual({ left: before.left + 50, top: before.top + 5 });
     expect(handle).toHaveStyle({ touchAction: "none" });
+  });
+
+  it("drags text with one finger, and puts it back when a second comes down to pinch", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Ravi");
+    const box = screen.getByRole("textbox", { name: "Text on page 1" });
+    const handle = screen.getByRole("button", { name: /^Move text/ });
+    const before = position(box);
+    const finger = (pointerId, clientX, clientY) => ({
+      button: 0,
+      pointerType: "touch",
+      pointerId,
+      clientX,
+      clientY,
+    });
+
+    fireEvent.pointerDown(handle, finger(1, 10, 10));
+    fireEvent.pointerMove(handle, finger(1, 40, 30));
+    expect(position(box)).toEqual({ left: before.left + 30, top: before.top + 20 });
+
+    // A second finger, elsewhere on the page, starts a pinch. Both fingers
+    // then move the same way, so the zoom stays as it was and only the drag
+    // could move the text.
+    fireEvent.pointerDown(fillLayer(), finger(2, 200, 300));
+    expect(position(box)).toEqual(before);
+    fireEvent.pointerMove(handle, finger(1, 80, 60));
+    fireEvent.pointerMove(fillLayer(), finger(2, 240, 330));
+    fireEvent.pointerUp(handle, finger(1, 80, 60));
+    fireEvent.pointerUp(fillLayer(), finger(2, 240, 330));
+    expect(position(box)).toEqual(before);
+    expect(screen.getAllByRole("textbox", { name: "Text on page 1" })).toHaveLength(1);
+
+    // One finger drags again afterwards.
+    fireEvent.pointerDown(handle, finger(3, 10, 10));
+    fireEvent.pointerMove(handle, finger(3, 25, 18));
+    fireEvent.pointerUp(handle, finger(3, 25, 18));
+    expect(position(box)).toEqual({ left: before.left + 15, top: before.top + 8 });
   });
 
   it("removes text with ×, and drops boxes left empty", async () => {

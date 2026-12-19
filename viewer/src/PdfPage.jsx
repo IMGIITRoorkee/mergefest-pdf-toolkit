@@ -17,6 +17,10 @@ function PdfPage({
   width,
   height,
   scale,
+  // The scale width and height are laid out at. While a pinch or Ctrl+wheel
+  // zoom is previewed, the pages are stretched with a CSS transform and
+  // `scale` is already the one being previewed (see PdfViewer).
+  layoutScale = scale,
   visible,
   // The text layer is kept for more pages than the canvas (see PdfViewer), so
   // a screen reader can read on past the pages on screen.
@@ -309,11 +313,14 @@ function PdfPage({
       {/* After the text, so fields and added text are read and reached with
           Tab after the page's own words. Kept as long as the text is, so a
           screen reader reading on finds them too. */}
+      {/* At the page's laid-out scale, so the transform that previews a pinch
+          or Ctrl+wheel zoom stretches the fields and added items with the
+          page, and they don't move on the page or get drawn again. */}
       {form && (
         <form.PageLayer
           pdf={pdf}
           number={number}
-          scale={scale}
+          scale={layoutScale}
           visible={textVisible}
           canvasMap={fieldCanvases}
           setRefresh={setRefreshFields}

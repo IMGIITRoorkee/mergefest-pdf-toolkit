@@ -122,6 +122,44 @@ test("on a narrow screen the form footer is one short line that still says every
   await expect(clear).toBeFocused();
 });
 
+test("on a narrow screen the toolbar, with the page box and Fill in, is one row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const toolbar = page.locator(".ptk-viewer .ptk-toolbar");
+  // Every control's middle is at the same height, and none sticks out.
+  const oneRow = async () => {
+    const { middles, outside, overflow } = await toolbar.evaluate((bar) => {
+      const edges = bar.getBoundingClientRect();
+      const shown = [...bar.querySelectorAll("button, a, input")]
+        .map((control) => control.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0);
+      return {
+        middles: shown.map((box) => Math.round(box.top + box.height / 2)),
+        outside: shown.filter((box) => box.left < edges.left || box.right > edges.right).length,
+        overflow: bar.scrollWidth - bar.clientWidth,
+      };
+    });
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
+    expect(outside).toBe(0);
+    expect(overflow).toBeLessThanOrEqual(0);
+  };
+
+  for (const file of ["tour-application-flat.pdf", "sports-kit-loan-form.pdf"]) {
+    await openNotice(
+      page,
+      samples.find((notice) => notice.file === file),
+    );
+    await expect(toolbar.getByRole("textbox", { name: "Page" })).toBeVisible();
+    const fillIn = toolbar.getByRole("button", { name: "Fill in" });
+    await expect(fillIn).toBeVisible();
+    await oneRow();
+    await fillIn.click();
+    await expect(fillIn).toHaveAttribute("aria-pressed", "true");
+    await oneRow();
+  }
+});
+
 test("axe finds no problems in the compare view", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Changed deadline date/ }).click();
@@ -282,6 +320,62 @@ async function fillEveryField(page, how) {
   }
 }
 
+// Where something is on its page, as fractions of the page's width and height.
+// A zoom, finished or still being previewed, leaves this as it was.
+function placeOnPage(locator) {
+  return locator.evaluate((element) => {
+    const onPage = element.closest(".ptk-page").getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return {
+      x: (box.left - onPage.left) / onPage.width,
+      y: (box.top - onPage.top) / onPage.height,
+    };
+  });
+}
+
+async function expectSamePlace(locator, before) {
+  const after = await placeOnPage(locator);
+  expect(after.x).toBeCloseTo(before.x, 2);
+  expect(after.y).toBeCloseTo(before.y, 2);
+}
+
+// Touches as a phone sends them, through Chromium's DevTools protocol, which
+// has more than one finger. Each finger is [x, y].
+async function touches(page) {
+  const client = await page.context().newCDPSession(page);
+  const send = (type, fingers) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: fingers.map(([x, y], id) => ({ x, y, id })),
+    });
+  return {
+    down: (fingers) => send("touchStart", fingers),
+    move: (fingers) => send("touchMove", fingers),
+    up: () => send("touchEnd", []),
+  };
+}
+
+// Two fingers moving apart around (x, y), from `gap` to `to` pixels.
+// `during` runs while they're still on the screen.
+async function pinch(page, { x, y }, gap, to, during) {
+  const fingers = (apart) => [
+    [x - apart / 2, y],
+    [x + apart / 2, y],
+  ];
+  const screen = await touches(page);
+  await screen.down(fingers(gap));
+  for (let step = 1; step <= 5; step += 1) {
+    await screen.move(fingers(gap + ((to - gap) * step) / 5));
+  }
+  await during?.();
+  await screen.up();
+}
+
+const pageWidth = (page) =>
+  page
+    .locator('.ptk-viewer .ptk-page[data-page="1"]')
+    .evaluate((element) => element.getBoundingClientRect().width);
+
 // Runs a check as the page opens, then after each zoom out to the smallest and
 // each zoom in to the largest.
 async function atEveryZoom(page, check) {
@@ -424,6 +518,30 @@ test.describe("the sample forms", () => {
     await writeOnFlatForm(page, "keyboard");
   });
 
+  test("Ctrl+wheel zooms in Fill in mode without adding or moving anything", async ({ page }) => {
+    await openNotice(page, sampleForm("tour-application-flat.pdf"));
+    const viewer = page.locator(".ptk-viewer");
+    const first = viewer.locator('.ptk-page[data-page="1"]');
+    await viewer.getByRole("button", { name: "Fill in" }).click();
+    const spot = await beside(first, "Name of the student", 12);
+    await page.mouse.click(spot.x, spot.y);
+    const text = first.getByRole("textbox", { name: "Text on page 1" });
+    await page.keyboard.type("Ravi Kumar");
+    const before = await placeOnPage(text);
+    const width = await pageWidth(page);
+
+    await page.mouse.move(spot.x + 120, spot.y + 120);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, -120);
+    await page.keyboard.up("Control");
+
+    await expect.poll(() => pageWidth(page)).toBeGreaterThan(width * 1.1);
+    await expect(viewer.locator(".ptk-added-text")).toHaveCount(1);
+    await expect(viewer.locator(".ptk-added-tick")).toHaveCount(0);
+    await expect(text).toHaveValue("Ravi Kumar");
+    await expectSamePlace(text, before);
+  });
+
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -435,6 +553,70 @@ test.describe("the sample forms", () => {
       page,
     }) => {
       await writeOnFlatForm(page, "tap");
+    });
+
+    test("a pinch in Fill in mode zooms without adding or moving anything, and one finger still drags", async ({
+      page,
+    }) => {
+      await openNotice(page, sampleForm("tour-application-flat.pdf"));
+      const viewer = page.locator(".ptk-viewer");
+      const first = viewer.locator('.ptk-page[data-page="1"]');
+      await viewer.getByRole("button", { name: "Fill in" }).tap();
+      const spot = await beside(first, "Name of the student", 12);
+      await page.touchscreen.tap(spot.x, spot.y);
+      const text = first.getByRole("textbox", { name: "Text on page 1" });
+      await page.keyboard.type("Ravi Kumar");
+      const before = await placeOnPage(text);
+      const width = await pageWidth(page);
+
+      // On the page, away from the text.
+      await pinch(page, { x: 195, y: spot.y + 160 }, 80, 200, async () => {
+        await expectSamePlace(text, before);
+      });
+
+      await expect.poll(() => pageWidth(page)).toBeGreaterThan(width * 1.2);
+      await expect(viewer.locator(".ptk-added-text")).toHaveCount(1);
+      await expect(viewer.locator(".ptk-added-tick")).toHaveCount(0);
+      await expect(text).toHaveValue("Ravi Kumar");
+      await expectSamePlace(text, before);
+
+      // One finger on the handle still moves the text.
+      const handle = first.getByRole("button", { name: /^Move text/ });
+      await handle.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      const grip = await handle.boundingBox();
+      const from = [grip.x + grip.width / 2, grip.y + grip.height / 2];
+      const screen = await touches(page);
+      await screen.down([from]);
+      for (let step = 1; step <= 4; step += 1) await screen.move([[from[0] + step * 10, from[1]]]);
+      await screen.up();
+      const moved = await placeOnPage(text);
+      expect(moved.x).toBeGreaterThan(before.x + 0.02);
+      expect(moved.y).toBeCloseTo(before.y, 2);
+    });
+
+    test("fields stay in place during and after a pinch, with what's typed in them", async ({
+      page,
+    }) => {
+      await openNotice(page, sampleForm("sports-kit-loan-form.pdf"));
+      const department = page.getByRole("textbox", { name: "Department" });
+      await department.tap();
+      await page.keyboard.type("Civil Engineering");
+      await department.blur();
+      const kit = page.getByRole("combobox", { name: "Kit" });
+      const places = [await placeOnPage(department), await placeOnPage(kit)];
+      const width = await pageWidth(page);
+      const box = await kit.boundingBox();
+
+      await pinch(page, { x: 195, y: box.y + 60 }, 80, 200, async () => {
+        await expectSamePlace(department, places[0]);
+        await expectSamePlace(kit, places[1]);
+      });
+
+      await expect.poll(() => pageWidth(page)).toBeGreaterThan(width * 1.2);
+      await expectSamePlace(department, places[0]);
+      await expectSamePlace(kit, places[1]);
+      await expect(department).toHaveValue("Civil Engineering");
+      await expect(kit).toHaveValue("Football");
     });
 
     test("the chosen kit and typed text fit in their fields at every zoom", async ({ page }) => {

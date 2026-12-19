@@ -91,6 +91,20 @@
   gap: 4px;
 }
 
+/* The page box: looks like the old "3 / 12" text until you click it. */
+.ptk-page-input {
+  box-sizing: content-box;
+  min-width: 1ch;
+  padding: 2px 4px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 4px;
+  background: var(--ptk-toolbar-background);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .ptk-spacer {
   flex: 1 1 auto;
   min-width: 0;
@@ -380,6 +394,12 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  touch-action: pan-x pan-y;
+}
+
+.ptk-scroll-pinching {
+  touch-action: none;
+  overflow: hidden;
 }
 
 .ptk-pages {
@@ -636,12 +656,22 @@ button.ptk-added-mark {
 
 /* A fillable viewer's toolbar has one more button, Fill in. On the narrowest
    phones its buttons are a little narrower (still 40px tall), so Download
-   fits instead of being scrolled out of sight. */
+   fits instead of being scrolled out of sight. With the page box there's no
+   room left for the title (it would show as one letter), so it's left out,
+   and the page box is a little narrower. */
 @container ptk-viewer (max-width: 340px) {
   .ptk-toolbar-fillable .ptk-button {
     flex-basis: 36px;
     width: 36px;
     min-width: 36px;
+  }
+
+  .ptk-toolbar-fillable .ptk-title {
+    display: none;
+  }
+
+  .ptk-toolbar-fillable .ptk-page-input {
+    padding-inline: 2px;
   }
 }
 

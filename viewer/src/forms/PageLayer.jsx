@@ -51,21 +51,41 @@ function TickIcon() {
 
 // Pointer handlers that report how far the pointer has moved since it went
 // down, in pixels. Only the element they're on drags, and it has
-// touch-action: none, so swipes elsewhere still scroll the page.
-function useDrag(start, move) {
+// touch-action: none, so swipes elsewhere still scroll the page. A second
+// finger coming down means a pinch zoom (see PdfViewer): the drag stops and
+// undo() puts the item back where it was.
+function useDrag(start, move, undo) {
   const from = useRef(null);
-  function end(event) {
+  function stop(target, pointerId) {
     if (!from.current) return;
+    window.removeEventListener("pointerdown", from.current.another, true);
     from.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    target.releasePointerCapture?.(pointerId);
   }
+  function end(event) {
+    stop(event.currentTarget, event.pointerId);
+  }
+  useEffect(
+    () => () => {
+      if (from.current) window.removeEventListener("pointerdown", from.current.another, true);
+    },
+    [],
+  );
   return {
     onPointerDown(event) {
       if (event.button !== 0) return;
       event.preventDefault();
-      event.currentTarget.focus();
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-      from.current = { x: event.clientX, y: event.clientY };
+      const target = event.currentTarget;
+      const { pointerId } = event;
+      target.focus();
+      target.setPointerCapture?.(pointerId);
+      const another = (other) => {
+        if (other.pointerType !== "touch" || other.pointerId === pointerId) return;
+        stop(target, pointerId);
+        undo();
+      };
+      if (event.pointerType === "touch") window.addEventListener("pointerdown", another, true);
+      from.current = { x: event.clientX, y: event.clientY, another };
       start();
     },
     onPointerMove(event) {
@@ -97,6 +117,7 @@ function AddedItem({ form, item, viewport, pointViewport, scale, filling, focus,
       origin.current = { x: item.x, y: item.y };
     },
     (dx, dy) => form.updateItem(item.id, moveOnScreen(viewport, origin.current, dx, dy)),
+    () => form.updateItem(item.id, origin.current),
   );
   const onKeyDown = (event) => {
     const step = NUDGE[event.key];
