@@ -29,6 +29,7 @@ def test_document_list(client, fee, add_sample):
             f"/api/pdf/documents/{fee.pk}/thumbnail/"
             f"?v={int(fee.indexed_at.timestamp() * 1_000_000)}"
         ),
+        "hasText": True,
     }
 
 
@@ -242,3 +243,25 @@ def test_search_bad_dates(client, db, params, message):
 
     assert response.status_code == 400
     assert response.json() == {"error": message}
+
+
+
+def test_document_list_says_which_documents_have_text(client, add_sample):
+    add_sample("library-rules.pdf", title="Library rules")
+    add_sample("sports-winter-timings-scan.pdf", title="Sports timings")
+
+    results = client.get(reverse("pdf_toolkit:document-list")).json()["results"]
+
+    assert {r["title"]: r["hasText"] for r in results} == {
+        "Library rules": True,
+        "Sports timings": False,
+    }
+
+
+def test_document_list_query_count_does_not_grow(client, add_sample, django_assert_num_queries):
+    for n in range(5):
+        add_sample("library-rules.pdf", title=f"Notice {n}")
+
+    # One query to count the documents and one to list them, however many there are.
+    with django_assert_num_queries(2):
+        client.get(reverse("pdf_toolkit:document-list"))

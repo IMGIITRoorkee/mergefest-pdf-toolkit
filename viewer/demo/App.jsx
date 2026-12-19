@@ -258,6 +258,9 @@ export default function App() {
                         {formatDate(notice.uploadedAt)} · {notice.pageCount} page
                         {notice.pageCount === 1 ? "" : "s"}
                       </span>
+                      {notice.hasText === false && (
+                        <span className="demo-meta">Scan, not searchable</span>
+                      )}
                     </span>
                   </button>
                 </li>

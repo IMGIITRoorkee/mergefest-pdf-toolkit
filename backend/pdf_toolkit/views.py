@@ -4,13 +4,14 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.db.models import Exists, OuterRef
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
-from .models import Document
+from .models import Document, Page
 from .search import search_pages
 
 PAGE_SIZE = 50
@@ -47,6 +48,8 @@ def thumbnail_url(document):
 
 
 def document_json(document):
+    # The list adds text_found to its query, so this costs no extra query per document.
+    text_found = getattr(document, "text_found", None)
     return {
         "id": document.pk,
         "title": document.title,
@@ -54,14 +57,15 @@ def document_json(document):
         "pageCount": document.page_count,
         "fileUrl": reverse("pdf_toolkit:document-file", args=[document.pk]),
         "thumbnailUrl": thumbnail_url(document),
+        "hasText": document.has_text if text_found is None else text_found,
     }
-
-
 @require_GET
 @login_required_if_set
 def document_list(request):
     page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
-    paginator = Paginator(Document.objects.all(), page_size)
+    has_text = Page.objects.filter(document=OuterRef("pk")).exclude(text="")
+    documents = Document.objects.annotate(text_found=Exists(has_text))
+    paginator = Paginator(documents, page_size)
 
     try:
         page = paginator.page(request.GET.get("page", 1))
@@ -152,6 +156,9 @@ def search(request):
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
     hits = search_pages(query, date_from=date_from, date_to=date_to)
+    for hit in hits:
+        # A page matched the search, so its document has text.
+        hit.document.text_found = True
     return JsonResponse(
         {
             "query": query,
