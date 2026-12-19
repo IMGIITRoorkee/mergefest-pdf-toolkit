@@ -242,3 +242,118 @@ def test_search_bad_dates(client, db, params, message):
 
     assert response.status_code == 400
     assert response.json() == {"error": message}
+
+
+@pytest.mark.parametrize("header", ["ETag", "Last-Modified"])
+@pytest.mark.parametrize("indexed", [False, True])
+def test_pdf_revalidates_without_opening_the_file(client, fee, monkeypatch, header, indexed):
+    if not indexed:
+        Document.objects.filter(pk=fee.pk).update(file_sha256="", indexed_at=None)
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = client.get(url)
+    first.close()
+    assert first.status_code == 200
+    assert first["Cache-Control"] == "public, max-age=0, must-revalidate"
+    assert first["ETag"].startswith('"')
+    assert first["Last-Modified"].endswith(" GMT")
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("A conditional hit must not open the PDF")
+
+    monkeypatch.setattr(fee.file.storage.__class__, "open", unexpected_read)
+    key = "HTTP_IF_NONE_MATCH" if header == "ETag" else "HTTP_IF_MODIFIED_SINCE"
+    second = client.get(url, **{key: first[header]})
+    assert second.status_code == 304
+    assert second.content == b""
+    for name in ("ETag", "Last-Modified", "Cache-Control"):
+        assert second[name] == first[name]
+
+
+def test_pdf_storage_without_path_or_modified_time(client, fee, monkeypatch):
+    from io import BytesIO
+
+    from django.core.files.storage import Storage
+
+    class RemoteStorage(Storage):
+        def exists(self, name):
+            return True
+
+        def _open(self, name, mode="rb"):
+            return BytesIO(b"%PDF-remote")
+
+    storage = RemoteStorage()
+    monkeypatch.setattr(fee.file.field, "storage", storage)
+    Document.objects.filter(pk=fee.pk).update(file_sha256="", indexed_at=None)
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = client.get(url)
+    assert b"".join(first.streaming_content) == b"%PDF-remote"
+    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"]).status_code == 304
+    monkeypatch.setattr(storage, "exists", lambda name: False)
+    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"]).status_code == 404
+
+
+def test_pdf_replacement_before_reindex_beats_old_etag(client, fee, monkeypatch):
+    from django.core.files.base import ContentFile
+
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    # Even if both uploads have the same mtime, If-None-Match takes priority.
+    modified = fee.file.storage.get_modified_time(fee.file.name)
+    monkeypatch.setattr(
+        fee.file.storage.__class__, "get_modified_time", lambda self, name: modified
+    )
+    first = client.get(url)
+    first.close()
+    fee.file.save("replacement.pdf", ContentFile(b"%PDF-replaced"))
+    second = client.get(
+        url, HTTP_IF_NONE_MATCH=first["ETag"], HTTP_IF_MODIFIED_SINCE=first["Last-Modified"]
+    )
+    assert second.status_code == 200
+    assert second["ETag"] != first["ETag"]
+    assert b"".join(second.streaming_content) == b"%PDF-replaced"
+
+
+def test_pdf_login_precedes_validation(settings, client, admin_client, fee):
+    settings.PDF_TOOLKIT_LOGIN_REQUIRED = True
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = admin_client.get(url)
+    first.close()
+    headers = {"HTTP_IF_NONE_MATCH": first["ETag"]}
+    assert client.get(url, **headers).status_code == 401
+    unchanged = admin_client.get(url, **headers)
+    assert unchanged.status_code == 304
+    partial = admin_client.get(url, HTTP_RANGE="bytes=0-3", HTTP_IF_RANGE=first["ETag"])
+    assert partial.status_code == 206
+    assert b"".join(partial.streaming_content) == b"%PDF"
+    for response in (first, unchanged, partial):
+        assert response["Cache-Control"] == "private, max-age=0, must-revalidate"
+
+
+@pytest.mark.parametrize("validator", ["ETag", "Last-Modified"])
+def test_pdf_range_requires_current_validator(client, fee, validator):
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = client.get(url)
+    content = b"".join(first.streaming_content)
+    headers = {"HTTP_RANGE": "bytes=2-6", "HTTP_IF_RANGE": first[validator]}
+    part = client.get(url, **headers)
+    assert part.status_code == 206
+    assert part["Content-Range"] == f"bytes 2-6/{len(content)}"
+    assert part["Content-Length"] == "5"
+    assert part[validator] == first[validator]
+    assert b"".join(part.streaming_content) == content[2:7]
+    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"], **headers).status_code == 304
+    for stale in ('"old"', "W/" + first["ETag"], "Sat, 01 Jan 2000 00:00:00 GMT"):
+        whole = client.get(url, HTTP_RANGE="bytes=2-6", HTTP_IF_RANGE=stale)
+        assert whole.status_code == 200
+        assert b"".join(whole.streaming_content) == content
+
+
+def test_pdf_range_at_end_and_outside_file(client, fee):
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    content = b"".join(client.get(url).streaming_content)
+    for value in ("-5", f"{len(content) - 5}-"):
+        part = client.get(url, HTTP_RANGE=f"bytes={value}")
+        assert part.status_code == 206
+        assert b"".join(part.streaming_content) == content[-5:]
+    invalid = client.get(url, HTTP_RANGE=f"bytes={len(content)}-")
+    assert invalid.status_code == 416
+    assert invalid["Content-Range"] == f"bytes */{len(content)}"
