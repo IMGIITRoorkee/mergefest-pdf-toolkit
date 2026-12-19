@@ -264,3 +264,21 @@ def test_document_list_query_count_does_not_grow(client, add_sample, django_asse
     # One query to count the documents and one to list them, however many there are.
     with django_assert_num_queries(2):
         client.get(reverse("pdf_toolkit:document-list"))
+
+
+@pytest.mark.parametrize("status", ["waiting", "being_read", "failed"])
+def test_document_list_does_not_call_an_unread_document_a_scan(client, add_sample, status):
+    document = add_sample("sports-winter-timings-scan.pdf", title="Not read yet")
+    Document.objects.filter(pk=document.pk).update(extraction_status=status)
+
+    results = client.get(reverse("pdf_toolkit:document-list")).json()["results"]
+
+    assert results[0]["hasText"] is None
+
+
+def test_search_results_say_the_document_has_text(client, add_sample):
+    add_sample("library-rules.pdf", title="Library rules")
+
+    results = client.get(reverse("pdf_toolkit:search"), {"q": "library"}).json()["results"]
+
+    assert results[0]["document"]["hasText"] is True

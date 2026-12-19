@@ -12,7 +12,7 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
 from . import registry
-from .models import Document
+from .models import Document, Page
 from .search import search_pages
 
 PAGE_SIZE = 50
@@ -48,6 +48,21 @@ def thumbnail_url(document):
     return url
 
 
+def has_text_json(document, text_found):
+    """True or False once the PDF has been read, and None while it hasn't.
+
+    A PDF that is still waiting or being read has no pages yet, so it would look
+    like a scan.
+    """
+    if text_found is None:
+        text_found = document.has_text
+    if text_found:
+        return True
+    if document.extraction_status == Document.ExtractionStatus.DONE:
+        return False
+    return None
+
+
 def document_json(document):
     # The list adds text_found to its query, so this costs no extra query per document.
     text_found = getattr(document, "text_found", None)
@@ -58,7 +73,7 @@ def document_json(document):
         "pageCount": document.page_count,
         "fileUrl": reverse("pdf_toolkit:document-file", args=[document.pk]),
         "thumbnailUrl": thumbnail_url(document),
-        "hasText": document.has_text if text_found is None else text_found,
+        "hasText": has_text_json(document, text_found),
     }
 
 
