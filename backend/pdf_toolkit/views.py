@@ -13,8 +13,8 @@ from django.utils.module_loading import import_string
 from django.utils.text import slugify
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .extraction import schedule_extraction
 from . import registry
+from .extraction import schedule_extraction
 from .models import Document
 from .search import search_pages
 from .validators import validate_pdf_upload
