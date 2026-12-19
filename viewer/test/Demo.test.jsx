@@ -66,13 +66,11 @@ describe("notice text labels", () => {
 
     expect(label).toBeVisible();
 
-    expect(
-      screen.getByRole("button", { name: /Exam schedule/ }),
-    ).toContainElement(label);
+    expect(screen.getByRole("button", { name: /Exam schedule/ })).toContainElement(label);
 
-    expect(
-      screen.getByRole("button", { name: /Library rules/ }),
-    ).not.toHaveTextContent("Scan, not searchable");
+    expect(screen.getByRole("button", { name: /Library rules/ })).not.toHaveTextContent(
+      "Scan, not searchable",
+    );
   });
 });
 describe("shareable demo URLs", () => {
