@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { MISSING_HINDI_MESSAGE } from "./errors.js";
 import { useStore } from "./store.js";
@@ -161,5 +161,82 @@ export function Bar({ form }) {
         </div>
       )}
     </>
+  );
+}
+
+// Under the pages: where what's filled in is kept, "Don't keep on this
+// computer", and Clear, which asks first.
+export function Footer({ form }) {
+  const { keep, keepFailed } = useStore(form.store);
+  const [asking, setAsking] = useState(false);
+  const [said, setSaid] = useState("");
+  const clearButton = useRef(null);
+  // Focus goes back to Clear when the question goes, not when it first shows.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asking) asked.current = true;
+    else if (asked.current) clearButton.current?.focus();
+  }, [asking]);
+
+  let where;
+  if (!keep) where = "What you fill in is only kept until this page is closed or reloaded.";
+  else if (keepFailed)
+    where = "This browser won't keep what you fill in, so reloading the page loses it.";
+  else where = "What you fill in is kept in this tab until you close it.";
+
+  return (
+    <div className="ptk-form-footer" role="group" aria-label="What you fill in">
+      <span className="ptk-form-footer-text">{where} It&apos;s never sent anywhere.</span>
+      {/* With storage refused, nothing is kept either way. */}
+      {(!keepFailed || !keep) && (
+        <label className="ptk-form-footer-keep">
+          <input
+            type="checkbox"
+            checked={!keep}
+            onChange={(event) => form.setKeep(!event.target.checked)}
+          />
+          Don&apos;t keep on this computer
+        </label>
+      )}
+      {asking ? (
+        <span className="ptk-form-footer-ask">
+          <span>Clear everything you&apos;ve typed and added?</span>
+          <button
+            type="button"
+            className="ptk-notice-button"
+            onClick={() => {
+              form.clear();
+              setSaid("Cleared everything you'd typed and added.");
+              setAsking(false);
+            }}
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            className="ptk-notice-button"
+            onClick={() => setAsking(false)}
+            autoFocus
+          >
+            Cancel
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          ref={clearButton}
+          className="ptk-notice-button"
+          onClick={() => {
+            setSaid("");
+            setAsking(true);
+          }}
+        >
+          Clear
+        </button>
+      )}
+      <span className="ptk-visually-hidden" role="status">
+        {said}
+      </span>
+    </div>
   );
 }

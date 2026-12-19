@@ -197,13 +197,22 @@ function AddedItem({ form, item, viewport, pointViewport, scale, filling, focus,
 
 // Everything the form puts on one page: the added text and ticks, and the
 // PDF.js field layer above them.
-export default function PageLayer({ form, pdf, number, scale, visible, canvasMap, setRefresh }) {
+export default function PageLayer({
+  form,
+  pdf,
+  number,
+  scale,
+  visible,
+  canvasMap,
+  setRefresh,
+  redraw,
+}) {
   const layerRef = useRef(null);
   const fieldsRef = useRef(null);
   const fields = useRef(null);
   const fieldsScale = useRef(scale);
   const [page, setPage] = useState(null);
-  const { filling, tool, items, focusId } = useStore(form.store);
+  const { filling, tool, items, focusId, cleared } = useStore(form.store);
 
   useEffect(() => {
     if (!visible || page) return undefined;
@@ -245,7 +254,17 @@ export default function PageLayer({ form, pdf, number, scale, visible, canvasMap
       if (shown) shown.destroy();
       fields.current = null;
     };
-  }, [form, page, number, visible, canvasMap]);
+    // After Clear (cleared), the fields are made again from the file's values.
+  }, [form, page, number, visible, canvasMap, cleared]);
+
+  // The new fields need the page to draw their check boxes and radio buttons
+  // again: the drawings are handed over once, to the fields that went.
+  const clearedBefore = useRef(cleared);
+  useEffect(() => {
+    if (clearedBefore.current === cleared) return;
+    clearedBefore.current = cleared;
+    redraw?.();
+  }, [cleared, redraw]);
 
   useEffect(() => {
     if (fieldsScale.current === scale) return;
@@ -253,15 +272,24 @@ export default function PageLayer({ form, pdf, number, scale, visible, canvasMap
     fields.current?.zoom(scale);
   }, [scale]);
 
-  // Text typed into the fields, so the form can get ready for Hindi in time.
+  // Changes to the fields, so the form can keep them, and get ready for Hindi
+  // in time. These run after PDF.js's own listeners on the fields have put the
+  // new value in annotation storage. Check boxes and radio buttons store
+  // theirs on "change", the rest on "input".
   useEffect(() => {
     const div = fieldsRef.current;
     if (!div) return undefined;
     const typed = (event) => {
       if (typeof event.target.value === "string") form.textTyped(event.target.value);
+      form.fieldChanged();
     };
+    const changed = () => form.fieldChanged();
     div.addEventListener("input", typed);
-    return () => div.removeEventListener("input", typed);
+    div.addEventListener("change", changed);
+    return () => {
+      div.removeEventListener("input", typed);
+      div.removeEventListener("change", changed);
+    };
   }, [form]);
 
   // The page canvas calls this after drawing, so the check boxes and radio

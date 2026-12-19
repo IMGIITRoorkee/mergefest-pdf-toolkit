@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,8 +102,14 @@ class FakeStorage {
   getValue(id, fallback) {
     return this.values.get(id) ?? fallback;
   }
+  getRawValue(id) {
+    return this.values.get(id);
+  }
   setValue(id, value) {
     this.values.set(id, { ...this.values.get(id), ...value });
+  }
+  remove(id) {
+    this.values.delete(id);
   }
   get serializable() {
     return { map: this.values.size ? new Map(this.values) : null };
@@ -141,7 +147,10 @@ function fakeForm(pageCount = 1, info = { IsAcroFormPresent: true }) {
     annotationStorage: new FakeStorage(),
     getPage: vi.fn(async (number) => pages[number - 1]),
     getMetadata: vi.fn(async () => ({ info, metadata: null })),
-    getFieldObjects: vi.fn(async () => new Map([["Name 1", [{ id: "10R" }]]])),
+    getFieldObjects: vi.fn(
+      async () =>
+        new Map(pages.map((_, i) => [`Name ${i + 1}`, [{ id: `${10 + i}R`, type: "text" }]])),
+    ),
     getData: vi.fn(async () => new Uint8Array([1, 2, 3])),
   };
 }
@@ -149,6 +158,8 @@ function fakeForm(pageCount = 1, info = { IsAcroFormPresent: true }) {
 let pdf;
 
 beforeEach(() => {
+  // What one test fills in would otherwise come back in the next.
+  sessionStorage.clear();
   formCode.loads = 0;
   layers.length = 0;
   pdf = fakeForm();
@@ -669,5 +680,258 @@ describe("Hindi", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(shaperLoads).toHaveLength(2);
     expect(tries).toBe(2);
+  });
+});
+
+// Everything forms have kept in this tab's sessionStorage, as one string.
+function keptInTab() {
+  return Object.keys(sessionStorage)
+    .filter((key) => key.startsWith("pdf-toolkit-form:"))
+    .map((key) => `${key}=${sessionStorage.getItem(key)}`)
+    .join("\n");
+}
+
+// The key the form for /form.pdf is kept under, found by filling it in.
+async function keyForForm(user) {
+  const { unmount } = render(<PdfViewer url="/form.pdf" fillable />);
+  await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "x");
+  await waitFor(() => expect(keptInTab()).not.toBe(""));
+  unmount();
+  pdf = fakeForm();
+  const key = Object.keys(sessionStorage).find((name) => name.startsWith("pdf-toolkit-form:"));
+  return { key, record: JSON.parse(sessionStorage.getItem(key)) };
+}
+
+// The viewer opened again on a fresh copy of the document, as after a reload.
+async function reload(unmount, fingerprints) {
+  unmount();
+  pdf = fakeForm();
+  if (fingerprints) pdf.fingerprints = fingerprints;
+  render(<PdfViewer url="/form.pdf" fillable />);
+  return screen.findByRole("textbox", { name: "Name 1" });
+}
+
+function footer() {
+  return screen.getByRole("group", { name: "What you fill in" });
+}
+
+describe("Keeping what's filled in", () => {
+  it("keeps fields and added text in the tab, and brings them back after a reload", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<PdfViewer url="/form.pdf" fillable />);
+    await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "Ravi");
+    await user.click(screen.getByRole("button", { name: "Fill in" }));
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Kumar");
+
+    expect(footer()).toHaveTextContent(
+      "What you fill in is kept in this tab until you close it. It's never sent anywhere.",
+    );
+    await waitFor(() => expect(keptInTab()).toContain("Kumar"));
+    expect(keptInTab()).toContain("Ravi");
+    expect(localStorage).toHaveLength(0);
+
+    expect(await reload(unmount)).toHaveValue("Ravi");
+    expect(screen.getByText("Kumar")).toBeInTheDocument();
+    expect(fillLayer().querySelector(".ptk-added-text")).toHaveStyle({ left: "97px" });
+  });
+
+  it("brings nothing back for a changed file at the same address", async () => {
+    const user = userEvent.setup();
+    pdf.fingerprints = ["first", null];
+    const { unmount } = render(<PdfViewer url="/form.pdf" fillable />);
+    await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "Ravi");
+    await waitFor(() => expect(keptInTab()).toContain("Ravi"));
+
+    expect(await reload(unmount, ["second", null])).toHaveValue("");
+  });
+
+  it("keeps nothing with Don't keep on this computer, until it's turned off", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pdf-toolkit-form:another-form", "{}");
+    sessionStorage.setItem("the-app's-own", "stays");
+    const { unmount } = render(<PdfViewer url="/form.pdf" fillable />);
+    const field = await screen.findByRole("textbox", { name: "Name 1" });
+    await user.type(field, "Ravi");
+    await waitFor(() => expect(keptInTab()).toContain("Ravi"));
+
+    await user.click(screen.getByRole("checkbox", { name: "Don't keep on this computer" }));
+    // Every form kept in the tab goes, and only the choice itself is stored.
+    expect(keptInTab()).toBe("pdf-toolkit-form:dont-keep=1");
+    expect(sessionStorage.getItem("the-app's-own")).toBe("stays");
+    expect(footer()).toHaveTextContent(
+      "What you fill in is only kept until this page is closed or reloaded.",
+    );
+    await user.type(field, " Kumar");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(keptInTab()).toBe("pdf-toolkit-form:dont-keep=1");
+
+    const after = await reload(unmount);
+    expect(after).toHaveValue("");
+    const dontKeep = screen.getByRole("checkbox", { name: "Don't keep on this computer" });
+    expect(dontKeep).toBeChecked();
+
+    await user.type(after, "Asha");
+    await user.click(dontKeep);
+    expect(keptInTab()).toContain("Asha");
+    expect(keptInTab()).not.toContain("dont-keep");
+  });
+
+  it("asks before Clear, then forgets everything typed and added, here and in the tab", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    await user.type(screen.getByRole("textbox", { name: "Name 1" }), "Ravi");
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Kumar");
+    await waitFor(() => expect(keptInTab()).toContain("Kumar"));
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(footer()).toHaveTextContent("Clear everything you've typed and added?");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Clear" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Text on page 1" })).toHaveValue("Kumar");
+
+    const draws = pdf.pages[0].render.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+
+    expect(screen.queryByRole("textbox", { name: "Text on page 1" })).toBeNull();
+    expect(keptInTab()).toBe("");
+    expect(pdf.annotationStorage.values.size).toBe(0);
+    // The fields are made again from the file, and the page drawn again for them.
+    await waitFor(() => expect(layers).toHaveLength(2));
+    expect(screen.getByRole("textbox", { name: "Name 1" })).toHaveValue("");
+    await waitFor(() => expect(pdf.pages[0].render.mock.calls.length).toBe(draws + 1));
+    // PDF.js's layer takes the new drawings from the map once it's drawn.
+    expect(layers[1].params.annotationCanvasMap).toBe(
+      pdf.pages[0].render.mock.calls[draws][0].annotationCanvasMap,
+    );
+    expect(screen.getByRole("button", { name: "Clear" })).toHaveFocus();
+    expect(within(footer()).getByRole("status")).toHaveTextContent(
+      "Cleared everything you'd typed and added.",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(keptInTab()).toBe("");
+  });
+
+  it("fills in as usual when the browser blocks storage", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    });
+    try {
+      render(<PdfViewer url="/form.pdf" fillable />);
+      const field = await screen.findByRole("textbox", { name: "Name 1" });
+      expect(footer()).toHaveTextContent(
+        "This browser won't keep what you fill in, so reloading the page loses it.",
+      );
+      expect(screen.queryByRole("checkbox", { name: "Don't keep on this computer" })).toBeNull();
+
+      await user.type(field, "Ravi");
+      await user.click(screen.getByRole("button", { name: "Download" }));
+      await waitFor(() => expect(fillCopy).toHaveBeenCalled());
+      expect(fillCopy.mock.calls[0][1].get("10R").value).toBe("Ravi");
+      await user.click(screen.getByRole("button", { name: "Clear" }));
+      await user.click(screen.getByRole("button", { name: "Clear" }));
+      expect(screen.getByRole("textbox", { name: "Name 1" })).toHaveValue("");
+    } finally {
+      if (own) Object.defineProperty(window, "sessionStorage", own);
+      else delete window.sessionStorage;
+    }
+  });
+
+  it("carries on when the browser won't store any more, and says reloading loses it", async () => {
+    const user = userEvent.setup();
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    render(<PdfViewer url="/form.pdf" fillable />);
+    const field = await screen.findByRole("textbox", { name: "Name 1" });
+    await user.type(field, "Ravi");
+
+    await waitFor(() =>
+      expect(footer()).toHaveTextContent("This browser won't keep what you fill in"),
+    );
+    expect(field).toHaveValue("Ravi");
+
+    setItem.mockRestore();
+    await user.type(field, " Kumar");
+    await waitFor(() => expect(footer()).toHaveTextContent("kept in this tab until you close it"));
+    expect(keptInTab()).toContain("Ravi Kumar");
+  });
+
+  it("opens as usual with an entry that isn't JSON", async () => {
+    const user = userEvent.setup();
+    const { key } = await keyForForm(user);
+    sessionStorage.setItem(key, "{not json");
+
+    render(<PdfViewer url="/form.pdf" fillable />);
+    expect(await screen.findByRole("textbox", { name: "Name 1" })).toHaveValue("");
+  });
+
+  it("brings back only what fits the form from an edited entry", async () => {
+    const user = userEvent.setup();
+    const { key, record } = await keyForForm(user);
+    const tick = { page: 1, type: "tick", x: 50, y: 60, size: 14 };
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        ...record,
+        values: [
+          ["10R", "Ravi"],
+          ["99R", "not a field"],
+          ["10R", 42],
+          "10R",
+          ["__proto__", { polluted: true }],
+        ],
+        items: [
+          tick,
+          { ...tick, page: 2 },
+          { ...tick, page: 0 },
+          { ...tick, x: null },
+          { ...tick, x: 1e9 },
+          { ...tick, size: -1 },
+          { ...tick, type: "script" },
+          { page: 1, type: "text", x: 50, y: 60, size: 12, text: 7 },
+          { page: 1, type: "text", x: 50, y: 60, size: 12, text: "   " },
+          { page: 1, type: "text", x: 50, y: 60, size: 12, text: "<b>bold</b>", onclick: "x" },
+          null,
+          "text",
+        ],
+      }),
+    );
+
+    render(<PdfViewer url="/form.pdf" fillable />);
+    expect(await screen.findByRole("textbox", { name: "Name 1" })).toHaveValue("Ravi");
+    expect(fillLayer().querySelectorAll(".ptk-added")).toHaveLength(2);
+    expect(screen.getByRole("img", { name: "Tick" })).toBeInTheDocument();
+    // Text from storage is only ever shown as text.
+    expect(screen.getByText("<b>bold</b>")).toBeInTheDocument();
+    expect(document.querySelector(".ptk-fill-layer b")).toBeNull();
+    expect({}.polluted).toBeUndefined();
+  });
+
+  it("never puts what was typed in the console when a copy can't be saved", async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    fillCopy.mockRejectedValueOnce(new Error('WinAnsi cannot encode "ZZTEST-4411"'));
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "ZZTEST-4411");
+
+    await user.click(screen.getByRole("button", { name: "Download" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Something went wrong while writing it.",
+    );
+    expect(error).toHaveBeenCalled();
+    expect(JSON.stringify(error.mock.calls.map((call) => call.map(String)))).not.toContain(
+      "ZZTEST",
+    );
   });
 });

@@ -652,6 +652,51 @@ button.ptk-added-mark {
   background: var(--ptk-button-hover);
 }
 
+/* Under the pages of a fillable form: where what's filled in is kept, "Don't
+   keep on this computer", and Clear. Wraps onto more lines on a phone. */
+.ptk-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  background: var(--ptk-toolbar-background);
+  border-top: 1px solid var(--ptk-border);
+  color: var(--ptk-muted-text);
+  font-size: 13px;
+}
+
+.ptk-form-footer-text {
+  flex: 1 1 240px;
+}
+
+.ptk-form-footer-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--ptk-text);
+  cursor: pointer;
+}
+
+.ptk-form-footer-keep input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.ptk-form-footer-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ptk-text);
+}
+
+.ptk-form-footer .ptk-notice-button {
+  color: var(--ptk-text);
+}
+
 .ptk-page-error {
   position: absolute;
   inset: 0;

@@ -53,6 +53,13 @@ function PdfPage({
   const setRefreshFields = useCallback((refresh) => {
     refreshFields.current = refresh;
   }, []);
+  // The form asks for the page to be drawn again when it makes new fields
+  // (after Clear), so they get their own check box drawings.
+  const [redraws, setRedraws] = useState(0);
+  const redrawFields = useCallback(() => {
+    drawnAt.current = null;
+    setRedraws((count) => count + 1);
+  }, []);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
@@ -104,7 +111,7 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError, form, fieldCanvases]);
+  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError, form, fieldCanvases, redraws]);
 
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
@@ -310,6 +317,7 @@ function PdfPage({
           visible={textVisible}
           canvasMap={fieldCanvases}
           setRefresh={setRefreshFields}
+          redraw={redrawFields}
         />
       )}
       {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}

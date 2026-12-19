@@ -11,6 +11,25 @@ const NO_LINKS = {
   goToDestination() {},
 };
 
+// PDF.js shows a text field that has text in the file with the file's text,
+// even when annotation storage holds a newer value: typed before the page was
+// scrolled away, or brought back after a reload. The copy would be saved with
+// the stored value, so the field is given it too, with an "input" event so
+// PDF.js forgets the file's text (it puts that back when the field loses
+// focus). The event doesn't bubble: nothing was typed.
+function showStoredText(div, storage) {
+  for (const element of div.querySelectorAll("input[data-element-id], textarea[data-element-id]")) {
+    if (element.type === "checkbox" || element.type === "radio") continue;
+    const stored = storage.getRawValue(element.getAttribute("data-element-id"))?.value;
+    if (typeof stored !== "string") continue;
+    // Like PDF.js, cut to the field's limit.
+    const value = element.maxLength > 0 ? stored.slice(0, element.maxLength) : stored;
+    if (element.value === value) continue;
+    element.value = value;
+    element.dispatchEvent(new Event("input"));
+  }
+}
+
 // Puts the page's fields into div. Values are read from and written to the
 // document's annotation storage, so they outlive the layer: a page scrolled
 // away and back, or zoomed, shows them again. Scripts never run.
@@ -40,6 +59,7 @@ export async function showFields(
     enableAnnotationEditing: false,
     fieldObjects,
   });
+  showStoredText(div, storage);
   return {
     zoom(at) {
       div.style.setProperty("--total-scale-factor", String(at));

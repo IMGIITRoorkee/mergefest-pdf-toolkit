@@ -97,7 +97,7 @@ function Viewer({
 }) {
   const canFill = Boolean(fillable);
   const { pdf, error, progress, retry } = useDocument(url, canFill);
-  const { form, error: formError, retry: retryForm } = useForm(pdf, canFill);
+  const { form, error: formError, retry: retryForm } = useForm(pdf, canFill, url);
   // An XFA-only form has no fields PDF.js can fill in, so it's shown as it is.
   const fillableForm = form && !form.xfaOnly ? form : undefined;
   const formPending = canFill && pdf && !form && !formError;
@@ -391,6 +391,7 @@ function Viewer({
       >
         {content}
       </div>
+      {fillableForm && <fillableForm.Footer />}
       <div className="ptk-visually-hidden" role="status">
         {announcement.text}
         {/* Alternating this makes a repeat of the same words a change. */}
