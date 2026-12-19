@@ -38,7 +38,12 @@ class Notice(FPDF):
     def header(self):
         self.set_font("Helvetica", "B", 13)
         self.cell(
-            0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
+            0,
+            7,
+            "Indian Institute of Technology Roorkee",
+            align="C",
+            new_x="LMARGIN",
+            new_y="NEXT",
         )
         self.set_font("Helvetica", "", 11)
         self.cell(0, 6, self.office, align="C", new_x="LMARGIN", new_y="NEXT")
@@ -287,7 +292,12 @@ def library_rules():
         pdf.cell(0, 7, heading, new_x="LMARGIN", new_y="NEXT")
         pdf.para(body)
     pdf.signature("Librarian", "Mahatma Gandhi Central Library")
-    return save(pdf, "library-rules.pdf", "Library rules and services for students", "2026-11-25")
+    return save(
+        pdf,
+        "library-rules.pdf",
+        "Library rules and services for students",
+        "2026-11-25",
+    )
 
 
 def scanned_timings():
@@ -333,7 +343,9 @@ def scanned_timings():
         draw.text((150, y), line, fill=30, font=body)
         y += 46
     draw.text((width - 420, y + 120), "Sports Officer", fill=30, font=body)
-    draw.text((150, height - 120), FOOTER, fill=90, font=ImageFont.load_default(size=19))
+    draw.text(
+        (150, height - 120), FOOTER, fill=90, font=ImageFont.load_default(size=19)
+    )
 
     for _ in range(2500):
         x, y = rng.randrange(width), rng.randrange(height)
@@ -397,12 +409,17 @@ def two_column_notice():
     pdf.para("We wish everyone a safe journey and a happy new year.")
     pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
     return save(
-        pdf, "winter-vacation-two-columns.pdf", "Guidelines for the winter vacation", "2026-12-05"
+        pdf,
+        "winter-vacation-two-columns.pdf",
+        "Guidelines for the winter vacation",
+        "2026-12-05",
     )
 
 
 # A text object in a content stream that draws some text.
-TEXT_OBJECT = re.compile(rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S)
+TEXT_OBJECT = re.compile(
+    rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S
+)
 
 
 class Tagger:
@@ -663,9 +680,13 @@ def make_compare_pairs():
         pdf.add_page()
         pdf.ref_line("MGCL/2026/GEN/9", "3 December 2026")
         pdf.heading("Reading hall rules")
-        pdf.para("The ground floor reading hall is open round the clock during examination weeks.")
+        pdf.para(
+            "The ground floor reading hall is open round the clock during examination weeks."
+        )
         if include_guest_rule:
-            pdf.para("External visitors are not permitted inside the reading hall after 20:00.")
+            pdf.para(
+                "External visitors are not permitted inside the reading hall after 20:00."
+            )
         pdf.para("Silence must be kept in all reading halls at all times.")
         pdf.signature("Librarian", "IIT Roorkee")
         return pdf
@@ -684,10 +705,14 @@ def make_compare_pairs():
         pdf.add_page()
         pdf.ref_line("AAO/2026/12", "4 December 2026")
         pdf.heading("Course registration instructions")
-        pdf.para("Students must verify their registered courses on the academic portal.")
+        pdf.para(
+            "Students must verify their registered courses on the academic portal."
+        )
         if split_before_second:
             pdf.add_page()
-        pdf.para("Any discrepancy must be reported to the department office before Friday.")
+        pdf.para(
+            "Any discrepancy must be reported to the department office before Friday."
+        )
         pdf.signature("Assistant Registrar", "IIT Roorkee")
         return pdf
 

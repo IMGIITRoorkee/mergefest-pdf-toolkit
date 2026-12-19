@@ -245,7 +245,6 @@ def test_search_bad_dates(client, db, params, message):
     assert response.json() == {"error": message}
 
 
-
 def test_document_list_says_which_documents_have_text(client, add_sample):
     add_sample("library-rules.pdf", title="Library rules")
     add_sample("sports-winter-timings-scan.pdf", title="Sports timings")

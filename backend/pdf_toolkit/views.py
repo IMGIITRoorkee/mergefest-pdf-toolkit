@@ -59,6 +59,8 @@ def document_json(document):
         "thumbnailUrl": thumbnail_url(document),
         "hasText": document.has_text if text_found is None else text_found,
     }
+
+
 @require_GET
 @login_required_if_set
 def document_list(request):
