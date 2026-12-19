@@ -7,11 +7,11 @@ from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
-from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
 from . import registry
 from .models import Document
+from .pdf_response import pdf_response
 from .search import search_pages
 
 PAGE_SIZE = 50
@@ -97,11 +97,9 @@ def document_detail(request, pk):
 def document_file(request, pk):
     document = get_object_or_404(Document, pk=pk)
     try:
-        f = document.file.open("rb")
+        return pdf_response(request, document)
     except FileNotFoundError:
         raise Http404("The file for this document is missing.") from None
-    filename = f"{slugify(document.title) or 'document'}.pdf"
-    return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
 def object_json(hit):
