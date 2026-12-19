@@ -19,13 +19,21 @@ vi.mock("../src/index.js", () => ({
 }));
 
 const notices = [
-  { id: 1, title: "Exam schedule", uploadedAt: "2026-12-01", pageCount: 3, fileUrl: "/exam.pdf" },
+  {
+    id: 1,
+    title: "Exam schedule",
+    uploadedAt: "2026-12-01",
+    pageCount: 3,
+    fileUrl: "/exam.pdf",
+    hasText: false,
+  },
   {
     id: 2,
     title: "Library rules",
     uploadedAt: "2026-12-01",
     pageCount: 2,
     fileUrl: "/library.pdf",
+    hasText: true,
   },
 ];
 const olderNotice = { id: 91, title: "Older notice", pageCount: 4, fileUrl: "/older.pdf" };
@@ -50,7 +58,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+describe("notice text labels", () => {
+  it("shows the scan label only when hasText is false", async () => {
+    render(<App />);
 
+    const label = await screen.findByText("Scan, not searchable");
+
+    expect(label).toBeVisible();
+
+    expect(
+      screen.getByRole("button", { name: /Exam schedule/ }),
+    ).toContainElement(label);
+
+    expect(
+      screen.getByRole("button", { name: /Library rules/ }),
+    ).not.toHaveTextContent("Scan, not searchable");
+  });
+});
 describe("shareable demo URLs", () => {
   it("opens the linked notice and page on load", async () => {
     window.history.replaceState(null, "", "#notice=2&page=2");
