@@ -6,6 +6,7 @@ import {
   currentPage,
   fitWidth,
   layoutPages,
+  normalizeInitialZoom,
   PAGE_GAP,
   pagesNear,
   restoreAnchor,
@@ -90,9 +91,11 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
+  initialZoom = "fit-width",
   focusPage = null,
   highlights = [],
   onPageChange,
+  onZoomChange,
   theme = "auto",
   className,
   style,
@@ -111,7 +114,11 @@ function Viewer({
   const compact =
     viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
-  const [zoom, setZoom] = useState(null);
+  const parsedInitialZoom = normalizeInitialZoom(initialZoom);
+  const isFitWidthMode = parsedInitialZoom === "fit-width";
+  const [zoom, setZoom] = useState(() =>
+    isFitWidthMode ? null : { scale: parsedInitialZoom, origin: parsedInitialZoom },
+  );
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
   const [gesturePreview, setGesturePreview] = useState(null);
@@ -154,9 +161,12 @@ function Viewer({
     }
   }
 
-  const startScale =
+  const fitScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
-  const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
+  const startScale = isFitWidthMode ? fitScale : parsedInitialZoom;
+  const activeScale = pageSizes?.length
+    ? (zoom?.scale ?? (isFitWidthMode ? fitScale : startScale))
+    : null;
   const displayScale = gesturePreview ? gesturePreview.scale : activeScale;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
@@ -264,10 +274,16 @@ function Viewer({
   );
 
   function handleZoom(next) {
-    clearWheelSession();
-    pinchSession.current = null;
-    setGesturePreview(null);
-    applyZoomAt(next, { stepToOrigin: true, say: true });
+    if (!activeScale || next === activeScale) return;
+    const origin = zoom?.origin ?? activeScale;
+    const scale = zoomStep(activeScale, next, origin);
+    if (scale === activeScale) return;
+    // A wheel or touch scroll may already have moved the DOM while its
+    // scroll event is still queued. Read it before React changes the layout.
+    if (scrollRef.current) recordScroll(scrollRef.current);
+    setZoom({ origin, scale: next });
+    onZoomChange?.(next);
+    announce(`Zoom ${Math.round(next * 100)}%`);
   }
 
   // Said once the document has loaded: its title, if it has one, and its length.
@@ -593,7 +609,6 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
-
       data-theme={theme}
       style={style}
       role={shownTitle ? "region" : undefined}
