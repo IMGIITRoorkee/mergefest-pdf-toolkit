@@ -270,6 +270,7 @@ function Viewer({
     applyZoomAt(next, { stepToOrigin: true, say: true });
   }
 
+
   // Said once the document has loaded: its title, if it has one, and its length.
   const pageCount = layout.length;
   const announcedLoad = useRef(false);
@@ -457,6 +458,59 @@ function Viewer({
     };
   }, [activeScale, applyZoomAt, cancelPinchSession, clearWheelSession]);
 
+
+
+  function handleKeyDown(event) {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const target = event.target;
+
+    // Ignore keyboard input from editable elements.
+    if (
+      target instanceof Element &&
+      target.closest("input, textarea, select, [contenteditable='true']")
+    ) {
+      return;
+    }
+
+    switch (event.key) {
+      case "ArrowLeft":
+      case "PageUp":
+        event.preventDefault();
+        scrollToPage(pageRef.current - 1);
+        break;
+
+      case "ArrowRight":
+      case "PageDown":
+        event.preventDefault();
+        scrollToPage(pageRef.current + 1);
+        break;
+
+      case "Home":
+        event.preventDefault();
+        scrollToPage(1);
+        break;
+
+      case "End":
+        event.preventDefault();
+        scrollToPage(layout.length);
+        break;
+
+      case "+":
+      case "=":
+        event.preventDefault();
+        if (activeScale) handleZoom(zoomIn(activeScale));
+        break;
+
+      case "-":
+        event.preventDefault();
+        if (activeScale) handleZoom(zoomOut(activeScale));
+        break;
+
+      default:
+        break;
+    }
+  }
+
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !layout.length) return;
@@ -616,9 +670,12 @@ function Viewer({
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}
       />
+
       <div
         className={gesturePreview?.active ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
         ref={scrollRef}
+        onClick={(event) => event.currentTarget.focus()}
+        onKeyDown={handleKeyDown}
         onScroll={(event) => recordScroll(event.currentTarget)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
