@@ -183,6 +183,7 @@
   min-width: 56px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Keep the toolbar responsive to the viewer's width, even when the page is wide. */
@@ -426,12 +427,13 @@
   outline-offset: -2px;
 }
 
-/* "Go to page N" on a page whose text isn't loaded yet. */
+/* "Go to page N" on a page whose text isn't loaded yet. Above a fillable
+   viewer's form layers (2 and 3), which cover the page in Fill in mode. */
 .ptk-goto {
   position: absolute;
   top: 24px;
   left: 50%;
-  z-index: 2;
+  z-index: 4;
   transform: translateX(-50%);
   border-color: var(--ptk-border);
   background: var(--ptk-toolbar-background);
@@ -446,6 +448,208 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Form fields, when the viewer is fillable. PDF.js sizes the layer from these. */
+.ptk-page .annotationLayer {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+
+  z-index: 3;
+}
+
+/* Text and ticks added in Fill in mode. The layer sits under the fields, so
+   clicks on a field reach it, and takes clicks elsewhere only in the mode. */
+.ptk-fill-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ptk-fill-layer.ptk-filling {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.ptk-fill-layer:focus-visible {
+  outline: 2px solid var(--ptk-accent);
+  outline-offset: -2px;
+}
+
+.ptk-added {
+  position: absolute;
+  color: #000000;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.2;
+}
+
+.ptk-filling .ptk-added {
+  pointer-events: auto;
+}
+
+.ptk-added-input,
+.ptk-added-view {
+  display: block;
+  box-sizing: content-box;
+  height: 1.2em;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2em;
+  white-space: pre;
+}
+
+.ptk-added-input {
+  border-style: dashed;
+  border-color: rgb(9 105 218 / 0.6);
+  background: rgb(9 105 218 / 0.06);
+  cursor: text;
+}
+
+.ptk-added-input:focus {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
+.ptk-added-handle,
+.ptk-added-remove {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2328;
+  font:
+    16px/1 system-ui,
+    sans-serif;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.ptk-added-handle {
+  right: 100%;
+  margin-right: 2px;
+  cursor: grab;
+}
+
+.ptk-added-remove {
+  left: 100%;
+  margin-left: 2px;
+}
+
+.ptk-added-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+button.ptk-added-mark {
+  outline-offset: 1px;
+  cursor: grab;
+}
+
+/* On: a thicker border in the viewer's accent colour. */
+.ptk-fillbar [aria-pressed="true"],
+.ptk-fill-toggle[aria-pressed="true"] {
+  border-color: var(--ptk-accent);
+  box-shadow: inset 0 0 0 1px var(--ptk-accent);
+}
+
+/* Fill in with its label beside the icon, like Download. Specific enough to
+   win over the fixed widths .ptk-button gets in narrow viewers. */
+.ptk-toolbar .ptk-button.ptk-labelled {
+  flex: 0 0 max-content;
+  gap: 6px;
+  width: max-content;
+  min-width: max-content;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+/* A fillable viewer's toolbar has one more button, Fill in. On the narrowest
+   phones its buttons are a little narrower (still 40px tall), so Download
+   fits instead of being scrolled out of sight. */
+@container ptk-viewer (max-width: 340px) {
+  .ptk-toolbar-fillable .ptk-button {
+    flex-basis: 36px;
+    width: 36px;
+    min-width: 36px;
+  }
+}
+
+/* Text and Tick stay on one row. The hint sits beside them when there's
+   room, and goes under them when there isn't (on a phone, say). */
+.ptk-fill-tools {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.ptk-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--ptk-toolbar-background);
+  border-bottom: 1px solid var(--ptk-border);
+}
+
+.ptk-notice > span {
+  flex: 1 1 240px;
+}
+
+.ptk-notice-error {
+  color: #d1242f;
+}
+
+.ptk-viewer[data-theme="dark"] .ptk-notice-error {
+  color: #ff7b72;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ptk-viewer[data-theme="auto"] .ptk-notice-error,
+  .ptk-viewer:not([data-theme]) .ptk-notice-error {
+    color: #ff7b72;
+  }
+}
+
+.ptk-notice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ptk-notice-button .ptk-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ptk-notice-button:hover {
+  background: var(--ptk-button-hover);
 }
 
 .ptk-page-error {

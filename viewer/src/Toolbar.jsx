@@ -13,6 +13,14 @@ function sanitizeFileName(name) {
   return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
 }
 
+function DownloadIcon() {
+  return (
+    <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
+    </svg>
+  );
+}
+
 // Buttons that can't be used right now get aria-disabled instead of disabled.
 // A disabled button drops focus, so a keyboard user pressing Next on the last
 // page, or Zoom in at 400%, would suddenly be nowhere.
@@ -30,6 +38,9 @@ export default function Toolbar({
   pageCount,
   scale,
   downloadUrl,
+  // With a fillable viewer, the form's Fill in and Download buttons, which
+  // take the place of the plain download link.
+  formButtons,
   fullscreen,
   canFullscreen,
   fileName,
@@ -44,7 +55,13 @@ export default function Toolbar({
 
   return (
     <div
-      className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}
+      className={[
+        "ptk-toolbar",
+        compact && "ptk-toolbar-compact",
+        formButtons && "ptk-toolbar-fillable",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       role="toolbar"
       aria-label="PDF controls"
     >
@@ -129,27 +146,29 @@ export default function Toolbar({
         </button>
       )}
 
-      {downloadUrl &&
-        (compact ? (
-          <a
-            className="ptk-button ptk-download"
-            href={downloadUrl}
-            download={downloadName ?? true}
-            aria-label="Download"
-            title="Download"
-          >
-            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
-            </svg>
-          </a>
-        ) : (
-          <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
-            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
-            </svg>
-            Download
-          </a>
-        ))}
+      {formButtons
+        ? formButtons({ compact, ready, downloadName, downloadIcon: <DownloadIcon /> })
+        : downloadUrl &&
+          (compact ? (
+            <a
+              className="ptk-button ptk-download"
+              href={downloadUrl}
+              download={downloadName ?? true}
+              aria-label="Download"
+              title="Download"
+            >
+              <DownloadIcon />
+            </a>
+          ) : (
+            <a
+              className="ptk-button ptk-download"
+              href={downloadUrl}
+              download={downloadName ?? true}
+            >
+              <DownloadIcon />
+              Download
+            </a>
+          ))}
     </div>
   );
 }

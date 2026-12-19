@@ -19,6 +19,7 @@ import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
+import useForm from "./useForm.js";
 import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
@@ -92,8 +93,14 @@ function Viewer({
   className,
   style,
   regionLabel = "Pages",
+  fillable = false,
 }) {
-  const { pdf, error, progress, retry } = useDocument(url);
+  const canFill = Boolean(fillable);
+  const { pdf, error, progress, retry } = useDocument(url, canFill);
+  const { form, error: formError, retry: retryForm } = useForm(pdf, canFill);
+  // An XFA-only form has no fields PDF.js can fill in, so it's shown as it is.
+  const fillableForm = form && !form.xfaOnly ? form : undefined;
+  const formPending = canFill && pdf && !form && !formError;
   const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
@@ -289,7 +296,7 @@ function Viewer({
     );
   } else if (progress) {
     content = <DownloadProgress progress={progress} />;
-  } else if (layout.length === 0) {
+  } else if (layout.length === 0 || formPending) {
     content = <div className="ptk-message">Loading…</div>;
   } else {
     const loaded = textWindow(nearby, layout.length, focusedPage);
@@ -326,6 +333,7 @@ function Viewer({
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
+              form={fillableForm}
             />
           );
         })}
@@ -350,6 +358,9 @@ function Viewer({
         pageCount={layout.length}
         scale={activeScale}
         downloadUrl={url}
+        formButtons={
+          fillableForm && ((props) => <fillableForm.ToolbarButtons url={url} {...props} />)
+        }
         fullscreen={fullscreen}
         canFullscreen={canFullscreen}
         fileName={fileName}
@@ -359,6 +370,15 @@ function Viewer({
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}
       />
+      {form && <form.Bar />}
+      {formError && (
+        <div className="ptk-notice" role="status">
+          <span>The form fields couldn&apos;t be loaded, so this PDF can only be read here.</span>
+          <button type="button" className="ptk-notice-button" onClick={retryForm}>
+            Try again
+          </button>
+        </div>
+      )}
       <div
         className="ptk-scroll"
         ref={scrollRef}
