@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET
 
 from . import registry
 from .models import Document
-from .search import search_pages
+from .search import search_pages, search_table_rows
 
 PAGE_SIZE = 50
 
@@ -104,6 +104,26 @@ def document_file(request, pk):
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
+def table_json(table):
+    data = {
+        "firstPage": table.first_page,
+        "lastPage": table.last_page,
+        "certain": table.certain,
+    }
+    if not table.certain:
+        return {**data, "reasons": table.reasons}
+    rows = [{"page": row.page, "cells": row.cells} for row in table.rows.all()]
+    return {**data, "columns": table.columns, "rows": rows}
+
+
+@require_GET
+@login_required_if_set
+def document_tables(request, pk):
+    document = get_object_or_404(Document, pk=pk)
+    tables = document.tables.prefetch_related("rows")
+    return JsonResponse({"results": [table_json(table) for table in tables]})
+
+
 def object_json(hit):
     """A search hit on a registered app's object, pointing back to that object."""
     registration = registry.registration_for(type(hit.obj))
@@ -179,4 +199,19 @@ def search(request):
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
     hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
-    return JsonResponse({"query": query, "results": [hit_json(hit) for hit in hits]})
+    rows = search_table_rows(query, date_from=date_from, date_to=date_to)
+    return JsonResponse(
+        {
+            "query": query,
+            "results": [hit_json(hit) for hit in hits],
+            "tableRows": [
+                {
+                    "document": document_json(row.table.document),
+                    "page": row.page,
+                    "columns": row.table.columns,
+                    "cells": row.cells,
+                }
+                for row in rows
+            ],
+        }
+    )
