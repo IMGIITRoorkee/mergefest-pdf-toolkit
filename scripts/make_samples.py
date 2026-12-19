@@ -400,6 +400,73 @@ def two_column_notice():
         pdf, "winter-vacation-two-columns.pdf", "Guidelines for the winter vacation", "2026-12-05"
     )
 
+def link_annotations():
+    """A PDF with external, internal and unsafe URL link annotations."""
+    pdf = Notice("Academic Affairs Office")
+    pdf.add_page()
+
+    pdf.ref_line("AAO/2026/LINK/1", "18 December 2026")
+    pdf.heading("PDF link annotation test")
+    pdf.para(
+        "This sample contains three link annotations to test PDF link "
+        "handling in the viewer."
+    )
+
+    # External website link.
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, "1. External website link", new_x="LMARGIN", new_y="NEXT")
+
+    website_url = "https://example.com"
+    x, y = pdf.get_x(), pdf.get_y()
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 7, website_url, new_x="LMARGIN", new_y="NEXT")
+    pdf.link(x, y, 166, 7, link=website_url, alt_text=website_url)
+
+    pdf.ln(5)
+
+    # Internal link to page 2.
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, "2. Internal page link", new_x="LMARGIN", new_y="NEXT")
+
+    internal_link = pdf.add_link()
+
+    x, y = pdf.get_x(), pdf.get_y()
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 7, "Go to page 2", new_x="LMARGIN", new_y="NEXT")
+    pdf.link(
+        x,
+        y,
+        166,
+        7,
+        link=internal_link,
+        alt_text="Go to page 2",
+    )
+
+    pdf.ln(5)
+
+    # Unsafe URL: the viewer should not render it as a clickable link.
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, "3. Unsafe URL (must not be clickable)", new_x="LMARGIN", new_y="NEXT")
+
+    unsafe_url = "javascript:alert(1)"
+    x, y = pdf.get_x(), pdf.get_y()
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 7, unsafe_url, new_x="LMARGIN", new_y="NEXT")
+    pdf.link(x, y, 166, 7, link=unsafe_url, alt_text=unsafe_url)
+
+    # Create the second page and set the internal destination.
+    pdf.add_page()
+    pdf.heading("Destination page")
+    pdf.para("This is the destination of the internal PDF link.")
+    pdf.set_link(internal_link, page=2, y=pdf.get_y())
+
+    return save(
+        pdf,
+        "link-annotations.pdf",
+        "PDF link annotation test",
+        "2026-12-18",
+    )
+
 
 # A text object in a content stream that draws some text.
 TEXT_OBJECT = re.compile(rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S)
@@ -722,6 +789,7 @@ def main():
         scanned_timings(),
         two_column_notice(),
         tagged_notice(),
+        link_annotations(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

@@ -21,12 +21,8 @@ import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
 
-// Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
-// Below these viewer widths the toolbar drops the zoom percentage and shows
-// Download as an icon. The full toolbar needs about 380px, and a title needs
-// room on top of that to be readable.
 const COMPACT_BELOW = 400;
 const COMPACT_WITH_TITLE_BELOW = 520;
 // Text layers are built for this many pages either side of the ones on
@@ -47,11 +43,9 @@ export function textWindow(nearby, pageCount, focused) {
 const pagesLabel = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
 
 export default function PdfViewer(props) {
-  // A new URL starts again from scratch: zoom, page and scroll position.
   return <Viewer key={props.url} {...props} />;
 }
 
-// Read back what the browser actually accepted, including pixel rounding.
 function readScroll(el) {
   return { scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
 }
@@ -99,9 +93,8 @@ function Viewer({
   const viewerRef = useRef(null);
   const scrollRef = useRef(null);
   const view = useElementSize(scrollRef);
-  // The toolbar adapts to the viewer's width, not the window's: an app may
-  // put the viewer in a narrow column on a wide screen.
   const viewer = useElementSize(viewerRef);
+
   const compact =
     viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
 
@@ -130,12 +123,14 @@ function Viewer({
     function handleFullscreenChange() {
       setFullscreen(document.fullscreenElement === viewerRef.current);
     }
+
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
   function toggleFullscreen() {
     if (!viewerRef.current) return;
+
     if (document.fullscreenElement === viewerRef.current) {
       if (document.exitFullscreen) document.exitFullscreen();
     } else if (viewerRef.current.requestFullscreen) {
@@ -145,15 +140,19 @@ function Viewer({
 
   const startScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
+
   const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
+
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
     [pageSizes, activeScale],
   );
+
   const viewWidth = view.width || FALLBACK_VIEW_WIDTH;
   const viewHeight = view.height || FALLBACK_VIEW_HEIGHT;
   const nearby = pagesNear(layout, scroll.scrollTop, viewHeight);
   const { width: contentWidth } = contentSize(layout, viewWidth);
+
   const viewportRect = {
     left: scroll.scrollLeft,
     top: scroll.scrollTop,
@@ -173,40 +172,133 @@ function Viewer({
 
   function scrollToPage(number, { say = false } = {}) {
     alignInitialPage.current = false;
+
     const el = scrollRef.current;
     if (!el || !layout.length) return;
+
     const target = Math.min(Math.max(number, 1), layout.length);
     if (say) announce(`Page ${target} of ${layout.length}`);
     el.scrollTop = layout[target - 1].top - PAGE_GAP;
+
     if (committed.current) {
       Object.assign(committed.current, readScroll(el), { anchor: null });
     }
+
     setScroll(readScroll(el));
     changePage(target);
+  }
+
+  // Navigate to internal PDF destinations and named actions.
+  async function navigateDestination(dest, action) {
+    const el = scrollRef.current;
+    if (!el || !pdf || !layout.length) return;
+
+    const actionPages = {
+      NextPage: pageRef.current + 1,
+      PrevPage: pageRef.current - 1,
+      FirstPage: 1,
+      LastPage: layout.length,
+    };
+
+    if (action && actionPages[action] !== undefined) {
+      scrollToPage(actionPages[action]);
+      return;
+    }
+
+    try {
+      const explicitDest = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
+
+      if (!Array.isArray(explicitDest) || !explicitDest.length) return;
+
+      const pageIndex =
+        typeof explicitDest[0] === "number"
+          ? explicitDest[0]
+          : await pdf.getPageIndex(explicitDest[0]);
+
+      const box = layout[pageIndex];
+      if (!box) return;
+
+      const pageNumber = pageIndex + 1;
+      const pdfPage = await pdf.getPage(pageNumber);
+      const viewport = pdfPage.getViewport({ scale: activeScale });
+      const destination = explicitDest[1];
+      const mode = destination?.name;
+
+      let x = 0;
+      let y = pdfPage.view?.[3] ?? 0;
+
+      if (mode === "XYZ") {
+        x = explicitDest[2] ?? 0;
+        y = explicitDest[3] ?? y;
+      } else if (mode === "FitH" || mode === "FitBH") {
+        y = explicitDest[2] ?? y;
+      } else if (mode === "FitV" || mode === "FitBV") {
+        x = explicitDest[2] ?? 0;
+      } else if (mode === "FitR") {
+        const rect = viewport.convertToViewportRectangle(explicitDest.slice(2, 6));
+        x = Math.min(rect[0], rect[2]);
+        y = Math.min(rect[1], rect[3]);
+
+        const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
+
+        el.scrollLeft = Math.max(0, pageLeft + x);
+        el.scrollTop = Math.max(0, box.top + y - PAGE_GAP);
+
+        if (committed.current) {
+          Object.assign(committed.current, readScroll(el), { anchor: null });
+        }
+
+        setScroll(readScroll(el));
+        changePage(pageNumber);
+        return;
+      }
+
+      const point = viewport.convertToViewportPoint(x, y);
+      const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
+
+      el.scrollTop = Math.max(0, box.top + point[1] - PAGE_GAP);
+      el.scrollLeft = Math.max(0, pageLeft + point[0]);
+
+      if (committed.current) {
+        Object.assign(committed.current, readScroll(el), { anchor: null });
+      }
+
+      setScroll(readScroll(el));
+      changePage(pageNumber);
+    } catch {
+      // Ignore unsupported or invalid destinations.
+    }
   }
 
   function recordScroll(el) {
     const previous = committed.current;
     if (!previous) return;
-    // Resizing can clamp scroll offsets before ResizeObserver delivers the new size.
+
+    // Ignore scroll events caused by resizing.
     if (el.clientWidth !== previous.width || el.clientHeight !== previous.height) return;
+
     const { scrollTop: top, scrollLeft: left } = el;
-    // Programmatic moves were recorded synchronously. Ignore their queued events.
+
+    // Ignore already-recorded programmatic movements.
     if (top === previous.scrollTop && left === previous.scrollLeft) return;
+
     alignInitialPage.current = false;
+
     const movedVertically = top !== previous.scrollTop;
     previous.scrollTop = top;
     previous.scrollLeft = left;
     previous.anchor = null;
+
     setScroll({ scrollTop: top, scrollLeft: left });
+
     if (movedVertically) changePage(currentPage(layout, top, viewHeight));
   }
 
   function handleZoom(next) {
     if (!activeScale || next === activeScale) return;
-    // A wheel or touch scroll may already have moved the DOM while its
-    // scroll event is still queued. Read it before React changes the layout.
+
     if (scrollRef.current) recordScroll(scrollRef.current);
+
     const origin = zoom?.origin ?? activeScale;
     const scale = zoomStep(activeScale, next, origin);
     setZoom({ origin, scale });
@@ -231,47 +323,57 @@ function Viewer({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !layout.length) return;
+
     const { width, height } = view;
     const previous = committed.current;
+
     // Keep the last valid geometry while the viewer is hidden.
     if (previous && (!width || !height) && previous.width && previous.height) return;
+
     if (previous?.layout === layout && previous.width === width && previous.height === height)
       return;
 
     let anchor = null;
+
     if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
     } else {
-      // Keep the unrounded anchor across consecutive layout changes. Only a
-      // reader scroll or explicit navigation starts a new reading position.
       anchor = previous.anchor ?? captureAnchor(previous.layout, previous);
       const target = restoreAnchor(layout, anchor, view);
       el.scrollTop = target.scrollTop;
       el.scrollLeft = target.scrollLeft;
     }
+
     committed.current = { layout, width, height, ...readScroll(el), anchor };
     setScroll(readScroll(el));
   }, [layout, view, changePage]);
 
   const lastFocusPageRef = useRef(null);
+
   useLayoutEffect(() => {
     if (!focusPage || layout.length === 0) return;
     if (lastFocusPageRef.current === focusPage) return;
+
     lastFocusPageRef.current = focusPage;
+
     const target = Math.min(Math.max(focusPage, 1), layout.length);
     const el = scrollRef.current;
+
     if (el) {
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
+
       if (committed.current) {
         Object.assign(committed.current, readScroll(el), { anchor: null });
       }
+
       setScroll(readScroll(el));
     }
   }, [focusPage, layout]);
 
   let content;
+
   if (error) {
     const missingWorker = isMissingWorkerError(error);
     content = (
@@ -303,12 +405,14 @@ function Viewer({
           // Only the pages right next to the loaded ones need a way in.
           const isEdge = number === loaded.from - 1 || number === loaded.to + 1;
           const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
+
           const tile = isVisible
             ? visiblePageRect(
                 { left: pageLeft, top: box.top, width: box.width, height: box.height },
                 viewportRect,
               )
             : null;
+
           return (
             <PdfPage
               key={i + 1}
@@ -326,6 +430,7 @@ function Viewer({
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
+              onNavigate={navigateDestination}
             />
           );
         })}
@@ -337,7 +442,6 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
-
       data-theme={theme}
       style={style}
       role={shownTitle ? "region" : undefined}
@@ -359,6 +463,7 @@ function Viewer({
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}
       />
+
       <div
         className="ptk-scroll"
         ref={scrollRef}
