@@ -80,7 +80,11 @@ Your project's Celery app must have a configured broker, a running worker, and d
 app.autodiscover_tasks()
 ```
 
-In the Django admin, each document's extraction status is shown as **Waiting**, **Being read**, **Done**, or **Failed**. If a worker dies and leaves a document stuck in **Being read**, select it and run the **Extract the text again** admin action.
+The admin shows how long a document has been **Being read**. A worker renews its heartbeat while opening the file and running OCR. After `PDF_TOOLKIT_EXTRACTION_TIMEOUT` seconds without a heartbeat (default 1800), the admin marks the job **stuck**. Set this higher than the longest expected pause in database connectivity or worker execution.
+
+Run `python manage.py reindex --stuck` periodically, e.g. every five minutes from cron. This also recovers a notice interrupted by Ctrl+C in `add_pdfs`. It reuses the existing document, checks the heartbeat and version again when claiming it and runs inline or queues a new version after commit. Older attempts cannot publish results over that version.
+
+Celery acknowledges the task after it finishes (`acks_late`) and requeues it if the worker process dies (`reject_on_worker_lost`). An early redelivery waits for the lease to expire before recovery. The periodic command is a fallback for interrupted local jobs and brokers that do not flag redelivery.
 
 If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's system check (`pdf_toolkit.E001`) fails at startup (and scheduling extraction raises `ImproperlyConfigured` if checks are bypassed). If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
 
