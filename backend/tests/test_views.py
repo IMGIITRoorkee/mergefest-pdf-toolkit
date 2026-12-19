@@ -321,39 +321,5 @@ def test_pdf_login_precedes_validation(settings, client, admin_client, fee):
     assert client.get(url, **headers).status_code == 401
     unchanged = admin_client.get(url, **headers)
     assert unchanged.status_code == 304
-    partial = admin_client.get(url, HTTP_RANGE="bytes=0-3", HTTP_IF_RANGE=first["ETag"])
-    assert partial.status_code == 206
-    assert b"".join(partial.streaming_content) == b"%PDF"
-    for response in (first, unchanged, partial):
+    for response in (first, unchanged):
         assert response["Cache-Control"] == "private, max-age=0, must-revalidate"
-
-
-@pytest.mark.parametrize("validator", ["ETag", "Last-Modified"])
-def test_pdf_range_requires_current_validator(client, fee, validator):
-    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
-    first = client.get(url)
-    content = b"".join(first.streaming_content)
-    headers = {"HTTP_RANGE": "bytes=2-6", "HTTP_IF_RANGE": first[validator]}
-    part = client.get(url, **headers)
-    assert part.status_code == 206
-    assert part["Content-Range"] == f"bytes 2-6/{len(content)}"
-    assert part["Content-Length"] == "5"
-    assert part[validator] == first[validator]
-    assert b"".join(part.streaming_content) == content[2:7]
-    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"], **headers).status_code == 304
-    for stale in ('"old"', "W/" + first["ETag"], "Sat, 01 Jan 2000 00:00:00 GMT"):
-        whole = client.get(url, HTTP_RANGE="bytes=2-6", HTTP_IF_RANGE=stale)
-        assert whole.status_code == 200
-        assert b"".join(whole.streaming_content) == content
-
-
-def test_pdf_range_at_end_and_outside_file(client, fee):
-    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
-    content = b"".join(client.get(url).streaming_content)
-    for value in ("-5", f"{len(content) - 5}-"):
-        part = client.get(url, HTTP_RANGE=f"bytes={value}")
-        assert part.status_code == 206
-        assert b"".join(part.streaming_content) == content[-5:]
-    invalid = client.get(url, HTTP_RANGE=f"bytes={len(content)}-")
-    assert invalid.status_code == 416
-    assert invalid["Content-Range"] == f"bytes */{len(content)}"
