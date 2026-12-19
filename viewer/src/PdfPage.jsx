@@ -10,6 +10,33 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
+async function getDestinationPage(pdf, destination) {
+  let resolved = destination;
+
+  if (typeof resolved === "string") {
+    resolved = await pdf.getDestination(resolved);
+  }
+
+  if (!Array.isArray(resolved) || resolved[0] == null) return null;
+
+  const pageIndex =
+    typeof resolved[0] === "number" ? resolved[0] : await pdf.getPageIndex(resolved[0]);
+
+  return pageIndex + 1;
+}
+
+function getAllowedUrl(url) {
+  if (typeof url !== "string") return null;
+
+  try {
+    const parsed = new URL(url);
+
+    return ["http:", "https:", "mailto:"].includes(parsed.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 function PdfPage({
   pdf,
   number,
@@ -30,6 +57,7 @@ function PdfPage({
   style,
   onDrawn,
   onError,
+  onNavigate,
   decorative = false,
 }) {
   const pageRef = useRef(null);
@@ -40,14 +68,16 @@ function PdfPage({
   const drawnAt = useRef(null);
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
+
   const [failed, setFailed] = useState(false);
-  // Whether the page has any text: null until its text layer has been built.
   const [hasText, setHasText] = useState(null);
+  const [annotations, setAnnotations] = useState([]);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
   const overCap = baseRatio < ratio;
 
+  // Render the main PDF page.
   useEffect(() => {
     if (!visible) {
       releaseCanvas(canvasRef.current);
@@ -60,20 +90,21 @@ function PdfPage({
 
     let cancelled = false;
     let task = null;
+
     pdf
       .getPage(number)
       .then((page) => {
         if (cancelled) return undefined;
-        // Draw at the screen's real pixel density (capped so mobile browsers
-        // don't drop huge canvases). CSS then scales it to width x height.
+
         const viewport = page.getViewport({ scale: scale * baseRatio });
         const canvas = canvasRef.current;
-        // Resizing clears the canvas, so invalidate drawnAt immediately in
-        // case this render is cancelled before it finishes (e.g. zoom back).
+
         drawnAt.current = null;
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
+
         task = page.render({ canvas, viewport });
+
         return task.promise.then(() => {
           drawnAt.current = drawKey;
           if (!cancelled) onDrawn?.();
@@ -92,8 +123,10 @@ function PdfPage({
     };
   }, [pdf, number, scale, visible, baseRatio, onDrawn, onError]);
 
+  // Render the high-resolution tile when the page exceeds the pixel cap.
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
+
     if (!visible || !overCap || !tile) {
       releaseCanvas(tileCanvas);
       tileDrawnAt.current = null;
@@ -102,12 +135,12 @@ function PdfPage({
 
     const tileRatio = cappedPixelRatio(tile.width, tile.height, ratio);
     const tileKey = `${scale}:${tile.left}:${tile.top}:${tile.width}:${tile.height}:${tileRatio}`;
+
     if (tileDrawnAt.current === tileKey) return undefined;
 
     let cancelled = false;
     let task = null;
-    // Hide the stale overlay while redrawing so the base canvas shows cleanly
-    // underneath, and invalidate tileDrawnAt so scrolling back redraws it.
+
     tileDrawnAt.current = null;
     if (tileCanvas) tileCanvas.style.visibility = "hidden";
 
@@ -115,12 +148,17 @@ function PdfPage({
       .getPage(number)
       .then((page) => {
         if (cancelled || !tileCanvasRef.current) return undefined;
+
         const canvas = tileCanvasRef.current;
         const viewport = page.getViewport({ scale: scale * tileRatio });
+
         canvas.width = Math.floor(tile.width * tileRatio);
         canvas.height = Math.floor(tile.height * tileRatio);
+
         const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
+
         task = page.render({ canvas, viewport, transform });
+
         return task.promise.then(() => {
           tileDrawnAt.current = tileKey;
           if (!cancelled) canvas.style.visibility = "visible";
@@ -138,38 +176,57 @@ function PdfPage({
     };
   }, [pdf, number, scale, visible, overCap, ratio, tile]);
 
+  // Build the selectable text layer.
   useEffect(() => {
     if (decorative) return undefined;
+
     if (!textVisible) {
       if (textLayerRef.current) textLayerRef.current.replaceChildren();
       textBuiltAt.current = null;
       return undefined;
     }
+
     if (textBuiltAt.current === scale) return undefined;
 
     let cancelled = false;
     let task = null;
+
     pdf
       .getPage(number)
       .then(async (page) => {
-        // A tagged PDF says what its headings, lists and tables are.
         const tree = page.getStructTree ? await page.getStructTree().catch(() => null) : null;
+
         const tagged = tree ? taggedStructure(tree) : null;
-        const textContent = await page.getTextContent({ includeMarkedContent: Boolean(tagged) });
+
+        const textContent = await page.getTextContent({
+          includeMarkedContent: Boolean(tagged),
+        });
+
         const container = textLayerRef.current;
         if (cancelled || !container) return;
+
         container.replaceChildren();
         container.style.setProperty("--total-scale-factor", String(scale));
+
         const viewport = page.getViewport({ scale });
-        task = renderTextLayer({ textContentSource: textContent, container, viewport });
+
+        task = renderTextLayer({
+          textContentSource: textContent,
+          container,
+          viewport,
+        });
+
         await task.promise;
         if (cancelled) return;
+
         if (tagged) {
           applyTaggedOrder(container, tagged);
         } else {
           applyReadingOrder(container, readingOrder(textContent.items), task.textDivs);
         }
+
         textBuiltAt.current = scale;
+
         setHasText(textContent.items.some((item) => item.str && item.str.trim() !== ""));
       })
       .catch((error) => {
@@ -185,8 +242,88 @@ function PdfPage({
     };
   }, [pdf, number, scale, textVisible, decorative, onError]);
 
-  // Focusing "Go to page" scrolls the page into view, which loads it and
-  // removes the button. Keep the reader's place by moving focus to the page.
+  // Build accessible PDF link annotations.
+  useEffect(() => {
+    if (!visible || decorative) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    pdf
+      .getPage(number)
+      .then(async (page) => {
+        const items =
+          typeof page.getAnnotations === "function"
+            ? await page.getAnnotations({ intent: "display" })
+            : [];
+
+        if (cancelled) return;
+
+        const viewport = page.getViewport({ scale });
+
+        const links = await Promise.all(
+          items
+            .filter((item) => item.subtype === "Link" && item.rect)
+            .map(async (item) => {
+              const rect = viewport.convertToViewportRectangle(item.rect);
+              const url = getAllowedUrl(item.url);
+
+              const destination =
+                item.dest || (item.action?.type === "GoTo" ? item.action.dest : null);
+
+              // Discard unsafe URLs and annotations without a supported destination.
+              if (!url && !destination) return null;
+
+              let ariaLabel;
+
+              if (url) {
+                ariaLabel = url;
+              } else {
+                try {
+                  const destinationPage = await getDestinationPage(pdf, destination);
+
+                  ariaLabel = destinationPage
+                    ? `Go to page ${destinationPage}`
+                    : item.title || "Go to PDF destination";
+                } catch {
+                  ariaLabel = item.title || "Go to PDF destination";
+                }
+              }
+
+              return {
+                id: item.id,
+                url,
+                dest: destination,
+                action: item.action,
+                ariaLabel,
+                style: {
+                  position: "absolute",
+                  left: Math.min(rect[0], rect[2]),
+                  top: Math.min(rect[1], rect[3]),
+                  width: Math.abs(rect[2] - rect[0]),
+                  height: Math.abs(rect[3] - rect[1]),
+                },
+              };
+            }),
+        );
+
+        if (!cancelled) {
+          setAnnotations(links.filter(Boolean));
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("Error processing annotations for page", number, error);
+          setAnnotations([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, number, scale, visible, decorative]);
+
   useEffect(() => {
     if (textVisible && buttonFocused.current && pageRef.current) {
       buttonFocused.current = false;
@@ -206,11 +343,13 @@ function PdfPage({
 
   const total = pageCount ? ` of ${pageCount}` : "";
   const label = textVisible ? `Page ${number}${total}` : `Page ${number}${total}, not loaded`;
-  // The canvas is only a picture of the text in the text layer. Screen readers
-  // only hear about it when it's all there is: a scanned page.
+
   const canvasLabel =
     hasText === false
-      ? { role: "img", "aria-label": `Page ${number}${total}: scanned image, no text to read` }
+      ? {
+          role: "img",
+          "aria-label": `Page ${number}${total}: scanned image, no text to read`,
+        }
       : { "aria-hidden": "true" };
 
   return (
@@ -223,12 +362,13 @@ function PdfPage({
       aria-label={label}
       tabIndex={-1}
       onFocus={(event) => {
-        // Focus inside the page keeps its text loaded. Not for "Go to page"
-        // itself: loading would remove the button before it could be clicked.
-        if (onFocusPage && !event.target.classList.contains("ptk-goto")) onFocusPage(number);
+        if (onFocusPage && !event.target.classList.contains("ptk-goto")) {
+          onFocusPage(number);
+        }
       }}
     >
       <canvas ref={canvasRef} style={{ width, height }} {...canvasLabel} />
+
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}
@@ -244,7 +384,9 @@ function PdfPage({
           }}
         />
       )}
+
       <div ref={textLayerRef} className="textLayer" />
+
       {!textVisible && placeholder === "button" && (
         <button
           type="button"
@@ -279,6 +421,39 @@ function PdfPage({
           ))}
         </div>
       )}
+
+      {visible &&
+        !decorative &&
+        annotations.map((annotation, index) => {
+          const internal = Boolean(annotation.dest);
+
+          return (
+            <a
+              key={annotation.id || index}
+              role="link"
+              tabIndex={0}
+              className="ptk-pdf-link"
+              style={annotation.style}
+              href={annotation.url || undefined}
+              target={annotation.url ? "_blank" : undefined}
+              rel={annotation.url ? "noopener noreferrer" : undefined}
+              aria-label={annotation.ariaLabel}
+              onClick={(event) => {
+                if (internal) {
+                  event.preventDefault();
+                  onNavigate?.(annotation.dest, annotation.action);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (internal && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  onNavigate?.(annotation.dest, annotation.action);
+                }
+              }}
+            />
+          );
+        })}
+
       {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
     </div>
   );

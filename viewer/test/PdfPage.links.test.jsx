@@ -30,6 +30,7 @@ function createPdf(annotations) {
 
   return {
     getPage: vi.fn(async () => page),
+    getPageIndex: vi.fn(async () => 1),
   };
 }
 
@@ -54,7 +55,9 @@ it("renders external PDF links that open in a new tab", async () => {
 
   render(<PdfPage pdf={pdf} {...dimensions} />);
 
-  const link = await screen.findByRole("link", { name: "Visit Example" });
+  const link = await screen.findByRole("link", {
+    name: "https://example.com",
+  });
 
   expect(link).toHaveAttribute("href", "https://example.com");
   expect(link).toHaveAttribute("target", "_blank");
@@ -84,7 +87,7 @@ it("navigates when an internal PDF link is clicked", async () => {
   );
 
   const link = await screen.findByRole("link", {
-    name: "Go to another page",
+    name: "Go to page 2",
   });
 
   fireEvent.click(link);
@@ -108,4 +111,33 @@ it("does not render clickable links in decorative thumbnails", async () => {
 
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(pdf.getPage.mock.results[0].value).toBeDefined();
+});
+
+it("does not render links with unsafe URL protocols", async () => {
+  const pdf = createPdf([
+    {
+      id: "unsafe-1",
+      subtype: "Link",
+      rect: [10, 20, 110, 50],
+      url: "javascript:alert(1)",
+    },
+    {
+      id: "unsafe-2",
+      subtype: "Link",
+      rect: [120, 20, 220, 50],
+      url: "data:text/html,unsafe",
+    },
+    {
+      id: "unsafe-3",
+      subtype: "Link",
+      rect: [230, 20, 330, 50],
+      url: "file:///etc/passwd",
+    },
+  ]);
+
+  render(<PdfPage pdf={pdf} {...dimensions} />);
+
+  await waitFor(() => expect(pdf.getPage).toHaveBeenCalled());
+
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });

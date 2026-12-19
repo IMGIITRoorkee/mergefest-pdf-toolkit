@@ -47,5 +47,12 @@
     "date": "2026-12-06",
     "pageCount": 1,
     "id": 7
+  },
+  {
+    "file": "link-annotations.pdf",
+    "title": "PDF link annotation test",
+    "date": "2026-12-18",
+    "pageCount": 2,
+    "id": 8
   }
 ]
