@@ -172,6 +172,70 @@ const FIELDS = [
 const fieldOf = (page, { role, name, nth = 0 }) =>
   page.locator(".ptk-viewer").getByRole(role, { name, exact: true }).nth(nth);
 
+// How many pixels inside a field are dark on the screen. Typed text is; the
+// field's background isn't, and its edges, with the border, are left out.
+async function inkIn(page, field) {
+  await field.scrollIntoViewIfNeeded();
+  const box = await field.boundingBox();
+  const edge = Math.max(2, box.height * 0.15);
+  const png = await page.screenshot({
+    clip: {
+      x: box.x + edge,
+      y: box.y + edge,
+      width: box.width - 2 * edge,
+      height: box.height - 2 * edge,
+    },
+  });
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let dark = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] + data[i + 1] + data[i + 2] < 384) dark += 1;
+    }
+    return dark;
+  }, png.toString("base64"));
+}
+
+// What the fee's hint covers: the page's words, other fields, or the page's
+// edge, if it runs past it.
+function hintCovers(page) {
+  return page
+    .locator(".ptk-viewer")
+    .getByText(FEE_HINT)
+    .evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const onPage = element.closest(".ptk-page");
+      const own = element.closest("section");
+      const meets = (other) => {
+        const r = other.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          r.left < box.right &&
+          r.right > box.left &&
+          r.top < box.bottom &&
+          r.bottom > box.top
+        );
+      };
+      const found = [...onPage.querySelectorAll(".textLayer span, .annotationLayer section")]
+        .filter((other) => other !== own && meets(other))
+        .map((other) => other.textContent.trim() || other.dataset.annotationId);
+      const edges = onPage.getBoundingClientRect();
+      if (box.left < edges.left || box.right > edges.right) found.push("the page's edge");
+      return found;
+    });
+}
+
+// The fee's hint shows, and covers nothing.
+async function expectHintClear(page) {
+  await expect(page.locator(".ptk-viewer").getByText(FEE_HINT)).toBeVisible();
+  await expect.poll(() => hintCovers(page)).toEqual([]);
+}
+
 // Fills in one field: clicked or tapped first, or, from the keyboard, the
 // field Tab has just reached.
 async function fillField(page, field, how) {
@@ -180,7 +244,7 @@ async function fillField(page, field, how) {
   else if (how === "tap") await target.tap();
   else await expect(fieldOf(page, { ...field, name: field.tabStop ?? field.name })).toBeFocused();
 
-  if (field.hint) await expect(page.getByText(FEE_HINT)).toBeVisible();
+  if (field.hint) await expectHintClear(page);
   if (field.text !== undefined) {
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(field.text);
@@ -208,6 +272,26 @@ async function fillEveryField(page, how) {
     else if (field.text !== undefined) await expect(target).toHaveValue(field.text);
     else if (field.choose) await expect(target).toHaveValue(field.choose);
     else await expect(target).toBeChecked();
+  }
+
+  // And what was typed shows on the screen: nothing drawn over a field hides
+  // it, as the form's own picture of the fee field once did.
+  await page.evaluate(() => document.activeElement?.blur());
+  for (const field of FIELDS.filter(({ text }) => text !== undefined)) {
+    await expect.poll(() => inkIn(page, fieldOf(page, field))).toBeGreaterThan(0);
+  }
+}
+
+// Runs a check as the page opens, then after each zoom out to the smallest and
+// each zoom in to the largest.
+async function atEveryZoom(page, check) {
+  await check();
+  for (const name of ["Zoom out", "Zoom in"]) {
+    const zoom = page.getByRole("button", { name });
+    while (await zoom.isEnabled()) {
+      await zoom.click();
+      await check();
+    }
   }
 }
 
@@ -371,21 +455,23 @@ test.describe("the sample forms", () => {
             element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
           return room - (text.fontBoundingBoxAscent + text.fontBoundingBoxDescent);
         });
-      const fits = async () => {
+      await atEveryZoom(page, async () => {
         for (const field of [kit, department]) {
           await expect.poll(() => spare(field)).toBeGreaterThanOrEqual(0);
         }
-      };
+      });
+    });
 
-      // As the page opens, then each zoom out to the smallest and in to the largest.
-      await fits();
-      for (const name of ["Zoom out", "Zoom in"]) {
-        const zoom = page.getByRole("button", { name });
-        while (await zoom.isEnabled()) {
-          await zoom.click();
-          await fits();
-        }
-      }
+    test("the fee's hint sits beside it, clear of the form, at every zoom", async ({ page }) => {
+      await openNotice(page, sampleForm("sports-kit-loan-form.pdf"));
+      const fee = fieldOf(
+        page,
+        FIELDS.find(({ hint }) => hint),
+      );
+      await atEveryZoom(page, async () => {
+        await fee.focus();
+        await expectHintClear(page);
+      });
     });
   });
 });

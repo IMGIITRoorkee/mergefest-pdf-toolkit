@@ -103,16 +103,35 @@ describe("PDF.js form fields", () => {
     const pdf = await task.promise;
     const div = document.createElement("div");
     document.body.append(div);
-    await (
+    // The page canvas draws read-only fields on canvases of their own, which
+    // the layer puts in the fields: one before they're shown, more each time
+    // the page is drawn again.
+    const ids = new Map(
+      (await (await pdf.getPage(1)).getAnnotations()).map((a) => [a.fieldName, a.id]),
+    );
+    const canvasMap = new Map();
+    const drawn = () => {
+      for (const name of ["total", "office"])
+        canvasMap.set(ids.get(name), document.createElement("canvas"));
+    };
+    drawn();
+    const shown = await (
       await openForm(pdf, pdfjs)
     ).showFields({
       page: await pdf.getPage(1),
       div,
       scale: 1,
-      canvasMap: new Map(),
+      canvasMap,
     });
+    drawn();
+    shown.refresh();
     const box = (name) => within(div).getByRole("textbox", { name });
+    const section = (name) => div.querySelector(`section[data-annotation-id="${ids.get(name)}"]`);
 
+    // Nothing is laid over what's typed. The other read-only field is still
+    // shown as the PDF draws it.
+    expect(section("total").querySelector("canvas")).toBeNull();
+    expect(section("office").querySelector("canvas")).not.toBeNull();
     expect(box("total")).toBeEnabled();
     expect(box("total")).toHaveAccessibleDescription(WORKED_OUT_HINT);
     expect(box("amount")).toHaveAccessibleDescription(WORKED_OUT_HINT);

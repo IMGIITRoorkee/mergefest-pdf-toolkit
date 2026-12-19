@@ -102,6 +102,13 @@ export async function showFields(
     annotationStorage: storage,
     linkService: NO_LINKS,
   });
+  // PDF.js's worker still draws a read-only field on a canvas of its own, as
+  // a picture of the field, and the layer would lay it over the input: what's
+  // typed would be hidden under it. Fields typed in here don't get it.
+  const dropDrawings = () => {
+    for (const id of workedOut) canvasMap?.delete(id);
+  };
+  dropDrawings();
   div.style.setProperty("--total-scale-factor", String(scale));
   await layer.render({
     annotations,
@@ -121,6 +128,7 @@ export async function showFields(
     },
     // Shows check boxes and radio buttons the page canvas has just drawn.
     refresh() {
+      dropDrawings();
       layer.refreshCanvases();
     },
     destroy() {
