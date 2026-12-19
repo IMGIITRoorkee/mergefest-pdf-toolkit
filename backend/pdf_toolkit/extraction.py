@@ -12,6 +12,7 @@ from django.utils import timezone
 from pypdf import PdfReader
 
 from .models import Document, Page
+from .recovery import keep_alive, stuck_filter
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -309,7 +310,13 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
             expected_version is not None and locked.extraction_version != expected_version
         ):
             return False
-        fields = ["index_error", "indexed_at", "extraction_status"]
+        fields = [
+            "index_error",
+            "indexed_at",
+            "extraction_status",
+            "extraction_started_at",
+            "extraction_heartbeat_at",
+        ]
         same_file = (
             pdf_bytes is not None and locked.file_sha256 == hashlib.sha256(pdf_bytes).hexdigest()
         )
@@ -320,6 +327,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
             fields += ["page_count", "file_sha256"]
         locked.index_error = error
         locked.indexed_at = timezone.now()
+        locked.extraction_started_at = locked.extraction_heartbeat_at = None
         locked.extraction_status = Document.ExtractionStatus.FAILED
         locked.save(update_fields=fields)
 
@@ -327,6 +335,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
     document.file_sha256 = locked.file_sha256
     document.index_error = error
     document.indexed_at = locked.indexed_at
+    document.extraction_started_at = document.extraction_heartbeat_at = None
     document.extraction_status = Document.ExtractionStatus.FAILED
     return True
 
@@ -343,43 +352,44 @@ def index_document(document, expected_version=None):
     opened, the old pages are removed, so search doesn't point at a file they
     aren't in. They are only kept when the same file fails again, e.g. after
     the extraction code changed. Re-indexing on a machine without OCR keeps
-    the text OCR found earlier, as long as the file is the same. When
-    expected_version is given, stale runs abort without overwriting newer
-    uploads.
+    the text OCR found earlier, as long as the file is the same. Queued
+    attempts must claim a waiting version. Direct calls may also re-read
+    a completed file. Both discard stale results after a replacement.
     """
-    if expected_version is not None:
-        claimed = Document.objects.filter(
-            pk=document.pk,
-            extraction_version=expected_version,
-            extraction_status=Document.ExtractionStatus.WAITING,
-        ).update(
-            extraction_status=Document.ExtractionStatus.BEING_READ,
-            index_error="",
-        )
-        if not claimed:
-            logger.info(
-                "Skipping already claimed/completed, stale, or deleted document %s "
-                "(expected version %s).",
-                document.pk,
-                expected_version,
-            )
-            return False
+    candidates = Document.objects.filter(pk=document.pk)
+    if expected_version is None:
+        expected_version = document.extraction_version
+        candidates = candidates.exclude(extraction_status=Document.ExtractionStatus.BEING_READ)
+    else:
+        candidates = candidates.filter(extraction_status=Document.ExtractionStatus.WAITING)
 
-    thumbnail_version = (
-        expected_version if expected_version is not None else document.extraction_version
+    started = timezone.now()
+    claimed = candidates.filter(extraction_version=expected_version).update(
+        extraction_status=Document.ExtractionStatus.BEING_READ,
+        extraction_started_at=started,
+        extraction_heartbeat_at=None,
+        index_error="",
     )
+    if not claimed:
+        logger.info(
+            "Skipping claimed, stale or deleted document %s (version %s).",
+            document.pk,
+            expected_version,
+        )
+        return False
 
     def generate_thumbnail():
         try:
-            make_thumbnail(document, expected_version=thumbnail_version)
+            make_thumbnail(document, expected_version=expected_version)
         except Exception:
             logger.exception("Could not generate thumbnail for document %s.", document.pk)
 
     pdf_bytes = None
     try:
-        with document.file.open("rb") as f:
-            pdf_bytes = f.read()
-        result = _extract(pdf_bytes)
+        with keep_alive(document.pk, expected_version):
+            with document.file.open("rb") as f:
+                pdf_bytes = f.read()
+            result = _extract(pdf_bytes)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
         failed = _record_failure(
@@ -395,9 +405,7 @@ def index_document(document, expected_version=None):
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
     with transaction.atomic():
         locked = Document.objects.select_for_update().filter(pk=document.pk).first()
-        if locked is None or (
-            expected_version is not None and locked.extraction_version != expected_version
-        ):
+        if locked is None or locked.extraction_version != expected_version:
             logger.info(
                 "Discarding extraction result for stale or deleted document %s (version %s).",
                 document.pk,
@@ -421,6 +429,7 @@ def index_document(document, expected_version=None):
         locked.file_sha256 = sha256
         locked.index_error = ""
         locked.indexed_at = timezone.now()
+        locked.extraction_started_at = locked.extraction_heartbeat_at = None
         locked.extraction_status = Document.ExtractionStatus.DONE
         locked.save(
             update_fields=[
@@ -429,6 +438,8 @@ def index_document(document, expected_version=None):
                 "index_error",
                 "indexed_at",
                 "extraction_status",
+                "extraction_started_at",
+                "extraction_heartbeat_at",
             ]
         )
 
@@ -436,28 +447,54 @@ def index_document(document, expected_version=None):
     document.file_sha256 = locked.file_sha256
     document.index_error = ""
     document.indexed_at = locked.indexed_at
+    document.extraction_started_at = document.extraction_heartbeat_at = None
     document.extraction_status = Document.ExtractionStatus.DONE
     generate_thumbnail()
     return True
 
 
-def schedule_extraction(document):
-    """Bump extraction_version and run extraction either via Celery or inline."""
+SKIPPED = object()
+
+
+def schedule_extraction(document, *, stuck_only=False, replacement=False):
+    """Return SKIPPED for an active or superseded job, None for a queued
+    task or the inline result. Only a replacement may supersede a live read.
+    """
     from .tasks import index_document_task
 
     celery_enabled = use_celery()
 
-    Document.objects.filter(pk=document.pk).update(
-        extraction_version=models.F("extraction_version") + 1,
+    # Recheck both the lease and version in the UPDATE. A heartbeat, a
+    # concurrent recovery, or an upload can win after the command's SELECT.
+    candidates = Document.objects.filter(
+        pk=document.pk, extraction_version=document.extraction_version
+    )
+    if stuck_only:
+        candidates = candidates.filter(stuck_filter())
+    elif not replacement:
+        candidates = candidates.filter(
+            ~models.Q(extraction_status=Document.ExtractionStatus.BEING_READ)
+            | models.Q(extraction_started_at__isnull=True)
+            | stuck_filter()
+        )
+    version = document.extraction_version + 1
+    updated = candidates.update(
+        extraction_version=version,
         extraction_status=Document.ExtractionStatus.WAITING,
+        extraction_started_at=None,
+        extraction_heartbeat_at=None,
         index_error="",
     )
-    document.refresh_from_db(fields=["extraction_version", "extraction_status", "index_error"])
+    if not updated:
+        return SKIPPED
 
+    document.extraction_version = version
+    document.extraction_status = Document.ExtractionStatus.WAITING
+    document.extraction_started_at = document.extraction_heartbeat_at = None
+    document.index_error = ""
     if celery_enabled:
         doc_id = document.pk
-        version = document.extraction_version
         transaction.on_commit(lambda: index_document_task.delay(doc_id, version))
         return None
 
-    return index_document(document, expected_version=document.extraction_version)
+    return index_document(document, expected_version=version)

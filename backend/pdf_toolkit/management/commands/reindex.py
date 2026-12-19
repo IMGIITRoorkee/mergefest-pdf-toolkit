@@ -1,7 +1,8 @@
 from django.core.management.base import BaseCommand
 
-from pdf_toolkit.extraction import KEPT_OCR_NOTE, schedule_extraction
+from pdf_toolkit.extraction import KEPT_OCR_NOTE, SKIPPED, schedule_extraction
 from pdf_toolkit.models import Document, Page
+from pdf_toolkit.recovery import stuck_filter
 
 
 class Command(BaseCommand):
@@ -10,14 +11,26 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("ids", nargs="*", type=int, help="Document IDs. Leave out for all.")
 
-    def handle(self, *args, ids, **options):
+        parser.add_argument(
+            "--stuck", action="store_true", help="Only retry extractions with an expired heartbeat."
+        )
+
+    def handle(self, *args, ids, stuck, **options):
         documents = Document.objects.all()
         if ids:
             documents = documents.filter(pk__in=ids)
 
+        if stuck:
+            documents = documents.filter(stuck_filter())
+
         done = failed = queued = kept = 0
         for document in documents.iterator():
-            result = schedule_extraction(document)
+            result = schedule_extraction(document, stuck_only=stuck)
+            if result is SKIPPED:
+                self.stdout.write(f"Skipped active or changed document {document.pk}.")
+                continue
+            if stuck:
+                self.stdout.write(f"Retried stuck document {document.pk} ({document.title}).")
             if result is None:
                 queued += 1
             elif result:
