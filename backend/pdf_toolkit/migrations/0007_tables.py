@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('pdf_toolkit', '0005_populate_extraction_status'),
+        ('pdf_toolkit', '0006_indexed_file'),
     ]
 
     operations = [

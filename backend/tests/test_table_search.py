@@ -7,6 +7,7 @@ from pdf_toolkit.models import Document, Table, TableRow
 from pdf_toolkit.search import search_pages, search_table_rows
 
 from .conftest import SAMPLES
+from .test_registry import notice
 from .test_table_index import UNCERTAIN, add
 from .test_tables import HEADING, MORE, ROWS, at_bottom, pdf, table
 
@@ -233,3 +234,23 @@ def test_document_without_tables(client, add_sample):
 
 def test_tables_of_missing_document(client, db):
     assert client.get(reverse("pdf_toolkit:document-tables", args=[999])).status_code == 404
+
+
+def test_registered_pdfs_give_pages_but_no_table_rows(
+    client, add_sample, django_capture_on_commit_callbacks
+):
+    """Tables are read only for uploaded documents, not other apps' PDFs."""
+
+    def save(obj):
+        with django_capture_on_commit_callbacks(execute=True):
+            obj.save()
+        return obj
+
+    exam = add_sample("exam-schedule-autumn-2026.pdf")
+    notice(save)
+
+    data = client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"}).json()
+
+    assert sorted("object" in result for result in data["results"]) == [False, True]
+    assert [row["document"]["id"] for row in data["tableRows"]] == [exam.pk]
+    assert Table.objects.count() == 1

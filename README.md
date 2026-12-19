@@ -57,7 +57,7 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages containing the words, and up to 20 table rows with a cell containing them, newest documents first: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter both by upload date |
+| `GET search/?q=fee` | Pages containing the words, and up to 20 table rows with a cell containing them, newest first: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
@@ -87,7 +87,7 @@ If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's s
 
 ### Tables
 
-Reading tables needs [pdfplumber](https://github.com/jsvine/pdfplumber), which is optional. Without it, only the text is extracted.
+Reading tables needs [pdfplumber](https://github.com/jsvine/pdfplumber), which is optional. Without it, only the text is extracted. Tables are read only for uploaded documents, not for PDFs registered by other apps (see below), and table rows in search results always point to a document.
 
 ```sh
 pip install "django-pdf-toolkit[tables] @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
@@ -100,6 +100,60 @@ A wrong exam date is worse than none, so a table is only used if it passes every
 Tables without lines around every cell, and tables in scanned pages, aren't read. Their text can still be searched like the rest of the page.
 
 pdfplumber is slow on pages with lines: about 0.1 seconds a page, so a 300-page PDF full of tables can add about 30 seconds to indexing.
+
+### Searching PDFs your app already stores
+
+An app that keeps PDFs on its own models, like a notice with an attachment, can make them searchable where they are, without copying them into `Document`s. Register the model and its file field, usually in your `AppConfig.ready()`:
+
+```python
+# noticeboard/apps.py
+class NoticeboardConfig(AppConfig):
+    name = "noticeboard"
+
+    def ready(self):
+        from pdf_toolkit import registry
+        from .models import Notice
+
+        registry.register(
+            Notice,
+            file_field="attachment",
+            title=lambda notice: notice.subject,
+            url=lambda notice: notice.get_absolute_url(),
+            date=lambda notice: notice.published_at,
+            file_url=lambda notice: reverse("noticeboard:attachment", args=[notice.pk]),
+            visible_to=lambda user, notices: notices.filter(is_public=True),
+        )
+```
+
+| Option | What it does |
+| --- | --- |
+| `file_field` (required) | The `FileField` with the PDF |
+| `title(obj)` | The title search results show. Default: `str(obj)` |
+| `url(obj)` | Where a result links to in your app. Default: none |
+| `date(obj)` | What results are sorted by, newest first, together with documents' upload dates. Default: when the file was first indexed |
+| `file_url(obj)` | Where the PDF can be downloaded. Default: the file field's `.url`, a plain `/media/` link. That link isn't protected by `visible_to`, so if only some users may see a file, serve it through your own view and pass its URL here |
+| `visible_to(user, queryset)` | Returns the objects this user may find. It's applied in the database, before the result limit. Default: anyone who can use the API (and `PDF_TOOLKIT_LOGIN_REQUIRED` still applies) |
+
+The model's primary key must be an integer; `register()` refuses other models.
+
+The PDF is indexed after the object is saved with a new file, and its index is removed when the file is cleared or the object is deleted. Saving again with the same file doesn't read it again. A PDF that can't be read never makes your save fail: the error is logged and shown in the admin under "Indexed files". `queryset.update()` and `bulk_create()` don't send signals, so after those run `python manage.py reindex --model noticeboard.notice`. It also removes the index of objects that were deleted without signals.
+
+In search results, a registered object looks like this:
+
+```json
+{
+  "object": {
+    "type": "noticeboard.notice",
+    "id": 12,
+    "title": "Hostel fee for the spring semester",
+    "url": "/noticeboard/12/",
+    "fileUrl": "/noticeboard/12/attachment/",
+    "date": "2026-12-01T10:00:00+00:00"
+  },
+  "page": 2,
+  "snippet": "..."
+}
+```
 
 ## Using the viewer
 
