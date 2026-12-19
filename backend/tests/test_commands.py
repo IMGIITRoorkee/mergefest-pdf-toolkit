@@ -1,9 +1,11 @@
 import sys
+from io import BytesIO
 from unittest.mock import Mock
 
 import pytest
 from django.core.files.base import ContentFile
 from django.core.management import call_command
+from pypdf import PdfWriter
 
 from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document
@@ -12,6 +14,20 @@ from . import pdfs
 from .conftest import SAMPLES
 
 ONE_MB = 1024 * 1024
+
+
+def make_encrypted_pdf(user_password, owner_password="owner"):
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.encrypt(
+        user_password=user_password,
+        owner_password=owner_password,
+        algorithm="AES-256",
+    )
+
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
 
 
 def test_add_pdfs_without_ocr(db, capsys, monkeypatch):
@@ -278,3 +294,71 @@ def test_add_pdfs_skips_duplicates(db, tmp_path):
     call_command("add_pdfs", str(tmp_path), str(sub), str(sub / "library-rules.pdf"))
 
     assert Document.objects.count() == 1
+
+
+def test_add_pdfs_validates_corrupted_and_encrypted_files(db, tmp_path, capsys):
+    valid = tmp_path / "valid.pdf"
+    valid.write_bytes((SAMPLES / "library-rules.pdf").read_bytes())
+
+    corrupted = tmp_path / "corrupted.pdf"
+    corrupted.write_bytes(b"%PDF-1.7\nThis is not a valid PDF document.")
+
+    password_protected = tmp_path / "password-protected.pdf"
+    password_protected.write_bytes(make_encrypted_pdf(user_password="secret"))
+
+    owner_protected = tmp_path / "owner-protected.pdf"
+    owner_protected.write_bytes(make_encrypted_pdf(user_password=""))
+
+    call_command(
+        "add_pdfs",
+        str(valid),
+        str(corrupted),
+        str(password_protected),
+        str(owner_protected),
+    )
+
+    captured = capsys.readouterr()
+
+    assert "corrupted.pdf: skipped" in captured.err
+    assert "password-protected.pdf: skipped" in captured.err
+    assert "damaged" in captured.err
+    assert "password-protected" in captured.err
+
+    assert "valid.pdf: added" in captured.out
+    assert "owner-protected.pdf: added" in captured.out
+    assert "Skipped 2 files." in captured.out
+
+    assert Document.objects.count() == 2
+
+
+def test_add_pdfs_dry_run_skips_corrupted_and_password_protected_files(db, tmp_path, capsys):
+    valid = tmp_path / "valid.pdf"
+    valid.write_bytes((SAMPLES / "library-rules.pdf").read_bytes())
+
+    corrupted = tmp_path / "corrupted.pdf"
+    corrupted.write_bytes(b"%PDF-1.7\nInvalid PDF")
+
+    protected = tmp_path / "protected.pdf"
+    protected.write_bytes(make_encrypted_pdf(user_password="secret"))
+
+    call_command(
+        "add_pdfs",
+        str(valid),
+        str(corrupted),
+        str(protected),
+        "--dry-run",
+    )
+
+    captured = capsys.readouterr()
+
+    assert "corrupted.pdf: skipped" in captured.err
+    assert "protected.pdf: skipped" in captured.err
+
+    assert f"Would add: {valid}" in captured.out
+    assert "corrupted.pdf" not in captured.out
+    assert "protected.pdf" not in captured.out
+
+    assert "1 PDF(s) would be added." in captured.out
+    assert "Skipped 2 files." in captured.out
+
+    assert Document.objects.count() == 0

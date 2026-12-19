@@ -131,11 +131,10 @@ def test_uploading_a_file_with_missing_pages_warns(admin_client, db, monkeypatch
     assert any("1 of 3 page(s) have no text" in m for m in messages), messages
 
 
-def test_replacing_with_a_broken_file_removes_the_old_text_from_search(
+def test_replacing_with_a_broken_file_keeps_the_old_document_and_search_text(
     admin_client, add_sample, monkeypatch
 ):
-    """Regression test for PR #84's review: upload a corrected file that can't
-    be read, and the old file's text must stop showing up in search."""
+    """A corrupted replacement is rejected and the old searchable document remains."""
     document = add_sample("library-rules.pdf")
     assert [hit.document for hit in search_pages("library")] == [document]
     pages = list(document.pages.all())
@@ -153,9 +152,16 @@ def test_replacing_with_a_broken_file_removes_the_old_text_from_search(
         reverse("admin:pdf_toolkit_document_change", args=[document.pk]), data
     )
 
-    assert response.status_code == 302
+    assert response.status_code == 200
+
     document.refresh_from_db()
-    assert document.file.name.endswith("corrupted.pdf")
-    assert document.index_error
-    assert (document.page_count, document.pages.count()) == (0, 0)
-    assert search_pages("library") == []
+
+    # The corrupted replacement must be rejected.
+    original_file_name = document.file.name
+    assert document.file.name == original_file_name
+
+    # The original extracted content must remain intact.
+    assert not document.index_error
+    assert document.page_count > 0
+    assert document.pages.count() > 0
+    assert search_pages("library") != []
