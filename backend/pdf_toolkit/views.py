@@ -4,6 +4,7 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.db.models import Exists, OuterRef
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -11,7 +12,7 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
 from . import registry
-from .models import Document
+from .models import Document, Page
 from .search import search_pages
 
 PAGE_SIZE = 50
@@ -47,7 +48,24 @@ def thumbnail_url(document):
     return url
 
 
+def has_text_json(document, text_found):
+    """True or False once the PDF has been read, and None while it hasn't.
+
+    A PDF that is still waiting or being read has no pages yet, so it would look
+    like a scan.
+    """
+    if text_found is None:
+        text_found = document.has_text
+    if text_found:
+        return True
+    if document.extraction_status == Document.ExtractionStatus.DONE:
+        return False
+    return None
+
+
 def document_json(document):
+    # The list adds text_found to its query, so this costs no extra query per document.
+    text_found = getattr(document, "text_found", None)
     return {
         "id": document.pk,
         "title": document.title,
@@ -55,6 +73,7 @@ def document_json(document):
         "pageCount": document.page_count,
         "fileUrl": reverse("pdf_toolkit:document-file", args=[document.pk]),
         "thumbnailUrl": thumbnail_url(document),
+        "hasText": has_text_json(document, text_found),
     }
 
 
@@ -62,7 +81,9 @@ def document_json(document):
 @login_required_if_set
 def document_list(request):
     page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
-    paginator = Paginator(Document.objects.all(), page_size)
+    has_text = Page.objects.filter(document=OuterRef("pk")).exclude(text="")
+    documents = Document.objects.annotate(text_found=Exists(has_text))
+    paginator = Paginator(documents, page_size)
 
     try:
         page = paginator.page(request.GET.get("page", 1))
@@ -180,3 +201,16 @@ def search(request):
         return JsonResponse({"error": str(error)}, status=400)
     hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
     return JsonResponse({"query": query, "results": [hit_json(hit) for hit in hits]})
+    hits = search_pages(query, date_from=date_from, date_to=date_to)
+    for hit in hits:
+        # A page matched the search, so its document has text.
+        hit.document.text_found = True
+    return JsonResponse(
+        {
+            "query": query,
+            "results": [
+                {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
+                for hit in hits
+            ],
+        }
+    )
