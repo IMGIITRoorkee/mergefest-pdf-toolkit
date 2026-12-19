@@ -961,7 +961,7 @@ describe("PdfViewer", () => {
     });
 
     it("keeps numeric zoom fixed on resize while updating fit-width zoom", async () => {
-      const { rerender, unmount } = render(<PdfViewer url="/notice.pdf" initialZoom={1.5} />);
+      const { unmount } = render(<PdfViewer url="/notice.pdf" initialZoom={1.5} />);
       expect(await screen.findByText("150%")).toBeInTheDocument();
       const page1Fixed = screen.getByLabelText(/^Page 1\b/);
       const widthBefore = page1Fixed.style.width;
@@ -986,4 +986,5 @@ describe("PdfViewer", () => {
       await act(async () => {});
       expect(page1Fit.style.width).not.toBe(fitWidthBefore);
     });
-  });});
+  });
+});
