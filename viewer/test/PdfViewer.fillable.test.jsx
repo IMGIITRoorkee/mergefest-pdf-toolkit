@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -5,13 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PdfThumbnail from "../src/PdfThumbnail.jsx";
 import PdfViewer from "../src/PdfViewer.jsx";
+import { MISSING_HINDI_MESSAGE } from "../src/forms/errors.js";
 import { fillCopy } from "../src/forms/save.js";
+import { setHindiAssetsUrl } from "../src/hindiAssets.js";
 import { loadDocument } from "../src/pdfjs.js";
 import { loadingTask } from "./fakePdf.js";
 
-const { formCode, layers, WIDGET } = vi.hoisted(() => ({
+const { formCode, layers, shaperLoads, WIDGET } = vi.hoisted(() => ({
   formCode: { loads: 0 },
   layers: [],
+  shaperLoads: [],
   WIDGET: 20,
 }));
 
@@ -57,6 +62,40 @@ vi.mock("../src/forms/index.jsx", async (importOriginal) => {
 vi.mock("../src/forms/save.js", () => ({
   fillCopy: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
 }));
+
+// Records each time HarfBuzz and the Hindi font are loaded, and from where.
+vi.mock("../src/forms/shaper.js", async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    loadHindiShaper(url) {
+      shaperLoads.push(url);
+      return original.loadHindiShaper(url);
+    },
+  };
+});
+
+// Read from the viewer folder, where the tests run: in jsdom, import.meta.url
+// isn't a file URL.
+const hindiFiles = {
+  "harfbuzz.wasm": readFileSync("node_modules/harfbuzzjs/dist/harfbuzz.wasm"),
+  "NotoSansDevanagari-Regular.ttf": readFileSync("assets/hindi/NotoSansDevanagari-Regular.ttf"),
+};
+
+// A fetch that serves the Hindi files, or fails with status.
+function serveHindi(status = 200) {
+  const fetch = vi.fn(async (url) => {
+    const file = hindiFiles[url.split("/").pop()];
+    return {
+      ok: status === 200 && Boolean(file),
+      status,
+      arrayBuffer: async () =>
+        file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
+    };
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
 
 class FakeStorage {
   values = new Map();
@@ -116,12 +155,15 @@ beforeEach(() => {
   loadDocument.mockReset();
   loadDocument.mockImplementation(() => loadingTask(pdf));
   fillCopy.mockClear();
+  shaperLoads.length = 0;
+  setHindiAssetsUrl(undefined);
   URL.createObjectURL = vi.fn(() => "blob:filled");
   URL.revokeObjectURL = vi.fn();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("PdfViewer without fillable", () => {
@@ -213,6 +255,7 @@ describe("PdfViewer with fillable", () => {
       new Uint8Array([1, 2, 3]),
       new Map([["10R", { value: "Ravi" }]]),
       [],
+      { getShaper: expect.any(Function) },
     );
     expect(click).toHaveBeenCalledTimes(1);
     const link = click.mock.contexts[0];
@@ -533,5 +576,98 @@ describe("Fill in mode", () => {
       expect.objectContaining({ page: 1, type: "text", text: "Ravi", x: 100, y: 600, size: 12 }),
       expect.objectContaining({ page: 1, type: "tick", x: 293, y: 407, size: 14 }),
     ]);
+  });
+});
+
+describe("Hindi", () => {
+  it("says the Hindi font isn't set up as soon as Hindi is typed without it", async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetch = serveHindi();
+    render(<PdfViewer url="/form.pdf" fillable />);
+    const field = await screen.findByRole("textbox", { name: "Name 1" });
+
+    await user.type(field, "Ravi");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.type(field, " रवि");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(MISSING_HINDI_MESSAGE);
+    // Once, like the message for a missing PDF.js worker.
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(MISSING_HINDI_MESSAGE);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("says so for ₹ in added text too", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await startFilling(user);
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("₹500");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(MISSING_HINDI_MESSAGE);
+  });
+
+  it("downloads nothing for Hindi until some is typed, then the two files once", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    setHindiAssetsUrl("/static/hindi");
+    const fetch = serveHindi();
+    await startFilling(user);
+    const field = screen.getByRole("textbox", { name: "Name 1" });
+    await user.type(field, "Ravi Kumar");
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    await user.keyboard("Hostel 4");
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(fillCopy).toHaveBeenCalled());
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(shaperLoads).toEqual([]);
+
+    await user.type(field, " रवि");
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/static/hindi/harfbuzz.wasm",
+      "/static/hindi/NotoSansDevanagari-Regular.ttf",
+    ]);
+    expect(shaperLoads).toEqual(["/static/hindi"]);
+
+    await user.type(field, " कुमार");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("gives the save HarfBuzz and the font", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    setHindiAssetsUrl("/static/hindi/");
+    serveHindi();
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "रवि");
+
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(fillCopy).toHaveBeenCalled());
+
+    const shaper = await fillCopy.mock.calls[0][3].getShaper();
+    expect(shaper.shape("रवि").map((cluster) => cluster.text)).toEqual(["र", "वि"]);
+    expect(shaperLoads).toEqual(["/static/hindi/"]);
+  });
+
+  it("offers to try again when the Hindi font couldn't be loaded", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setHindiAssetsUrl("/static/hindi/");
+    const fetch = serveHindi(404);
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await user.type(await screen.findByRole("textbox", { name: "Name 1" }), "रवि");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The Hindi font couldn't be loaded");
+    const tries = fetch.mock.calls.length;
+    serveHindi();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(shaperLoads).toHaveLength(2);
+    expect(tries).toBe(2);
   });
 });

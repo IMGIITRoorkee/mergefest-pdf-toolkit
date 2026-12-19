@@ -253,6 +253,17 @@ export default function PageLayer({ form, pdf, number, scale, visible, canvasMap
     fields.current?.zoom(scale);
   }, [scale]);
 
+  // Text typed into the fields, so the form can get ready for Hindi in time.
+  useEffect(() => {
+    const div = fieldsRef.current;
+    if (!div) return undefined;
+    const typed = (event) => {
+      if (typeof event.target.value === "string") form.textTyped(event.target.value);
+    };
+    div.addEventListener("input", typed);
+    return () => div.removeEventListener("input", typed);
+  }, [form]);
+
   // The page canvas calls this after drawing, so the check boxes and radio
   // buttons it drew are moved into the fields.
   useEffect(() => {

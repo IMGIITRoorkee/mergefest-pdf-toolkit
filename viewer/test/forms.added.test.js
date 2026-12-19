@@ -3,12 +3,17 @@
 // through PDF.js's page viewport, and drawn into the saved copy at the same
 // place and the right way up, on pages turned every way.
 
+import { readFileSync } from "node:fs";
 import { getDocument, OPS, Util } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { degrees, PDFDocument } from "pdf-lib";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { moveOnScreen, newItem, pageRotation, toPdf, toScreen } from "../src/forms/added.js";
+import { MISSING_HINDI_MESSAGE } from "../src/forms/errors.js";
 import { fillCopy } from "../src/forms/save.js";
+import { loadShaper } from "../src/forms/shaper.js";
+
+const read = (path) => new Uint8Array(readFileSync(new URL(path, import.meta.url)));
 
 // Portrait, landscape, each rotation, and a page whose box doesn't start at 0, 0.
 const PAGES = [
@@ -21,6 +26,7 @@ const PAGES = [
 ];
 
 let flat;
+let shaper;
 const tasks = [];
 
 async function open(bytes) {
@@ -37,6 +43,10 @@ beforeAll(async () => {
     page.setRotation(degrees(rotation));
   }
   flat = await doc.save();
+  shaper = await loadShaper(
+    read("../node_modules/harfbuzzjs/dist/harfbuzz.wasm"),
+    read("../assets/hindi/NotoSansDevanagari-Regular.ttf"),
+  );
 });
 
 afterEach(async () => {
@@ -117,6 +127,33 @@ describe.each(PAGES.map((page, index) => ({ ...page, index })))("on a $name page
     expect([a, b, c, d].map((n) => Math.round(n * 100) / 100)).toEqual([size, 0, 0, -size]);
   });
 
+  it("saves Hindi text where it was on screen, the right way up", async () => {
+    const page = await pageOf(flat);
+    const viewport = page.getViewport({ scale: 1.25 });
+    const at = { left: viewport.width * 0.25, top: viewport.height * 0.6 };
+    const item = { ...newItem(viewport, 1.25, setup.index + 1, "text", at.left, at.top) };
+    item.text = "रवि Kumar";
+
+    const copy = await fillCopy(flat, new Map(), [item], { getShaper: async () => shaper });
+    const saved = await pageOf(copy);
+    const { items } = await saved.getTextContent();
+    const screen = saved.getViewport({ scale: 1.25 }).transform;
+    const placed = (str) =>
+      Util.transform(screen, items.find((found) => found.str === str).transform);
+
+    // The Hindi starts on the baseline where it was placed, within 1 point,
+    // and reads upright, left to right.
+    const [a, b, c, d, left, top] = placed("रवि");
+    expect(close(left, at.left, 1.25)).toBe(true);
+    expect(close(top, at.top, 1.25)).toBe(true);
+    const size = 12 * 1.25;
+    expect([a, b, c, d].map((n) => Math.round(n * 100) / 100 || 0)).toEqual([size, 0, 0, -size]);
+    // "Kumar", in Helvetica, carries on along the same baseline after it.
+    const [, , , , kumarLeft, kumarTop] = placed("Kumar");
+    expect(close(kumarTop, at.top, 1.25)).toBe(true);
+    expect(kumarLeft).toBeGreaterThan(left + size);
+  });
+
   it("saves a tick where it was on screen, the right way up", async () => {
     const page = await pageOf(flat);
     const viewport = page.getViewport({ scale: 1 });
@@ -157,11 +194,11 @@ describe("added items in the copy", () => {
     expect(items.filter((item) => item.str.trim())).toEqual([]);
   });
 
-  it("refuses added text the standard font can't write, for now", async () => {
+  it("isn't saved without Hindi text when the Hindi font can't be had", async () => {
     const page = await (await open(flat)).getPage(1);
     const viewport = page.getViewport({ scale: 1 });
     const hindi = { ...newItem(viewport, 1, 1, "text", 50, 50), text: "रवि" };
 
-    await expect(fillCopy(flat, new Map(), [hindi])).rejects.toThrow(/text added on page 1/);
+    await expect(fillCopy(flat, new Map(), [hindi])).rejects.toThrow(MISSING_HINDI_MESSAGE);
   });
 });

@@ -1,6 +1,9 @@
 // Makes the filled-in copy that Download saves. This file and pdf-lib are
 // only downloaded the first time someone saves a copy.
 //
+// Text the standard font can't write, like Hindi or ₹, is written with the
+// shaped font (mixedText.js), which is loaded only when it's needed.
+//
 // The values come from PDF.js's annotation storage, which knows each field
 // by the object number of its widget: "23R", or "23R2" when the object's
 // generation isn't 0. The same widget is found in pdf-lib by that object
@@ -28,16 +31,13 @@ import {
 } from "pdf-lib";
 
 import { pageRotation, TICK_PATH, TICK_STROKE } from "./added.js";
+import { needsShaping } from "./charset.js";
+import { FormSaveError, MISSING_HINDI_MESSAGE } from "./errors.js";
+
+export { FormSaveError };
 
 const name = (text) => PDFName.of(text);
 const OFF = name("Off");
-
-export class FormSaveError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "FormSaveError";
-  }
-}
 
 // The id PDF.js gives the object behind a PDFRef.
 export function pdfjsId(ref) {
@@ -92,21 +92,12 @@ function storedValue(stored) {
   return value;
 }
 
-function canWrite(font, text) {
-  const characters = new Set(font.getCharacterSet());
-  return Array.from(text.replace(/\r\n|\r|\n/g, "")).every((ch) =>
-    characters.has(ch.codePointAt(0)),
-  );
-}
-
-function setText(field, value, font, unwritable) {
-  if (typeof value !== "string" || value === (field.getText() ?? "")) return;
-  if (!canWrite(font, value)) {
-    unwritable.push(field.getName());
-    return;
-  }
+// Returns whether the value changed.
+function setText(field, value) {
+  if (typeof value !== "string" || value === (field.getText() ?? "")) return false;
   const maxLength = field.getMaxLength();
   field.setText(maxLength !== undefined ? value.slice(0, maxLength) : value);
+  return true;
 }
 
 // Check boxes and radio buttons. PDF.js stores true or false for each widget
@@ -130,17 +121,13 @@ function setButtons(field, stored) {
 }
 
 // Dropdowns and lists. PDF.js stores the export value of each chosen option,
-// which is what /V holds.
-function setChoice(form, field, value, font, unwritable) {
-  if (value === undefined) return;
+// which is what /V holds. Returns whether the value changed.
+function setChoice(form, field, value) {
+  if (value === undefined) return false;
   const wanted = Array.isArray(value) ? value : value === null ? [] : [String(value)];
   const { acroField } = field;
   const current = acroField.getValues().map((v) => v.decodeText());
-  if (wanted.length === current.length && wanted.every((v, i) => v === current[i])) return;
-  if (!wanted.every((text) => canWrite(font, text))) {
-    unwritable.push(field.getName());
-    return;
-  }
+  if (wanted.length === current.length && wanted.every((v, i) => v === current[i])) return false;
   const values = wanted.map((text) => PDFHexString.fromText(text));
   if (values.length === 0) acroField.dict.delete(name("V"));
   else
@@ -150,33 +137,98 @@ function setChoice(form, field, value, font, unwritable) {
     );
   acroField.dict.delete(name("I"));
   form.markFieldAsDirty(field.ref);
+  return true;
 }
 
-function fill(doc, values, font, unwritable) {
-  if (!doc.catalog.getAcroForm()) return;
+// Writes the stored values into the fields. Returns the form and the
+// references of the fields whose values changed (pdf-lib makes new field
+// objects on every getFields() call), or null for a PDF without a form.
+function fill(doc, values) {
+  if (!doc.catalog.getAcroForm()) return null;
   const form = doc.getForm();
-  const byField = valuesByField(widgetsByRef(doc, form), values);
-
-  for (const [field, stored] of byField) {
+  const changed = new Set();
+  for (const [field, stored] of valuesByField(widgetsByRef(doc, form), values)) {
     if (field.isReadOnly()) continue;
     if (field instanceof PDFTextField) {
-      setText(field, storedValue(stored), font, unwritable);
+      if (setText(field, storedValue(stored))) changed.add(field.ref);
     } else if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) {
       setButtons(field, stored);
     } else if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
-      setChoice(form, field, storedValue(stored), font, unwritable);
+      if (setChoice(form, field, storedValue(stored))) changed.add(field.ref);
     }
   }
+  return { form, changed };
+}
 
-  // Readers draw each field from its appearance, as NeedAppearances is
-  // turned off below. Draw the ones that changed, and any that had none.
+// The text a field's appearance shows, as pdf-lib draws it.
+function shownText(field) {
+  if (field instanceof PDFTextField) return [field.getText() ?? ""];
+  if (field instanceof PDFDropdown) return field.getSelected();
+  if (field instanceof PDFOptionList) return field.getOptions();
+  return [];
+}
+
+// The text the reader typed or chose that needs the shaped font, as
+// [{ text, where }].
+function typedToShape(filled, items) {
+  const typed = [];
+  for (const field of filled ? filled.form.getFields() : []) {
+    if (!filled.changed.has(field.ref)) continue;
+    for (const text of shownText(field).filter(needsShaping)) {
+      typed.push({ text, where: field.getName() });
+    }
+  }
+  for (const item of items) {
+    if (item.type === "text" && needsShaping(item.text)) {
+      typed.push({ text: item.text, where: `text added on page ${item.page}` });
+    }
+  }
+  return typed;
+}
+
+// The writer for text in both fonts, or null when nothing typed needs it.
+// getShaper() loads HarfBuzz and the font (see forms/index.jsx). Fields
+// nobody changed never make it load: nothing for Hindi is downloaded until
+// someone types some. They're drawn with it when it's there anyway.
+async function shapedTextWriter(doc, font, filled, items, getShaper) {
+  const typed = typedToShape(filled, items);
+  if (typed.length === 0) return null;
+  // What the reader typed is never left out of the copy: without the shaper,
+  // nothing is saved.
+  if (!getShaper) throw new FormSaveError(MISSING_HINDI_MESSAGE);
+  const shaper = await getShaper();
+  const { createTextWriter } = await import("./mixedText.js");
+  const writer = createTextWriter(doc, font, shaper);
+  const problems = typed.flatMap(({ text, where }) => {
+    const missing = [...new Set(writer.missing(text))];
+    return missing.length > 0 ? [`${missing.join(" ")} (${where})`] : [];
+  });
+  if (problems.length > 0) {
+    throw new FormSaveError(`Some characters can't be written in a copy: ${problems.join(", ")}.`);
+  }
+  return writer;
+}
+
+// Readers draw each field from its appearance, as NeedAppearances is turned
+// off below. Draw the ones that changed, and any that had none: in Helvetica
+// by pdf-lib, or in both fonts when their text needs it.
+function updateAppearances({ form }, font, writer) {
   for (const field of form.getFields()) {
     if (!field.needsAppearancesUpdate()) continue;
+    const texts = shownText(field);
+    if (texts.some(needsShaping)) {
+      // Without the shaped font, or with characters it doesn't have, a field
+      // nobody changed stays as the file had it.
+      if (writer && texts.every((text) => writer.missing(text).length === 0)) {
+        writer.updateAppearance(form, field);
+      }
+      continue;
+    }
     try {
       field.defaultUpdateAppearances(font);
     } catch {
-      // A field nobody changed, with text the standard font can't write:
-      // leave it as the file had it.
+      // Something pdf-lib can't draw, like a broken default appearance, in a
+      // field nobody changed: leave it as the file had it.
     }
   }
 }
@@ -184,32 +236,26 @@ function fill(doc, values, font, unwritable) {
 // Draws the added text and ticks where they were on screen. Their points are
 // in the page's own coordinates, and they're turned by the page's rotation so
 // they read the right way up when the page is shown rotated.
-function drawAdded(doc, items, font, unwritable) {
+function drawAdded(doc, items, font, writer) {
   const pages = doc.getPages();
   for (const item of items) {
     const page = pages[item.page - 1];
     if (!page) continue;
-    const rotate = degrees(pageRotation(page.getRotation().angle));
+    const angle = pageRotation(page.getRotation().angle);
     if (item.type === "text") {
       if (!item.text.trim()) continue;
-      if (!canWrite(font, item.text)) {
-        unwritable.push(`text added on page ${item.page}`);
-        continue;
+      const at = { x: item.x, y: item.y, size: item.size };
+      if (needsShaping(item.text)) {
+        writer.drawText(page, item.text, { ...at, rotate: angle });
+      } else {
+        page.drawText(item.text, { ...at, font, rotate: degrees(angle), color: rgb(0, 0, 0) });
       }
-      page.drawText(item.text, {
-        x: item.x,
-        y: item.y,
-        size: item.size,
-        font,
-        rotate,
-        color: rgb(0, 0, 0),
-      });
     } else if (item.type === "tick") {
       page.drawSvgPath(TICK_PATH, {
         x: item.x,
         y: item.y,
         scale: item.size / 16,
-        rotate,
+        rotate: degrees(angle),
         borderColor: rgb(0, 0, 0),
         borderWidth: TICK_STROKE,
         borderLineCap: LineCapStyle.Round,
@@ -316,23 +362,20 @@ export function removeScripts(doc) {
 
 // bytes: the PDF as it was opened. values: PDF.js's stored values, a Map
 // from annotation id to { value }. items: the added text and ticks (see
-// added.js). Returns the bytes of the filled copy.
-export async function fillCopy(bytes, values, items = []) {
+// added.js). getShaper: loads the shaper for text the standard font can't
+// write, only called when there is some. Returns the bytes of the filled copy.
+export async function fillCopy(bytes, values, items = [], { getShaper } = {}) {
   // pdf-lib can't write encrypted files, so they're refused here.
   const doc = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
   if (doc.isEncrypted) {
     throw new FormSaveError("This PDF is protected, so a filled-in copy can't be saved here.");
   }
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const unwritable = [];
-  fill(doc, values ?? new Map(), font, unwritable);
-  drawAdded(doc, items, font, unwritable);
-  if (unwritable.length > 0) {
-    throw new FormSaveError(
-      "Text in Hindi and some symbols, like ₹, can't be saved in a copy yet. " +
-        `Check: ${unwritable.join(", ")}.`,
-    );
-  }
+  const filled = fill(doc, values ?? new Map());
+  const writer = await shapedTextWriter(doc, font, filled, items, getShaper);
+  if (filled) updateAppearances(filled, font, writer);
+  drawAdded(doc, items, font, writer);
+  writer?.finish();
   removeScripts(doc);
   await doc.flush();
   dropUnreachable(doc.context);

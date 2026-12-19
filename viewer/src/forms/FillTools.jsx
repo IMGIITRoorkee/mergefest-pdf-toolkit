@@ -1,5 +1,6 @@
 import React from "react";
 
+import { MISSING_HINDI_MESSAGE } from "./errors.js";
 import { useStore } from "./store.js";
 
 // Drawn like the toolbar's own icons (see Toolbar.jsx and .ptk-icon): 24 x 24,
@@ -72,7 +73,9 @@ const HINTS = {
 
 // Under the toolbar: the Fill in tools, and messages about the form.
 export function Bar({ form }) {
-  const { filling, tool, notice } = useStore(form.store);
+  const { filling, tool, notice, hindi } = useStore(form.store);
+  // A failed download says the same itself, so the two aren't shown at once.
+  const hindiProblem = !notice?.error && hindi;
   return (
     <>
       {form.xfaOnly && (
@@ -98,6 +101,22 @@ export function Bar({ form }) {
             ))}
           </div>
           <span className="ptk-fill-hint">{HINTS[tool]}</span>
+        </div>
+      )}
+      {hindiProblem === "missing" && (
+        <div className="ptk-notice ptk-notice-error" role="alert">
+          {MISSING_HINDI_MESSAGE}
+        </div>
+      )}
+      {hindiProblem === "failed" && (
+        <div className="ptk-notice ptk-notice-error" role="alert">
+          <span>
+            The Hindi font couldn&apos;t be loaded, so Hindi and ₹ can&apos;t be saved in a copy
+            yet.
+          </span>
+          <button type="button" className="ptk-notice-button" onClick={() => form.retryHindi()}>
+            Try again
+          </button>
         </div>
       )}
       {notice?.signed && (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { getHindiAssetsUrl } from "./hindiAssets.js";
 import { getPdfjs } from "./pdfjs.js";
 
 const NOTHING = { form: null, error: null };
@@ -15,7 +16,7 @@ export default function useForm(pdf, fillable) {
     if (!pdf || !fillable) return undefined;
     let cancelled = false;
     Promise.all([import("./forms/index.jsx"), getPdfjs()])
-      .then(([forms, pdfjs]) => forms.openForm(pdf, pdfjs))
+      .then(([forms, pdfjs]) => forms.openForm(pdf, pdfjs, { hindiAssetsUrl: getHindiAssetsUrl }))
       .then(
         (form) => {
           if (!cancelled) setLoaded({ pdf, attempt, form, error: null });

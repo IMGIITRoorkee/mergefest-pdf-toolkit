@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { decodePDFRawStream, PDFDocument, PDFName } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createShapedFont, loadShaper, subsetFont } from "../src/forms/hindi.js";
+import { createShapedFont, subsetFont } from "../src/forms/hindi.js";
+import { loadShaper } from "../src/forms/shaper.js";
 
 const read = (path) => new Uint8Array(readFileSync(new URL(path, import.meta.url)));
 const fontBytes = read("../assets/hindi/NotoSansDevanagari-Regular.ttf");

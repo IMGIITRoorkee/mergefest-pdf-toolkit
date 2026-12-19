@@ -243,12 +243,16 @@ describe("fillCopy", () => {
     expect(form.getFields().every((field) => !field.isReadOnly())).toBe(true);
   });
 
-  it("refuses text the standard font can't write, for now", async () => {
+  it("isn't saved without typed Hindi when the Hindi font can't be had", async () => {
     const original = await makeForm();
     const widgets = await readWidgets(original);
     const values = new Map([[widgets.find((w) => w.fieldName === "name").id, { value: "रवि" }]]);
+    const getShaper = async () => {
+      throw new Error("offline");
+    };
 
-    await expect(fillCopy(original, values)).rejects.toThrow(/Hindi.*name/);
+    await expect(fillCopy(original, values)).rejects.toThrow("The Hindi font is not configured");
+    await expect(fillCopy(original, values, [], { getShaper })).rejects.toThrow("offline");
   });
 
   it("explains that protected PDFs can't be saved", async () => {
