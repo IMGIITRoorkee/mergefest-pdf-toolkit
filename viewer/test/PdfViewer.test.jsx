@@ -67,21 +67,21 @@ describe("PdfViewer", () => {
 
     render(<PdfViewer url="/notice.pdf" />);
 
-    await screen.findByText("1 / 3");
+    await screen.findByRole("textbox", { name: "Page" });
 
-    await user.click(screen.getByLabelText("Page 1"));
+    screen.getByRole("region", { name: "Pages" }).focus();
 
     await user.keyboard("{ArrowRight}");
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    expectPage("Page 2 of 3");
 
     await user.keyboard("{PageDown}");
-    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expectPage("Page 3 of 3");
 
     await user.keyboard("{Home}");
-    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expectPage("Page 1 of 3");
 
     await user.keyboard("{End}");
-    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expectPage("Page 3 of 3");
   });
   it("zooms in using + and =", async () => {
     const user = userEvent.setup();
@@ -89,7 +89,7 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/notice.pdf" />);
 
     await screen.findByText("100%");
-    await user.click(screen.getByLabelText("Page 1"));
+    screen.getByRole("region", { name: "Pages" }).focus();
 
     fireEvent.keyDown(document.querySelector(".ptk-scroll"), {
       key: "+",

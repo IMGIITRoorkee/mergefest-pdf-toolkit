@@ -674,7 +674,7 @@ function Viewer({
       <div
         className={gesturePreview?.active ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
         ref={scrollRef}
-        tabIndex={0}
+        onClick={(event) => event.currentTarget.focus()}
         onKeyDown={handleKeyDown}
         onScroll={(event) => recordScroll(event.currentTarget)}
         onPointerDown={handlePointerDown}
