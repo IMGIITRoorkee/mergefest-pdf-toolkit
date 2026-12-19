@@ -48,7 +48,7 @@ describe("PdfViewer", () => {
   it("shows the pages once the document loads", async () => {
     render(<PdfViewer url="/notice.pdf" />);
 
-    expect(screen.getByText(/Loading/i)).toBeInTheDocument();
+    expect(screen.getByText("Loading\u2026")).toBeInTheDocument();
     expect(await screen.findByText("1 / 3")).toBeInTheDocument();
     expect(screen.getAllByRole("group").map((page) => page.getAttribute("aria-label"))).toEqual([
       "Page 1 of 3",
@@ -791,7 +791,7 @@ describe("PdfViewer", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "40");
     expect(bar).toHaveAttribute("aria-valuemin", "0");
     expect(bar).toHaveAttribute("aria-valuemax", "100");
-    expect(screen.getByText("Downloading… 40%")).toBeInTheDocument();
+    expect(screen.getByText("Downloading\u2026 40%")).toBeInTheDocument();
   });
 
   it("shows the megabytes downloaded when the size isn't known", async () => {
@@ -952,4 +952,38 @@ describe("PdfViewer", () => {
       vi.unstubAllGlobals();
     });
   });
-});
+
+  describe("Harshit-JR follow-up zoom & initialPage tests", () => {
+    it("honors initialPage with a fixed numeric initialZoom", async () => {
+      render(<PdfViewer url="/notice.pdf" initialPage={2} initialZoom={1.5} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Page 2\b/)).toHaveStyle({ width: "900px", height: "1200px" });
+    });
+
+    it("keeps numeric zoom fixed on resize while updating fit-width zoom", async () => {
+      const { rerender, unmount } = render(<PdfViewer url="/notice.pdf" initialZoom={1.5} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      const page1Fixed = screen.getByLabelText(/^Page 1\b/);
+      const widthBefore = page1Fixed.style.width;
+
+      const scroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 500 });
+      fireEvent(window, new Event("resize"));
+      await act(async () => {});
+      expect(screen.getByText("150%")).toBeInTheDocument();
+      expect(page1Fixed.style.width).toBe(widthBefore);
+
+      unmount();
+
+      render(<PdfViewer url="/notice.pdf" initialZoom="fit-width" />);
+      await screen.findByText("1 / 3");
+      const page1Fit = screen.getByLabelText(/^Page 1\b/);
+      const fitWidthBefore = page1Fit.style.width;
+
+      const fitScroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(fitScroller, "clientWidth", { configurable: true, get: () => 500 });
+      fireEvent(window, new Event("resize"));
+      await act(async () => {});
+      expect(page1Fit.style.width).not.toBe(fitWidthBefore);
+    });
+  });});
