@@ -110,7 +110,7 @@ function Viewer({
 
   const parsedInitialZoom = normalizeInitialZoom(initialZoom);
   const isFitWidthMode = parsedInitialZoom === "fit-width";
-  const [zoom, setZoom] = useState(() => (isFitWidthMode ? null : { scale: parsedInitialZoom }));
+  const [zoom, setZoom] = useState(() => (isFitWidthMode ? null : { scale: parsedInitialZoom, origin: parsedInitialZoom }));
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
   const pageRef = useRef(1);
