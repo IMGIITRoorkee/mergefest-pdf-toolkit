@@ -2,9 +2,10 @@
 // viewer, saves a copy of each and reads it back from the saved file.
 //
 // - sports-kit-loan-form.pdf has fields, a name field on both pages, radio
-//   buttons whose export values aren't their words, and scripts (a
-//   calculated total and an /OpenAction). It's filled in through PDF.js's
-//   real field layer, finding each field by the name a screen reader says.
+//   buttons whose export values aren't their words, and scripts (a read-only
+//   total worked out by a script, and an /OpenAction). It's filled in through
+//   PDF.js's real field layer, finding each field by the name a screen
+//   reader says.
 // - tour-application-flat.pdf has no fields: text and ticks are added on a
 //   portrait, a landscape and a rotated page.
 import { within } from "@testing-library/react";
@@ -13,6 +14,7 @@ import { PDFDocument, PDFName } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { newItem } from "../src/forms/added.js";
+import { WORKED_OUT_HINT } from "../src/forms/fields.js";
 import { openForm } from "../src/forms/index.jsx";
 import { fillCopy } from "../src/forms/save.js";
 import {
@@ -81,10 +83,16 @@ describe("the sample form with fields", () => {
     // The name typed on page 1 shows on page 2 too. No script ran: the total
     // and the date are still empty.
     expect(second.getByRole("textbox", { name: "Name" })).toHaveValue("रवि कुमार");
-    expect(
-      first.getByRole("textbox", { name: "Total fee in rupees, worked out from the days" }),
-    ).toHaveValue("");
+    const total = first.getByRole("textbox", {
+      name: "Total fee in rupees, worked out from the days",
+    });
+    expect(total).toHaveValue("");
     expect(first.getByRole("textbox", { name: "Date" })).toHaveValue("");
+
+    // The PDF makes the total read-only, for its script to fill in. Here the
+    // reader types it, and is told why.
+    expect(total).toHaveAccessibleDescription(WORKED_OUT_HINT);
+    await user.type(total, "50");
 
     const copy = await fillCopy(original, pdf.annotationStorage.serializable.map, [], {
       getShaper,
@@ -99,14 +107,17 @@ describe("the sample form with fields", () => {
     expect(form.getTextField("days").getText()).toBe("5");
     expect(form.getCheckBox("agree").isChecked()).toBe(true);
     expect(form.getTextField("address").getText()).toBe("12 गंगा भवन\nRoorkee");
-    for (const untouched of ["total", "date", "returned"]) {
+    // The typed total, in a field that can be changed now its script is gone.
+    expect(form.getTextField("total").getText()).toBe("50");
+    expect(form.getTextField("total").isReadOnly()).toBe(false);
+    for (const untouched of ["date", "returned"]) {
       expect(form.getTextField(untouched).getText() ?? "").toBe("");
     }
 
     // The name is drawn on both pages, in the Hindi font.
     const drawn = async (page) => (await shownLines(open, copy, page)).map((line) => line.text);
     expect(await drawn(1)).toEqual(
-      expect.arrayContaining(["रवि कुमार", "Civil Engineering", "12 गंगा भवन", "Roorkee"]),
+      expect.arrayContaining(["रवि कुमार", "Civil Engineering", "50", "12 गंगा भवन", "Roorkee"]),
     );
     expect(await drawn(2)).toEqual(expect.arrayContaining(["रवि कुमार"]));
   });

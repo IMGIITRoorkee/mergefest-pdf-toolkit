@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 
 const samples = JSON.parse(readFileSync(new URL("../../samples/index.json", import.meta.url)));
 
@@ -134,4 +136,221 @@ test("axe finds no problems in the compare view", async ({ page }, testInfo) => 
   expect(
     results.violations.map(({ id, help, nodes }) => ({ id, help, nodes: nodes.length })),
   ).toEqual([]);
+});
+
+// The two sample forms, filled in with the mouse, from the keyboard and with
+// taps on a phone: every field, and on the form without fields, a place to
+// write on each page and a box to tick.
+
+const sampleForm = (file) => samples.find((notice) => notice.file === file);
+const FEE_HINT = "This form would work this out; type it yourself";
+
+// Every field of the form with fields, in Tab order, and what goes in it. The
+// name field is on both pages: what's typed on page 2 shows on page 1 too.
+const FIELDS = [
+  { role: "textbox", name: "Name", text: "Ravi" },
+  { role: "textbox", name: "Department", text: "Civil Engineering" },
+  // A radio group is one Tab stop, at its first button; the arrows choose.
+  { role: "radio", name: "Programme: Postgraduate", tabStop: "Programme: Undergraduate" },
+  { role: "combobox", name: "Kit", choose: "Cricket bat" },
+  { role: "textbox", name: "Days, 1 to 7", text: "5" },
+  // Read-only in the PDF, which works it out with a script the viewer never
+  // runs, so it's typed in instead.
+  {
+    role: "textbox",
+    name: "Total fee in rupees, worked out from the days",
+    text: "50",
+    hint: true,
+  },
+  { role: "checkbox", name: "I will return the kit within 7 days, as I received it" },
+  { role: "textbox", name: "Address while on leave", text: "12 Ganga Bhawan" },
+  { role: "textbox", name: "Date", text: "20/12/2026" },
+  { role: "textbox", name: "Name", nth: 1, text: "Ravi Kumar" },
+  { role: "textbox", name: "Kit returned on", text: "27/12/2026" },
+];
+
+const fieldOf = (page, { role, name, nth = 0 }) =>
+  page.locator(".ptk-viewer").getByRole(role, { name, exact: true }).nth(nth);
+
+// Fills in one field: clicked or tapped first, or, from the keyboard, the
+// field Tab has just reached.
+async function fillField(page, field, how) {
+  const target = fieldOf(page, field);
+  if (how === "mouse") await target.click();
+  else if (how === "tap") await target.tap();
+  else await expect(fieldOf(page, { ...field, name: field.tabStop ?? field.name })).toBeFocused();
+
+  if (field.hint) await expect(page.getByText(FEE_HINT)).toBeVisible();
+  if (field.text !== undefined) {
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type(field.text);
+  } else if (field.choose) {
+    // Typing the start of an option picks it without opening the list.
+    if (how === "keyboard") await page.keyboard.type(field.choose.slice(0, 2));
+    else await target.selectOption(field.choose);
+  } else if (how === "keyboard") {
+    await page.keyboard.press(field.role === "radio" ? "ArrowRight" : "Space");
+  }
+  if (how === "keyboard") await page.keyboard.press("Tab");
+}
+
+async function fillEveryField(page, how) {
+  await openNotice(page, sampleForm("sports-kit-loan-form.pdf"));
+  if (how === "keyboard") {
+    await page.getByRole("region", { name: "Pages" }).focus();
+    await page.keyboard.press("Tab");
+  }
+  for (const field of FIELDS) await fillField(page, field, how);
+
+  for (const field of FIELDS) {
+    const target = fieldOf(page, field);
+    if (field.name === "Name") await expect(target).toHaveValue("Ravi Kumar");
+    else if (field.text !== undefined) await expect(target).toHaveValue(field.text);
+    else if (field.choose) await expect(target).toHaveValue(field.choose);
+    else await expect(target).toBeChecked();
+  }
+}
+
+// On the form without fields: text after a label on each page (page 2 is
+// landscape, page 3 is stored sideways and turned upright), and a tick in
+// the box before "Train".
+const PLACES = [
+  { page: 1, label: "Name of the student", text: "Ravi Kumar" },
+  { page: 2, label: "Staying at", text: "Guest house" },
+  { page: 3, label: "Name of the student", text: "Ravi Kumar" },
+];
+
+// Presses Tab (or Shift+Tab) until target has focus.
+async function tabTo(page, target, back = false) {
+  for (let i = 0; i < 30; i += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press(back ? "Shift+Tab" : "Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+// A point on the page, beside the words given: dx pixels after them, or
+// before them when dx is negative.
+async function beside(pageElement, words, dx) {
+  const label = pageElement.locator(".textLayer span", { hasText: words }).first();
+  await label.evaluate((element) => element.scrollIntoView({ block: "center", inline: "center" }));
+  const box = await label.boundingBox();
+  return { x: dx > 0 ? box.x + box.width + dx : box.x + dx, y: box.y + box.height / 2 };
+}
+
+async function writeOnFlatForm(page, how) {
+  await openNotice(page, sampleForm("tour-application-flat.pdf"));
+  const viewer = page.locator(".ptk-viewer");
+  const pageOf = (number) => viewer.locator(`.ptk-page[data-page="${number}"]`);
+  const press = (target) => (how === "tap" ? target.tap() : target.click());
+  const at = ({ x, y }) => (how === "tap" ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+
+  const fillIn = viewer.getByRole("button", { name: "Fill in" });
+  if (how === "keyboard") {
+    await fillIn.focus();
+    await page.keyboard.press("Enter");
+  } else {
+    await press(fillIn);
+  }
+  await expect(fillIn).toHaveAttribute("aria-pressed", "true");
+
+  for (const place of PLACES) {
+    const onPage = pageOf(place.page);
+    if (how === "keyboard") {
+      await tabTo(
+        page,
+        onPage.getByRole("group", { name: "Press Enter to add text to this page." }),
+      );
+      await page.keyboard.press("Enter");
+    } else {
+      await at(await beside(onPage, place.label, 12));
+    }
+    const text = onPage.getByRole("textbox", { name: `Text on page ${place.page}` });
+    await expect(text).toBeFocused();
+    await page.keyboard.type(place.text);
+    await expect(text).toHaveValue(place.text);
+    if (how === "keyboard") {
+      // Added in the middle of the page; its handle moves it up the screen.
+      await page.keyboard.press("Shift+Tab");
+      const before = await text.boundingBox();
+      await page.keyboard.press("Shift+ArrowUp");
+      await expect.poll(async () => (await text.boundingBox()).y).toBeLessThan(before.y - 5);
+    }
+  }
+
+  const tickTool = viewer.getByRole("button", { name: "Tick" });
+  const tick = pageOf(1).getByRole("button", {
+    name: "Tick. Drag it or use the arrow keys to move it.",
+  });
+  if (how === "keyboard") {
+    await tabTo(page, tickTool, true);
+    await page.keyboard.press("Enter");
+    await tabTo(
+      page,
+      pageOf(1).getByRole("group", { name: "Press Enter to add a tick to this page." }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(tick).toBeFocused();
+    const before = await tick.boundingBox();
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect.poll(async () => (await tick.boundingBox()).x).toBeGreaterThan(before.x + 5);
+  } else {
+    await press(tickTool);
+    await at(await beside(pageOf(1), "Train", -10));
+    await expect(tick).toBeFocused();
+  }
+  await expect(viewer.locator(".ptk-added-text")).toHaveCount(3);
+  await expect(viewer.locator(".ptk-added-tick")).toHaveCount(1);
+}
+
+test.describe("the sample forms", () => {
+  test("every field takes the mouse, and the copy keeps the fee typed in", async ({ page }) => {
+    await fillEveryField(page, "mouse");
+    const feeField = FIELDS.find((field) => field.hint);
+    const fee = fieldOf(page, feeField);
+    await expect(fee).toHaveAccessibleDescription(FEE_HINT);
+    // axe, with the hint showing.
+    await fee.focus();
+    await expect(page.getByText(FEE_HINT)).toBeVisible();
+    const results = await new AxeBuilder({ page }).include(".ptk-viewer").analyze();
+    expect(results.violations.map(({ id }) => id)).toEqual([]);
+
+    const [saved] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator(".ptk-viewer").getByRole("button", { name: "Download" }).click(),
+    ]);
+    const form = (await PDFDocument.load(await readFile(await saved.path()))).getForm();
+    expect(form.getTextField("total").getText()).toBe("50");
+    expect(form.getTextField("total").isReadOnly()).toBe(false);
+  });
+
+  test("every field takes the keyboard", async ({ page }) => {
+    await fillEveryField(page, "keyboard");
+  });
+
+  test("the form without fields takes text and ticks from the mouse on every page", async ({
+    page,
+  }) => {
+    await writeOnFlatForm(page, "mouse");
+  });
+
+  test("the form without fields takes text and ticks from the keyboard on every page", async ({
+    page,
+  }) => {
+    await writeOnFlatForm(page, "keyboard");
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("every field takes a tap", async ({ page }) => {
+      await fillEveryField(page, "tap");
+    });
+
+    test("the form without fields takes text and ticks from taps on every page", async ({
+      page,
+    }) => {
+      await writeOnFlatForm(page, "tap");
+    });
+  });
 });

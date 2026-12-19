@@ -458,6 +458,32 @@
   z-index: 3;
 }
 
+/* Under a field the form would work out itself, while it has focus: "type it
+   yourself". It doesn't take clicks, so it never stops a tap on what's below. */
+.ptk-page .annotationLayer .ptk-field-hint {
+  display: none;
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: 200px;
+  padding: 3px 8px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 4px;
+  background: var(--ptk-toolbar-background);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  color: var(--ptk-text);
+  font-size: 12px;
+  line-height: 1.4;
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+.ptk-page .annotationLayer section:focus-within > .ptk-field-hint {
+  display: block;
+}
+
 /* Text and ticks added in Fill in mode. The layer sits under the fields, so
    clicks on a field reach it, and takes clicks elsewhere only in the mode. */
 .ptk-fill-layer {

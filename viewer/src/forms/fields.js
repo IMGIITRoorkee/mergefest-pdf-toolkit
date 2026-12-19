@@ -11,6 +11,34 @@ const NO_LINKS = {
   goToDestination() {},
 };
 
+// A text field the form works out itself with a script, like a total: PDF.js
+// gives it a Calculate action. The viewer never runs scripts, so it would
+// stay empty, and PDF.js shows such a field as a picture when the PDF makes it
+// read-only. The reader types it instead, and is told why.
+export const WORKED_OUT_HINT = "This form would work this out; type it yourself";
+
+function isWorkedOut({ fieldType, actions }) {
+  const calculate = actions instanceof Map ? actions.get("Calculate") : actions?.Calculate;
+  return fieldType === "Tx" && Array.isArray(calculate) && calculate.length > 0;
+}
+
+let hints = 0;
+
+// The hint goes after the field, in the box PDF.js puts it in, and is the
+// field's description for screen readers. It shows while the field has focus.
+function hintWorkedOut(div, ids) {
+  for (const element of div.querySelectorAll("input[data-element-id], textarea[data-element-id]")) {
+    if (!ids.has(element.getAttribute("data-element-id"))) continue;
+    const hint = document.createElement("span");
+    hints += 1;
+    hint.id = `ptk-field-hint-${hints}`;
+    hint.className = "ptk-field-hint";
+    hint.textContent = WORKED_OUT_HINT;
+    element.after(hint);
+    element.setAttribute("aria-describedby", hint.id);
+  }
+}
+
 // PDF.js shows a text field that has text in the file with the file's text,
 // even when annotation storage holds a newer value: typed before the page was
 // scrolled away, or brought back after a reload. The copy would be saved with
@@ -51,9 +79,15 @@ export async function showFields(
   { page, div, scale, canvasMap },
 ) {
   const viewportAt = (at) => page.getViewport({ scale: at }).clone({ dontFlip: true });
-  const annotations = (await page.getAnnotations({ intent: "display" })).filter(
-    (annotation) => annotation.annotationType === pdfjs.AnnotationType.WIDGET,
-  );
+  const workedOut = new Set();
+  const annotations = (await page.getAnnotations({ intent: "display" }))
+    .filter((annotation) => annotation.annotationType === pdfjs.AnnotationType.WIDGET)
+    .map((annotation) => {
+      if (!isWorkedOut(annotation)) return annotation;
+      workedOut.add(annotation.id);
+      // An ordinary field to type in, not read-only, and not drawn as a picture.
+      return { ...annotation, readOnly: false, hasOwnCanvas: false };
+    });
   const layer = new pdfjs.AnnotationLayer({
     div,
     page,
@@ -73,6 +107,7 @@ export async function showFields(
   });
   showStoredText(div, storage);
   nameFields(div);
+  hintWorkedOut(div, workedOut);
   return {
     zoom(at) {
       div.style.setProperty("--total-scale-factor", String(at));

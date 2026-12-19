@@ -144,7 +144,7 @@ With `fillable`, people can fill in a PDF form in the viewer and download a fill
 - **A form with fields** can be typed into on the page: text fields, check boxes, radio buttons and dropdowns. A field that appears on two pages fills in on both. Each field is named for screen readers by its tooltip in the PDF.
 - **A form without fields**, like a printed form with dotted lines, is filled in with the **Fill in** button in the toolbar (it works on any page). Click or tap the page to add text or a tick there. Drag an item to move it, or use the arrow keys (1 point at a time, 10 with Shift). Delete or Backspace removes it.
 - **Download** saves a copy with what was filled in. Fields stay fields, so the copy can still be filled in, in Acrobat or here.
-- Scripts in the PDF are never run, and the copy has none. So a field the PDF would work out itself (a total, say, or today's date) stays as it is in the file.
+- Scripts in the PDF are never run, and the copy has none. So a field the form would work out itself with a script, like a total, is typed in by the reader instead. When it's selected, a hint says "This form would work this out; type it yourself". This works even when the PDF makes the field read-only for its script to fill in. In the copy such a field isn't read-only any more, so what was typed can still be changed. Other read-only fields stay as they are. A field a script would fill in when the PDF opens, like today's date, starts empty.
 - Without `fillable`, none of the code for forms is loaded.
 
 #### Hindi and ₹

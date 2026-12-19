@@ -140,12 +140,40 @@ function setChoice(form, field, value) {
   return true;
 }
 
+// Whether a text field is one the form works out itself with a calculate
+// script, like a total: a /C script in the additional actions of the field,
+// a field above it, or one of its widgets. These are the fields the viewer
+// lets the reader type in even when they're read-only (see fields.js).
+function isWorkedOut(field) {
+  if (!(field instanceof PDFTextField)) return false;
+  const dicts = field.acroField.getWidgets().map((widget) => widget.dict);
+  const seen = new Set();
+  let dict = field.acroField.dict;
+  // A broken file can make /Parent go round in a loop.
+  while (dict instanceof PDFDict && !seen.has(dict)) {
+    seen.add(dict);
+    dicts.push(dict);
+    dict = dict.lookup(name("Parent"));
+  }
+  return dicts.some((dict) => {
+    const actions = dict.lookup(name("AA"));
+    return actions instanceof PDFDict && isScript(actions.lookup(name("C")));
+  });
+}
+
 // Writes the stored values into the fields. Returns the form and the
 // references of the fields whose values changed (pdf-lib makes new field
 // objects on every getFields() call), or null for a PDF without a form.
+//
+// Read-only fields keep their values, except those the form works out with
+// a script. The copy has no scripts, so nothing would fill those in: they
+// get what the reader typed, and stop being read-only so it can be changed.
 function fill(doc, values) {
   if (!doc.catalog.getAcroForm()) return null;
   const form = doc.getForm();
+  for (const field of form.getFields()) {
+    if (field.isReadOnly() && isWorkedOut(field)) field.disableReadOnly();
+  }
   const changed = new Set();
   for (const [field, stored] of valuesByField(widgetsByRef(doc, form), values)) {
     if (field.isReadOnly()) continue;

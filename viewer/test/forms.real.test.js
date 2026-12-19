@@ -1,9 +1,11 @@
 // Fills in a made-up form through PDF.js's real field layer, using only the
 // keyboard, then saves the copy and reads it back.
+import { within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { WORKED_OUT_HINT } from "../src/forms/fields.js";
 import { openForm } from "../src/forms/index.jsx";
 import { fillCopy } from "../src/forms/save.js";
 
@@ -76,5 +78,51 @@ describe("PDF.js form fields", () => {
     expect(saved.getCheckBox("agree").isChecked()).toBe(true);
     expect(saved.getRadioGroup("year").getSelected()).toBe("second");
     expect(saved.getDropdown("hostel").getSelected()).toEqual(["Ganga"]);
+  });
+
+  it("can be typed in when the form works them out, even read-only, and say why", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([400, 300]);
+    const form = doc.getForm();
+    const calculate = doc.context.obj({
+      C: { S: "JavaScript", JS: PDFString.of("event.value = 1;") },
+    });
+    const field = (name, y, { worked, readOnly, text } = {}) => {
+      const made = form.createTextField(name);
+      if (text) made.setText(text);
+      made.addToPage(page, { x: 20, y, width: 120, height: 20 });
+      if (worked) made.acroField.dict.set(PDFName.of("AA"), calculate);
+      if (readOnly) made.enableReadOnly();
+    };
+    field("total", 250, { worked: true, readOnly: true });
+    field("amount", 210, { worked: true });
+    field("office", 170, { readOnly: true, text: "SO/KIT/1" });
+
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    task = pdfjs.getDocument({ data: await doc.save(), isEvalSupported: false, verbosity: 0 });
+    const pdf = await task.promise;
+    const div = document.createElement("div");
+    document.body.append(div);
+    await (
+      await openForm(pdf, pdfjs)
+    ).showFields({
+      page: await pdf.getPage(1),
+      div,
+      scale: 1,
+      canvasMap: new Map(),
+    });
+    const box = (name) => within(div).getByRole("textbox", { name });
+
+    expect(box("total")).toBeEnabled();
+    expect(box("total")).toHaveAccessibleDescription(WORKED_OUT_HINT);
+    expect(box("amount")).toHaveAccessibleDescription(WORKED_OUT_HINT);
+    await userEvent.setup().type(box("total"), "50");
+    expect(pdf.annotationStorage.getRawValue(box("total").dataset.elementId)).toEqual({
+      value: "50",
+    });
+
+    // Read-only for another reason: left as it is.
+    expect(box("office")).toBeDisabled();
+    expect(box("office")).not.toHaveAccessibleDescription();
   });
 });

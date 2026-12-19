@@ -192,6 +192,55 @@ describe("fillCopy", () => {
     expect(form.getFields().every((field) => !field.isReadOnly())).toBe(true);
   });
 
+  it("fills in a read-only field only if the form works it out with a script", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([400, 300]);
+    const form = doc.getForm();
+    const box = (y) => ({ x: 20, y, width: 120, height: 20 });
+    const workedOut = (field) => {
+      field.acroField.dict.set(PDFName.of("AA"), doc.context.obj({ C: script(doc.context) }));
+      field.enableReadOnly();
+    };
+    // A total, as forms make one.
+    const total = form.createTextField("total");
+    total.addToPage(page, box(250));
+    workedOut(total);
+    // One shown twice, with the script on the field above its two widgets.
+    const subtotal = form.createTextField("subtotal");
+    subtotal.addToPage(page, box(210));
+    subtotal.addToPage(page, box(170));
+    workedOut(subtotal);
+    // Read-only for another reason: the office filled it in.
+    const office = form.createTextField("office");
+    office.setText("SO/KIT/1");
+    office.addToPage(page, box(130));
+    office.enableReadOnly();
+    const original = await doc.save();
+
+    const widgets = await readWidgets(original);
+    const id = (field, nth = 0) => widgets.filter((w) => w.fieldName === field)[nth].id;
+    const values = new Map([
+      [id("total"), { value: "50" }],
+      [id("subtotal", 1), { value: "40" }],
+      [id("office"), { value: "Changed" }],
+    ]);
+    const saved = (await PDFDocument.load(await fillCopy(original, values))).getForm();
+    const field = (name) => saved.getTextField(name);
+
+    expect(["total", "subtotal", "office"].map((name) => field(name).getText())).toEqual([
+      "50",
+      "40",
+      "SO/KIT/1",
+    ]);
+    // With the scripts gone, nothing else would fill those two in, so what
+    // was typed can be changed in the copy.
+    expect(["total", "subtotal", "office"].map((name) => field(name).isReadOnly())).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
   it("isn't saved without typed Hindi when the Hindi font can't be had", async () => {
     const original = await makeForm();
     const widgets = await readWidgets(original);
