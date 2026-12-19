@@ -10,6 +10,33 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
+async function getDestinationPage(pdf, destination) {
+  let resolved = destination;
+
+  if (typeof resolved === "string") {
+    resolved = await pdf.getDestination(resolved);
+  }
+
+  if (!Array.isArray(resolved) || resolved[0] == null) return null;
+
+  const pageIndex =
+    typeof resolved[0] === "number" ? resolved[0] : await pdf.getPageIndex(resolved[0]);
+
+  return pageIndex + 1;
+}
+
+function getAllowedUrl(url) {
+  if (typeof url !== "string") return null;
+
+  try {
+    const parsed = new URL(url);
+
+    return ["http:", "https:", "mailto:"].includes(parsed.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 function PdfPage({
   pdf,
   number,
@@ -41,7 +68,10 @@ function PdfPage({
   const drawnAt = useRef(null);
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
+
   const [failed, setFailed] = useState(false);
+  const [hasText, setHasText] = useState(null);
+  const [annotations, setAnnotations] = useState([]);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
@@ -148,26 +178,56 @@ function PdfPage({
 
   // Build the selectable text layer.
   useEffect(() => {
-    if (!visible || decorative || textBuiltAt.current === scale) return undefined;
+    if (decorative) return undefined;
+
+    if (!textVisible) {
+      if (textLayerRef.current) textLayerRef.current.replaceChildren();
+      textBuiltAt.current = null;
+      return undefined;
+    }
+
+    if (textBuiltAt.current === scale) return undefined;
 
     let cancelled = false;
     let task = null;
 
     pdf
       .getPage(number)
-      .then((page) => {
-        if (cancelled) return undefined;
+      .then(async (page) => {
+        const tree = page.getStructTree ? await page.getStructTree().catch(() => null) : null;
+
+        const tagged = tree ? taggedStructure(tree) : null;
+
+        const textContent = await page.getTextContent({
+          includeMarkedContent: Boolean(tagged),
+        });
+
         const container = textLayerRef.current;
-        if (!container) return undefined;
+        if (cancelled || !container) return;
+
         container.replaceChildren();
         container.style.setProperty("--total-scale-factor", String(scale));
 
         const viewport = page.getViewport({ scale });
-        const textContentSource = page.streamTextContent();
-        task = renderTextLayer({ textContentSource, container, viewport });
-        return task.promise.then(() => {
-          textBuiltAt.current = scale;
+
+        task = renderTextLayer({
+          textContentSource: textContent,
+          container,
+          viewport,
         });
+
+        await task.promise;
+        if (cancelled) return;
+
+        if (tagged) {
+          applyTaggedOrder(container, tagged);
+        } else {
+          applyReadingOrder(container, readingOrder(textContent.items), task.textDivs);
+        }
+
+        textBuiltAt.current = scale;
+
+        setHasText(textContent.items.some((item) => item.str && item.str.trim() !== ""));
       })
       .catch((error) => {
         if (!cancelled && error.name !== "AbortException") {
@@ -180,17 +240,135 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, decorative, onError]);
+  }, [pdf, number, scale, textVisible, decorative, onError]);
+
+  // Build accessible PDF link annotations.
+  useEffect(() => {
+    if (!visible || decorative) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    pdf
+      .getPage(number)
+      .then(async (page) => {
+        const items =
+          typeof page.getAnnotations === "function"
+            ? await page.getAnnotations({ intent: "display" })
+            : [];
+
+        if (cancelled) return;
+
+        const viewport = page.getViewport({ scale });
+
+        const links = await Promise.all(
+          items
+            .filter((item) => item.subtype === "Link" && item.rect)
+            .map(async (item) => {
+              const rect = viewport.convertToViewportRectangle(item.rect);
+              const url = getAllowedUrl(item.url);
+
+              const destination =
+                item.dest || (item.action?.type === "GoTo" ? item.action.dest : null);
+
+              // Discard unsafe URLs and annotations without a supported destination.
+              if (!url && !destination) return null;
+
+              let ariaLabel;
+
+              if (url) {
+                ariaLabel = url;
+              } else {
+                try {
+                  const destinationPage = await getDestinationPage(pdf, destination);
+
+                  ariaLabel = destinationPage
+                    ? `Go to page ${destinationPage}`
+                    : item.title || "Go to PDF destination";
+                } catch {
+                  ariaLabel = item.title || "Go to PDF destination";
+                }
+              }
+
+              return {
+                id: item.id,
+                url,
+                dest: destination,
+                action: item.action,
+                ariaLabel,
+                style: {
+                  position: "absolute",
+                  left: Math.min(rect[0], rect[2]),
+                  top: Math.min(rect[1], rect[3]),
+                  width: Math.abs(rect[2] - rect[0]),
+                  height: Math.abs(rect[3] - rect[1]),
+                },
+              };
+            }),
+        );
+
+        if (!cancelled) {
+          setAnnotations(links.filter(Boolean));
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("Error processing annotations for page", number, error);
+          setAnnotations([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, number, scale, visible, decorative]);
+
+  useEffect(() => {
+    if (textVisible && buttonFocused.current && pageRef.current) {
+      buttonFocused.current = false;
+      pageRef.current.focus({ preventScroll: true });
+    }
+  }, [textVisible]);
+
+  if (decorative) {
+    return (
+      <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
+        <canvas ref={canvasRef} style={{ width, height }} aria-hidden="true" />
+        <div ref={textLayerRef} className="textLayer" />
+        {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
+      </div>
+    );
+  }
+
+  const total = pageCount ? ` of ${pageCount}` : "";
+  const label = textVisible ? `Page ${number}${total}` : `Page ${number}${total}, not loaded`;
+
+  const canvasLabel =
+    hasText === false
+      ? {
+          role: "img",
+          "aria-label": `Page ${number}${total}: scanned image, no text to read`,
+        }
+      : { "aria-hidden": "true" };
 
   return (
-    <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
-      <canvas
-        ref={canvasRef}
-        style={{ width, height }}
-        role={decorative ? undefined : "img"}
-        aria-label={decorative ? undefined : `Page ${number}`}
-        aria-hidden={decorative || undefined}
-      />
+    <div
+      ref={pageRef}
+      className="ptk-page"
+      style={{ width, height, ...style }}
+      data-page={number}
+      role="group"
+      aria-label={label}
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (onFocusPage && !event.target.classList.contains("ptk-goto")) {
+          onFocusPage(number);
+        }
+      }}
+    >
+      <canvas ref={canvasRef} style={{ width, height }} {...canvasLabel} />
+
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}
@@ -208,6 +386,23 @@ function PdfPage({
       )}
 
       <div ref={textLayerRef} className="textLayer" />
+
+      {!textVisible && placeholder === "button" && (
+        <button
+          type="button"
+          className="ptk-button ptk-goto"
+          onFocus={() => {
+            buttonFocused.current = true;
+          }}
+          onBlur={() => {
+            buttonFocused.current = false;
+          }}
+          onClick={() => onGoToPage?.(number)}
+        >
+          Go to page {number}
+        </button>
+      )}
+
       {highlights && highlights.length > 0 && (
         <div className="ptk-highlights" aria-hidden="true">
           {highlights.map((h) => (
@@ -227,24 +422,30 @@ function PdfPage({
         </div>
       )}
 
-      {!decorative &&
-        visible &&
+      {visible &&
+        !decorative &&
         annotations.map((annotation, index) => {
-          const internal = Boolean(annotation.dest || annotation.action);
+          const internal = Boolean(annotation.dest);
 
           return (
             <a
               key={annotation.id || index}
+              role="link"
+              tabIndex={0}
               className="ptk-pdf-link"
               style={annotation.style}
-              href={annotation.url || "#"}
+              href={annotation.url || undefined}
               target={annotation.url ? "_blank" : undefined}
               rel={annotation.url ? "noopener noreferrer" : undefined}
-              aria-label={
-                annotation.title || (internal ? "Internal PDF link" : "External PDF link")
-              }
+              aria-label={annotation.ariaLabel}
               onClick={(event) => {
                 if (internal) {
+                  event.preventDefault();
+                  onNavigate?.(annotation.dest, annotation.action);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (internal && (event.key === "Enter" || event.key === " ")) {
                   event.preventDefault();
                   onNavigate?.(annotation.dest, annotation.action);
                 }
