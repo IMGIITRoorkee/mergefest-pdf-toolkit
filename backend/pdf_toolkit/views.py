@@ -4,7 +4,7 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.text import slugify
@@ -12,6 +12,7 @@ from django.views.decorators.http import require_GET
 
 from . import registry
 from .models import Document
+from .ranges import FilePart, RangeNotSatisfiable, parse_range
 from .search import search_pages
 
 PAGE_SIZE = 50
@@ -101,7 +102,30 @@ def document_file(request, pk):
     except FileNotFoundError:
         raise Http404("The file for this document is missing.") from None
     filename = f"{slugify(document.title) or 'document'}.pdf"
-    return FileResponse(f, content_type="application/pdf", filename=filename)
+    # If-Range needs an ETag to compare with. There isn't one, so send it all.
+    header = None if "If-Range" in request.headers else request.headers.get("Range")
+    size = document.file.size
+    try:
+        part = parse_range(header, size)
+    except RangeNotSatisfiable:
+        f.close()
+        return HttpResponse(status=416, headers={"Content-Range": f"bytes */{size}"})
+
+    if part is None:
+        response = FileResponse(f, content_type="application/pdf", filename=filename)
+    else:
+        start, end = part
+        length = end - start + 1
+        response = FileResponse(
+            FilePart(f, start, length),
+            status=206,
+            content_type="application/pdf",
+            filename=filename,
+        )
+        response["Content-Range"] = f"bytes {start}-{end}/{size}"
+        response["Content-Length"] = length
+    response["Accept-Ranges"] = "bytes"
+    return response
 
 
 def object_json(hit):
