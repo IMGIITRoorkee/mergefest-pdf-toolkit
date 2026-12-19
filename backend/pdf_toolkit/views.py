@@ -14,6 +14,21 @@ from .models import Document
 from .search import search_pages
 
 PAGE_SIZE = 50
+MAX_FILENAME_LENGTH = 100  # very long titles are shortened
+
+
+def safe_pdf_filename(title):
+    # stripping the mentioned fobidden characters
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', " ", title).strip()
+    if not cleaned:
+        return "document.pdf"
+    if cleaned.isascii():
+        stem = slugify(cleaned)
+    else:
+        # Unicode letters and vowel signs intact, " " converted to "-".
+        stem = re.sub(r"\s+", "-", cleaned).strip("-.")
+    stem = stem[:MAX_FILENAME_LENGTH].rstrip("-.")
+    return f"{stem or 'document'}.pdf"  # the name always ends in .pdf
 
 
 def thumbnail_version(document):
@@ -99,7 +114,7 @@ def document_file(request, pk):
         f = document.file.open("rb")
     except FileNotFoundError:
         raise Http404("The file for this document is missing.") from None
-    filename = f"{slugify(document.title) or 'document'}.pdf"
+    filename = safe_pdf_filename(document.title)
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
