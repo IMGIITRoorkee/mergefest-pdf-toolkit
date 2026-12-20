@@ -60,18 +60,21 @@ def test_interrupted_import_recovers_same_document(db, settings, monkeypatch, ca
 
 
 @pytest.mark.django_db(transaction=True)
-def test_long_read_keeps_heartbeat_and_refuses_concurrent_reindex(settings, monkeypatch):
+@pytest.mark.parametrize("stage", ["_extract", "_read_tables"])
+def test_long_read_keeps_heartbeat_and_refuses_concurrent_reindex(settings, monkeypatch, stage):
     settings.PDF_TOOLKIT_EXTRACTION_TIMEOUT = 2
-    extract = extraction._extract
+    read = getattr(extraction, stage)
 
-    def slow_read(pdf_bytes):
+    def slow_read(*args):
         doc = Document.objects.get()
         start = doc.extraction_started_at
+        # A heartbeat from a previous stage cannot prove this stage is protected.
+        previous = doc.extraction_heartbeat_at
         deadline = time.monotonic() + 5
-        while not doc.extraction_heartbeat_at and time.monotonic() < deadline:
+        while doc.extraction_heartbeat_at == previous and time.monotonic() < deadline:
             time.sleep(0.05)
             doc.refresh_from_db()
-        assert doc.extraction_heartbeat_at > start
+        assert doc.extraction_heartbeat_at > (previous or start)
         assert doc.extraction_started_at == start
         Document.objects.filter(pk=doc.pk).update(extraction_started_at=start - timedelta(hours=1))
         call_command("reindex", "--stuck")
@@ -79,9 +82,9 @@ def test_long_read_keeps_heartbeat_and_refuses_concurrent_reindex(settings, monk
         doc.refresh_from_db()
         assert doc.extraction_status == READING
         assert doc.extraction_version == 1
-        return extract(pdf_bytes)
+        return read(*args)
 
-    monkeypatch.setattr(extraction, "_extract", slow_read)
+    monkeypatch.setattr(extraction, stage, slow_read)
     call_command("add_pdfs", str(SAMPLES / "library-rules.pdf"))
     doc = Document.objects.get()
     assert doc.extraction_status == Document.ExtractionStatus.DONE, doc.index_error

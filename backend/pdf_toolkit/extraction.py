@@ -11,8 +11,9 @@ from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Document, IndexedFile, Page
+from .models import Document, IndexedFile, Page, Table, TableRow
 from .recovery import keep_alive, stuck_filter
+from .tables import extract_tables
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -322,6 +323,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
         )
         if not same_file:
             locked.pages.all().delete()
+            locked.tables.all().delete()
             locked.page_count = 0
             locked.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
@@ -340,8 +342,44 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
     return True
 
 
+def _read_tables(pdf_bytes, document):
+    """The document's tables, or None if they couldn't be read: pdfplumber
+    isn't installed or failed on this file. They are extra, so the text is
+    indexed either way."""
+    try:
+        return extract_tables(io.BytesIO(pdf_bytes))
+    except Exception as exc:
+        logger.warning("Could not read the tables of document %s: %s", document.pk, exc)
+        return None
+
+
+def _store_tables(document, tables):
+    document.tables.all().delete()
+    for number, found in enumerate(tables, start=1):
+        table = Table(
+            document=document,
+            number=number,
+            first_page=found.pages[0],
+            last_page=found.pages[-1],
+            certain=found.certain,
+            reasons=found.reasons,
+        )
+        if not found.certain:
+            table.save()
+            continue
+        table.heading = found.grid[: found.heading_rows]
+        table.spans = found.spans
+        table.save()
+        rows = zip(found.grid, found.row_pages, strict=True)
+        TableRow.objects.bulk_create(
+            TableRow(table=table, number=n, page=page, cells=cells, text="\n".join(cells))
+            for n, (cells, page) in enumerate(list(rows)[found.heading_rows :], start=1)
+        )
+
+
 def index_document(document, expected_version=None):
-    """Extract the document's text page by page and store it for search.
+    """Extract the document's text page by page, and its tables, and store
+    them for search.
 
     Returns True if the file could be opened. Each page records whether its
     text came from the PDF or from OCR, or why it's missing. A file that can't
@@ -352,9 +390,10 @@ def index_document(document, expected_version=None):
     opened, the old pages are removed, so search doesn't point at a file they
     aren't in. They are only kept when the same file fails again, e.g. after
     the extraction code changed. Re-indexing on a machine without OCR keeps
-    the text OCR found earlier, as long as the file is the same. Queued
-    attempts must claim a waiting version. Direct calls may also re-read
-    a completed file. Both discard stale results after a replacement.
+    the text OCR found earlier, as long as the file is the same. Tables
+    follow the same rule. Queued attempts must claim a waiting version.
+    Direct calls may also re-read a completed file. Both discard stale
+    results after a replacement.
     """
     candidates = Document.objects.filter(pk=document.pk)
     if expected_version is None:
@@ -390,6 +429,7 @@ def index_document(document, expected_version=None):
             with document.file.open("rb") as f:
                 pdf_bytes = f.read()
             result = _extract(pdf_bytes)
+            tables = _read_tables(pdf_bytes, document)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
         failed = _record_failure(
@@ -425,6 +465,11 @@ def index_document(document, expected_version=None):
             )
             for number, page in enumerate(result.pages, start=1)
         )
+        # Tables that couldn't be read now are kept only if they're from this file.
+        if tables is not None:
+            _store_tables(locked, tables)
+        elif locked.file_sha256 != sha256:
+            locked.tables.all().delete()
         locked.page_count = len(result.pages)
         locked.file_sha256 = sha256
         locked.index_error = ""
