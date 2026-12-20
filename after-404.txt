@@ -1,0 +1,11 @@
+﻿HTTP/1.1 404 Not Found
+Date: Sun, 20 Dec 2026 15:14:04 GMT
+Server: WSGIServer/0.2 CPython/3.14.6
+Content-Type: application/json
+X-Frame-Options: DENY
+Content-Length: 30
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cross-Origin-Opener-Policy: same-origin
+
+{"error": "No such document."}

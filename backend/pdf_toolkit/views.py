@@ -219,9 +219,7 @@ def document_file(request, pk):
         return json_error("The file for this document is missing.", 404)
     filename = f"{slugify(document.title) or 'document'}.pdf"
     return FileResponse(f, content_type="application/pdf", filename=filename)
-        return pdf_response(request, document)
-    except FileNotFoundError:
-        raise Http404("The file for this document is missing.") from None
+     
 
 
 def table_json(table):
