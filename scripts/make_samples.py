@@ -629,7 +629,7 @@ def scanned_bilingual_notice():
         "2026-12-08",
     )
 
-    
+
 # Notices with tables, for measuring table extraction. Each is drawn from a JSON
 # file in backend/tests/tables/notices/. Between them they cover tables without
 # borders or with only some lines, merged cells, cells of several lines, two
@@ -744,7 +744,7 @@ def write_json(path, data):
     for key, value in inline.items():
         text = text.replace(f'"{key}"', value)
     path.write_text(text + "\n", encoding="utf-8", newline="\n")
-    
+
 
 def two_column_notice():
     """Plain text in two columns, untagged, like a newsletter-style circular.
@@ -1122,9 +1122,9 @@ def main():
         placement_registration(),
         library_rules(),
         scanned_timings(),
-        scanned_bilingual_notice(),
         two_column_notice(),
         tagged_notice(),
+        scanned_bilingual_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

@@ -167,9 +167,6 @@ def _join_lines(text, hyphen):
 
 
 def make_snippet(text, query, radius=SNIPPET_RADIUS):
-    def make_snippet(text, query, radius=SNIPPET_RADIUS):
-        query = unicodedata.normalize("NFC", query)
-
     # Cut the snippet from whichever form of the text the query was found in.
     for hyphen in (KEEP_HYPHEN, DROP_HYPHEN):
         joined = _join_lines(text, hyphen)
