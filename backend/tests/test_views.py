@@ -19,6 +19,7 @@ def test_document_list(client, fee, add_sample):
     assert response.status_code == 200
     results = response.json()["results"]
     assert [r["id"] for r in results] == [library.pk, fee.pk]
+    assert results[0]["dates"] == []
     assert results[1] == {
         "id": fee.pk,
         "title": "Hostel fee",
@@ -29,6 +30,41 @@ def test_document_list(client, fee, add_sample):
             f"/api/pdf/documents/{fee.pk}/thumbnail/"
             f"?v={int(fee.indexed_at.timestamp() * 1_000_000)}"
         ),
+        "dates": [
+            {
+                "startDate": "2026-12-20",
+                "endDate": None,
+                "startTime": None,
+                "endTime": None,
+                "hasTime": False,
+                "label": "fine is 20 December 2026.",
+                "pageNumber": 1,
+                "dateType": "deadline",
+            },
+            {
+                "startDate": "2026-12-21",
+                "endDate": "2026-12-31",
+                "startTime": None,
+                "endTime": None,
+                "hasTime": False,
+                "label": "100 per day will be charged from 21 December 2026 to 31 December 2026.",
+                "pageNumber": 1,
+                "dateType": "deadline",
+            },
+            {
+                "startDate": "2026-12-31",
+                "endDate": None,
+                "startTime": None,
+                "endTime": None,
+                "hasTime": False,
+                "label": (
+                    "Residents who have not paid by 31 December 2026 will not be "
+                    "allotted a room for the spring"
+                ),
+                "pageNumber": 1,
+                "dateType": "deadline",
+            },
+        ],
     }
 
 
@@ -37,6 +73,8 @@ def test_document_detail(client, fee):
 
     assert response.status_code == 200
     assert response.json()["title"] == "Hostel fee"
+    assert len(response.json()["dates"]) == 3
+    assert response.json()["dates"][0]["startDate"] == "2026-12-20"
 
 
 def test_document_detail_404(client, db):
@@ -145,6 +183,7 @@ def test_post_not_allowed(client, db):
         ("document-detail", [1]),
         ("document-file", [1]),
         ("document-thumbnail", [1]),
+        ("document-calendar", [1]),
         ("search", []),
     ],
 )

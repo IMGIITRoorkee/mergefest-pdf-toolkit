@@ -1,0 +1,161 @@
+from datetime import date, time
+
+import pytest
+
+from pdf_toolkit.date_extraction import extract_important_dates
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("5 January 2027", date(2027, 1, 5)),
+        ("January 5, 2027", date(2027, 1, 5)),
+        ("05 Jan 2027", date(2027, 1, 5)),
+        ("5th January 2027", date(2027, 1, 5)),
+        ("January 5th, 2027", date(2027, 1, 5)),
+        ("05.01.2027", date(2027, 1, 5)),
+        ("05/01/2027", date(2027, 1, 5)),
+        ("05-01-27", date(2027, 1, 5)),
+    ],
+)
+def test_supported_date_formats(text, expected):
+    [item] = extract_important_dates([text])
+    assert item.start_date == expected
+    assert item.end_date is None
+
+
+def test_invalid_and_unresolved_dates_are_not_created():
+    assert extract_important_dates(["31 February 2027"]) == []
+    assert extract_important_dates(["29 February 2026"]) == []
+    assert extract_important_dates(["29 February 2028"]) != []
+    assert extract_important_dates(["5 January"], upload_date=None) == []
+
+
+def test_missing_year_rollover_is_conservative():
+    issue = date(2026, 12, 20)
+    [item] = extract_important_dates(["5 January"], upload_date=issue)
+    assert item.start_date == date(2027, 1, 5)
+    assert extract_important_dates(["5 June"], upload_date=issue) == []
+
+
+def test_ranges_include_cross_year_boundary():
+    items = extract_important_dates(
+        ["28 December 2026 to 5 January"],
+        upload_date=date(2026, 12, 20),
+    )
+    [item] = items
+    assert item.start_date == date(2026, 12, 28)
+    assert item.end_date == date(2027, 1, 5)
+
+
+def test_same_month_range():
+    [item] = extract_important_dates(["5–10 January 2027"])
+    assert item.start_date == date(2027, 1, 5)
+    assert item.end_date == date(2027, 1, 10)
+
+
+def test_time_validation_and_association():
+    [item] = extract_important_dates(
+        ["Examination 9:30 AM on 5 January 2027"],
+    )
+    assert item.start_time == time(9, 30)
+    assert item.end_time is None
+    assert item.date_type == "examination"
+    [invalid_time_item] = extract_important_dates(["Examination 25:30 on 5 January 2027"])
+    assert invalid_time_item.start_time is None
+
+
+@pytest.mark.parametrize(
+    ("text", "date_type"),
+    [
+        ("Applications must be submitted by 5 January 2027.", "deadline"),
+        ("Registration is from 5 January 2027 to 10 January 2027.", "registration"),
+        ("Registration closes on 5 January 2027.", "deadline"),
+        ("Applications can be submitted until 5 January 2027.", "deadline"),
+        ("Registration ends on 5 January 2027.", "deadline"),
+        ("Online registration will remain open until 10 January 2027.", "deadline"),
+        ("The last date for online registration is 10 January 2027.", "deadline"),
+        ("Examination schedule: 5 January 2027.", "examination"),
+        ("Workshop on 5 January 2027.", "event"),
+        ("Notice period: 5 January 2027.", "other"),
+    ],
+)
+def test_classification(text, date_type):
+    items = extract_important_dates([text])
+    assert items
+    assert all(item.date_type == date_type for item in items)
+
+
+def test_numeric_date_range():
+    [item] = extract_important_dates(["05/01/2027 to 10/01/2027"])
+
+    assert item.start_date == date(2027, 1, 5)
+    assert item.end_date == date(2027, 1, 10)
+
+
+def test_numeric_cross_year_range():
+    [item] = extract_important_dates(["28/12/2026 to 05/01/2027"])
+
+    assert item.start_date == date(2026, 12, 28)
+    assert item.end_date == date(2027, 1, 5)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "05.01.2027 to 10.01.2027",
+        "05-01-2027 to 10-01-2027",
+    ],
+)
+def test_numeric_ranges_with_different_separators(text):
+    [item] = extract_important_dates([text])
+
+    assert item.start_date == date(2027, 1, 5)
+    assert item.end_date == date(2027, 1, 10)
+
+
+def test_times_are_associated_with_their_respective_dates():
+    items = extract_important_dates(
+        ["Registration starts on 5 January 2027 at 9:00 AM and ends on 10 January 2027 at 5:00 PM."]
+    )
+
+    assert len(items) == 2
+
+    assert items[0].start_date == date(2027, 1, 5)
+    assert items[0].start_time == time(9, 0)
+    assert items[0].end_time is None
+
+    assert items[1].start_date == date(2027, 1, 10)
+    assert items[1].start_time == time(17, 0)
+    assert items[1].end_time is None
+
+
+def test_start_and_end_times_for_single_date():
+    [item] = extract_important_dates(["Examination on 5 January 2027 from 9:00 AM to 11:00 AM."])
+
+    assert item.start_date == date(2027, 1, 5)
+    assert item.start_time == time(9, 0)
+    assert item.end_time == time(11, 0)
+
+
+def test_multiple_dates_without_times_remain_untimed():
+    items = extract_important_dates(
+        ["Registration starts on 5 January 2027 and ends on 10 January 2027."]
+    )
+
+    assert len(items) == 2
+    assert all(item.start_time is None for item in items)
+    assert all(item.end_time is None for item in items)
+
+
+def test_shorthand_range_infers_next_year():
+    items = extract_important_dates(
+        [
+            "Dated: 20 December 2026.",
+            "Registration will remain open from 5–10 January.",
+        ]
+    )
+
+    assert len(items) == 1
+    assert items[0].start_date == date(2027, 1, 5)
+    assert items[0].end_date == date(2027, 1, 10)

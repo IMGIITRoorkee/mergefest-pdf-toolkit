@@ -11,7 +11,8 @@ from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Document, IndexedFile, Page
+from .date_extraction import extract_important_dates
+from .models import Document, ImportantDate, IndexedFile, Page
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -315,6 +316,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
         )
         if not same_file:
             locked.pages.all().delete()
+            locked.important_dates.all().delete()
             locked.page_count = 0
             locked.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
@@ -407,6 +409,7 @@ def index_document(document, expected_version=None):
         if result.ocr_unavailable and locked.file_sha256 == sha256:
             _keep_earlier_ocr(locked, result)
         locked.pages.all().delete()
+        locked.important_dates.all().delete()
         Page.objects.bulk_create(
             Page(
                 document=locked,
@@ -416,6 +419,25 @@ def index_document(document, expected_version=None):
                 error=page.error,
             )
             for number, page in enumerate(result.pages, start=1)
+        )
+        extracted_dates = extract_important_dates(
+            [page.text for page in result.pages],
+            upload_date=locked.uploaded_at,
+        )
+        ImportantDate.objects.bulk_create(
+            ImportantDate(
+                document=locked,
+                start_date=item.start_date,
+                end_date=item.end_date,
+                start_time=item.start_time,
+                end_time=item.end_time,
+                has_time=item.has_time,
+                label=item.label,
+                page_number=item.page_number,
+                source_text=item.source_text,
+                date_type=item.date_type,
+            )
+            for item in extracted_dates
         )
         locked.page_count = len(result.pages)
         locked.file_sha256 = sha256

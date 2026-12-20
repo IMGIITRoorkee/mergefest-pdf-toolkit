@@ -9,5 +9,6 @@ urlpatterns = [
     path("documents/<int:pk>/", views.document_detail, name="document-detail"),
     path("documents/<int:pk>/file/", views.document_file, name="document-file"),
     path("documents/<int:pk>/thumbnail/", views.document_thumbnail, name="document-thumbnail"),
+    path("documents/<int:pk>/calendar/", views.document_calendar, name="document-calendar"),
     path("search/", views.search, name="search"),
 ]
