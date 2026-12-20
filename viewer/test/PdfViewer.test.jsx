@@ -84,7 +84,7 @@ describe("PdfViewer", () => {
     expectPage("Page 3 of 3");
   });
   it("zooms in using + and =", async () => {
-    const user = userEvent.setup();
+    
 
     render(<PdfViewer url="/notice.pdf" />);
 
