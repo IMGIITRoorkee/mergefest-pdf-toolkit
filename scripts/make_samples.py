@@ -25,7 +25,7 @@ import random
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pikepdf
@@ -39,7 +39,7 @@ TABLES = ROOT / "backend" / "tests" / "tables"
 TABLE_NOTICES = TABLES / "notices"
 TABLE_PDFS = TABLES / "pdfs"
 WORD_LABELS = TABLES / "word" / "labels.json"
-CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
+CREATED = datetime(2026, 12, 1, tzinfo=UTC)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
 
 
@@ -66,7 +66,14 @@ def place(rows):
             while (r, c) in taken:
                 c += 1
             if cell.rowspan > 1 or cell.colspan > 1:
-                spans.append({"row": r, "col": c, "rowspan": cell.rowspan, "colspan": cell.colspan})
+                spans.append(
+                    {
+                        "row": r,
+                        "col": c,
+                        "rowspan": cell.rowspan,
+                        "colspan": cell.colspan,
+                    }
+                )
             for dr in range(cell.rowspan):
                 for dc in range(cell.colspan):
                     taken[(r + dr, c + dc)] = " ".join(cell.text.split())
@@ -95,7 +102,12 @@ class Notice(FPDF):
     def header(self):
         self.set_font("Helvetica", "B", 13)
         self.cell(
-            0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
+            0,
+            7,
+            "Indian Institute of Technology Roorkee",
+            align="C",
+            new_x="LMARGIN",
+            new_y="NEXT",
         )
         self.set_font("Helvetica", "", 11)
         self.cell(0, 6, self.office, align="C", new_x="LMARGIN", new_y="NEXT")
@@ -134,11 +146,15 @@ class Notice(FPDF):
             self.ln(1)
         self.ln(2)
 
-    def grid(self, rows, widths, label=None, borders="ALL", features=(), heading_rows=1, **kw):
+    def grid(
+        self, rows, widths, label=None, borders="ALL", features=(), heading_rows=1, **kw
+    ):
         """Draw a table that fits on the current page, and label it."""
         page = self.page_no()
         self._draw(rows, widths, borders, heading_rows, **kw)
-        self._label(label, rows, heading_rows, borders, features, [(page, 0, len(rows))])
+        self._label(
+            label, rows, heading_rows, borders, features, [(page, 0, len(rows))]
+        )
         self.ln(4)
 
     def continued_grid(
@@ -153,7 +169,10 @@ class Notice(FPDF):
         self._draw(rest, widths, "ALL", len(heading) if repeat_heading else 0, **kw)
         h = len(heading)
         pages = [(page, 0, h + split), (page + 1, h + split, h + len(body))]
-        features = [*features, "continued" if repeat_heading else "continued-no-heading"]
+        features = [
+            *features,
+            "continued" if repeat_heading else "continued-no-heading",
+        ]
         self._label(label, heading + body, h, "ALL", features, pages, repeat_heading)
         self.ln(4)
 
@@ -186,13 +205,19 @@ class Notice(FPDF):
                 cells = t.row()
                 for cell in row:
                     if isinstance(cell, Span):
-                        cells.cell(cell.text, rowspan=cell.rowspan, colspan=cell.colspan)
+                        cells.cell(
+                            cell.text, rowspan=cell.rowspan, colspan=cell.colspan
+                        )
                     else:
                         cells.cell(cell)
         if self.page_no() != page:
-            raise RuntimeError(f"A table on page {page} ran onto the next page; make it shorter.")
+            raise RuntimeError(
+                f"A table on page {page} ran onto the next page; make it shorter."
+            )
 
-    def _label(self, label, rows, heading_rows, borders, features, pages, repeated=None):
+    def _label(
+        self, label, rows, heading_rows, borders, features, pages, repeated=None
+    ):
         if label is None:
             return
         entry = {
@@ -270,15 +295,15 @@ def exam_schedule():
     pdf.heading("Instructions for students")
     pdf.numbered(
         [
-            "Carry your institute identity card to every examination. Students without it "
-            "will not be allowed into the examination hall.",
+            ("Carry your institute identity card to every examination. Students without it "
+            "will not be allowed into the examination hall."),
             "Report to the examination hall 15 minutes before the start of the examination.",
-            "Mobile phones, smart watches and other electronic devices are not allowed inside "
-            "the hall, even if switched off.",
-            "Students with a medical emergency must inform the course coordinator and submit "
-            "a medical certificate within three days of the missed examination.",
-            "Seating plans will be put up outside each lecture hall complex one day before "
-            "each examination.",
+            ("Mobile phones, smart watches and other electronic devices are not allowed inside "
+            "the hall, even if switched off."),
+            ("Students with a medical emergency must inform the course coordinator and submit "
+            "a medical certificate within three days of the missed examination."),
+            ("Seating plans will be put up outside each lecture hall complex one day before "
+            "each examination."),
         ]
     )
     pdf.add_page()
@@ -355,13 +380,13 @@ def placement_registration():
     )
     pdf.numbered(
         [
-            "Registration opens on 8 December 2026 at 10:00 and closes on 18 December 2026 "
-            "at 23:59. The portal will not accept registrations after that.",
-            "Upload your resume in the format given on the portal. Each student may upload "
-            "at most three resumes.",
-            "A pre-placement talk on how the season works will be held on 16 December 2026 "
+            ("Registration opens on 8 December 2026 at 10:00 and closes on 18 December 2026 "
+            "at 23:59. The portal will not accept registrations after that."),
+            ("Upload your resume in the format given on the portal. Each student may upload "
+            "at most three resumes."),
+            ("A pre-placement talk on how the season works will be held on 16 December 2026 "
             "at 18:00 in the Convocation Hall. Attendance is compulsory for first-time "
-            "registrants.",
+            "registrants."),
             "Online assessments for the first set of companies are expected from 6 January 2027.",
         ]
     )
@@ -386,47 +411,47 @@ def library_rules():
     sections = [
         (
             "Membership",
-            "All registered students are members of the library. The institute identity "
-            "card is the library card. Members must not lend their card to anyone else.",
+            ("All registered students are members of the library. The institute identity "
+            "card is the library card. Members must not lend their card to anyone else."),
         ),
         (
             "Borrowing",
-            "UG students may borrow four books and PG students six books at a time, each "
+            ("UG students may borrow four books and PG students six books at a time, each "
             "for fourteen days. A book may be renewed twice if nobody has reserved it. "
-            "Reference books, theses and journals cannot be borrowed.",
+            "Reference books, theses and journals cannot be borrowed."),
         ),
         (
             "Overdue books",
-            "A fine of Rs. 2 per book per day is charged for overdue books. Members with "
+            ("A fine of Rs. 2 per book per day is charged for overdue books. Members with "
             "unpaid fines cannot borrow more books. Fines must be cleared before the "
-            "no-dues certificate is issued at the end of the programme.",
+            "no-dues certificate is issued at the end of the programme."),
         ),
         (
             "Lost books",
-            "A lost book must be replaced with a copy of the same or a later edition, or "
-            "paid for at twice its current price, along with any overdue fine.",
+            ("A lost book must be replaced with a copy of the same or a later edition, or "
+            "paid for at twice its current price, along with any overdue fine."),
         ),
         (
             "Reading halls",
-            "The ground floor reading hall is open round the clock during the examination "
+            ("The ground floor reading hall is open round the clock during the examination "
             "weeks. Silence must be kept in all reading halls. Food is not allowed beyond "
-            "the entrance lobby.",
+            "the entrance lobby."),
         ),
         (
             "E-resources",
-            "Journals, standards and e-books subscribed by the library can be read from the "
+            ("Journals, standards and e-books subscribed by the library can be read from the "
             "campus network, or from outside through the remote access service using the "
-            "institute email ID.",
+            "institute email ID."),
         ),
         (
             "Inter-library loan",
-            "Books not in the collection can be requested from other libraries through the "
-            "circulation desk. Requests usually take two to three weeks.",
+            ("Books not in the collection can be requested from other libraries through the "
+            "circulation desk. Requests usually take two to three weeks."),
         ),
         (
             "Book suggestions",
-            "Students may suggest books for purchase through the form on the library "
-            "website. Suggestions are reviewed by the library committee every month.",
+            ("Students may suggest books for purchase through the form on the library "
+            "website. Suggestions are reviewed by the library committee every month."),
         ),
     ]
     for heading, body in sections:
@@ -434,7 +459,12 @@ def library_rules():
         pdf.cell(0, 7, heading, new_x="LMARGIN", new_y="NEXT")
         pdf.para(body)
     pdf.signature("Librarian", "Mahatma Gandhi Central Library")
-    return save(pdf, "library-rules.pdf", "Library rules and services for students", "2026-11-25")
+    return save(
+        pdf,
+        "library-rules.pdf",
+        "Library rules and services for students",
+        "2026-11-25",
+    )
 
 
 def scanned_timings():
@@ -480,7 +510,9 @@ def scanned_timings():
         draw.text((150, y), line, fill=30, font=body)
         y += 46
     draw.text((width - 420, y + 120), "Sports Officer", fill=30, font=body)
-    draw.text((150, height - 120), FOOTER, fill=90, font=ImageFont.load_default(size=19))
+    draw.text(
+        (150, height - 120), FOOTER, fill=90, font=ImageFont.load_default(size=19)
+    )
 
     for _ in range(2500):
         x, y = rng.randrange(width), rng.randrange(height)
@@ -549,7 +581,9 @@ def table_notice(path):
 
 
 def draw_table(pdf, spec):
-    rows = [[c if isinstance(c, str) else Span(**c) for c in row] for row in spec["rows"]]
+    rows = [
+        [c if isinstance(c, str) else Span(**c) for c in row] for row in spec["rows"]
+    ]
     heading_rows = spec.get("headingRows", 1)
     features = spec.get("features", ())
     options = {}
@@ -660,12 +694,17 @@ def two_column_notice():
     pdf.para("We wish everyone a safe journey and a happy new year.")
     pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
     return save(
-        pdf, "winter-vacation-two-columns.pdf", "Guidelines for the winter vacation", "2026-12-05"
+        pdf,
+        "winter-vacation-two-columns.pdf",
+        "Guidelines for the winter vacation",
+        "2026-12-05",
     )
 
 
 # A text object in a content stream that draws some text.
-TEXT_OBJECT = re.compile(rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S)
+TEXT_OBJECT = re.compile(
+    rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.DOTALL
+)
 
 
 class Tagger:
@@ -939,9 +978,13 @@ def make_compare_pairs():
         pdf.add_page()
         pdf.ref_line("MGCL/2026/GEN/9", "3 December 2026")
         pdf.heading("Reading hall rules")
-        pdf.para("The ground floor reading hall is open round the clock during examination weeks.")
+        pdf.para(
+            "The ground floor reading hall is open round the clock during examination weeks."
+        )
         if include_guest_rule:
-            pdf.para("External visitors are not permitted inside the reading hall after 20:00.")
+            pdf.para(
+                "External visitors are not permitted inside the reading hall after 20:00."
+            )
         pdf.para("Silence must be kept in all reading halls at all times.")
         pdf.signature("Librarian", "IIT Roorkee")
         return pdf
@@ -960,10 +1003,14 @@ def make_compare_pairs():
         pdf.add_page()
         pdf.ref_line("AAO/2026/12", "4 December 2026")
         pdf.heading("Course registration instructions")
-        pdf.para("Students must verify their registered courses on the academic portal.")
+        pdf.para(
+            "Students must verify their registered courses on the academic portal."
+        )
         if split_before_second:
             pdf.add_page()
-        pdf.para("Any discrepancy must be reported to the department office before Friday.")
+        pdf.para(
+            "Any discrepancy must be reported to the department office before Friday."
+        )
         pdf.signature("Assistant Registrar", "IIT Roorkee")
         return pdf
 

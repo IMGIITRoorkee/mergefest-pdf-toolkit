@@ -245,7 +245,6 @@ def test_search_bad_dates(client, db, params, message):
     assert response.json() == {"error": message}
 
 
-
 # ---- JSON error responses (DEBUG = False, as on a real server) ----
 
 
@@ -308,6 +307,7 @@ def test_post_is_json_405_with_allow_header(client, db, settings, name, args):
 
     assert_json_error(response, 405, "This endpoint only accepts GET requests.")
     assert response["Allow"] == "GET"
+
 
 @pytest.mark.parametrize("header", ["ETag", "Last-Modified"])
 @pytest.mark.parametrize("indexed", [False, True])
@@ -388,4 +388,3 @@ def test_pdf_login_precedes_validation(settings, client, admin_client, fee):
     assert unchanged.status_code == 304
     for response in (first, unchanged):
         assert response["Cache-Control"] == "private, max-age=0, must-revalidate"
-

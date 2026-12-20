@@ -10,16 +10,14 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.module_loading import import_string
-
 from django.views.decorators.http import require_http_methods
 
 from . import registry
 from .extraction import schedule_extraction
 from .models import Document
+from .pdf_response import pdf_response
 from .search import search_pages, search_table_rows
 from .validators import validate_pdf_upload
-from .pdf_response import pdf_response
-
 
 PAGE_SIZE = 50
 PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
@@ -200,7 +198,6 @@ def document_detail(request, pk):
     return JsonResponse(document_json(document))
 
 
-
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
@@ -208,7 +205,6 @@ def document_file(request, pk):
     if document is None:
         return json_error("No such document.", 404)
     return pdf_response(request, document)
-
 
 
 def table_json(table):
