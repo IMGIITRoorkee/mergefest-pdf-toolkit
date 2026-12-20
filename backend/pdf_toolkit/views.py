@@ -4,16 +4,36 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.http import FileResponse, Http404, JsonResponse
-from django.shortcuts import get_object_or_404
+from django.http import FileResponse, JsonResponse
 from django.urls import reverse
 from django.utils.text import slugify
-from django.views.decorators.http import require_GET
 
 from .models import Document
 from .search import search_pages
 
 PAGE_SIZE = 50
+
+
+def json_error(message, status):
+    return JsonResponse({"error": message}, status=status)
+
+
+def require_GET(view):
+    """Like Django's require_GET, but the 405 is JSON and keeps the Allow header."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if request.method != "GET":
+            response = json_error("This endpoint only accepts GET requests.", 405)
+            response["Allow"] = "GET"
+            return response
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def find_document(pk):
+    return Document.objects.filter(pk=pk).first()
 
 
 def thumbnail_version(document):
@@ -87,18 +107,22 @@ def document_list(request):
 @require_GET
 @login_required_if_set
 def document_detail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
     return JsonResponse(document_json(document))
 
 
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
     try:
         f = document.file.open("rb")
-    except FileNotFoundError:
-        raise Http404("The file for this document is missing.") from None
+    except (FileNotFoundError, ValueError):
+        return json_error("The file for this document is missing.", 404)
     filename = f"{slugify(document.title) or 'document'}.pdf"
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
@@ -120,13 +144,15 @@ def parse_date(request, name):
 @require_GET
 @login_required_if_set
 def document_thumbnail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
     if not document.thumbnail:
-        raise Http404("This document has no thumbnail.")
+        return json_error("This document has no thumbnail.", 404)
     try:
         f = document.thumbnail.open("rb")
     except FileNotFoundError:
-        raise Http404("The thumbnail for this document is missing.") from None
+        return json_error("The thumbnail for this document is missing.", 404)
     response = FileResponse(f, content_type="image/jpeg")
     if getattr(settings, "PDF_TOOLKIT_LOGIN_REQUIRED", False):
         # Images behind a login must not be kept by browser or shared caches.
