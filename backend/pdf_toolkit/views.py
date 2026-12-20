@@ -180,15 +180,13 @@ def document_list(request):
         return _document_create(request)
     return _document_list_get(request)
 
-
 @login_required_if_set
 def document_detail(request, pk):
     document = find_document(pk)
     if document is None:
         return json_error("No such document.", 404)
-def _document_detail_get(request, pk):
-    document = get_object_or_404(Document, pk=pk)
     return JsonResponse(document_json(document))
+
 
 
 def _document_delete(request, pk):
