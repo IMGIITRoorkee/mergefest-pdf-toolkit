@@ -70,6 +70,7 @@ function PdfPage({
   const textBuiltAt = useRef(null);
 
   const [failed, setFailed] = useState(false);
+  // Whether the page has any text: null until its text layer has been built.
   const [hasText, setHasText] = useState(null);
   const [annotations, setAnnotations] = useState([]);
 
