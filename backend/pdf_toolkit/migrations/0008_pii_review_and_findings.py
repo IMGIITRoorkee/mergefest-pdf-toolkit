@@ -32,7 +32,7 @@ def _check_constraint():
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("pdf_toolkit", "0006_indexed_file"),
+        ("pdf_toolkit", "0007_tables"),
     ]
 
     operations = [

@@ -289,10 +289,10 @@ class TestWorkflowAdminSearchAndMigration:
 @pytest.mark.django_db(transaction=True)
 def test_migration_0007_marks_existing_documents_approved():
     executor = MigrationExecutor(connection)
-    executor.migrate([("pdf_toolkit", "0006_indexed_file")])
+    executor.migrate([("pdf_toolkit", "0007_tables")])
     try:
         old_doc_model = executor.loader.project_state(
-            [("pdf_toolkit", "0006_indexed_file")]
+            [("pdf_toolkit", "0007_tables")]
         ).apps.get_model("pdf_toolkit", "Document")
         existing = old_doc_model.objects.create(
             title="Legacy Exam Notice",
@@ -300,7 +300,7 @@ def test_migration_0007_marks_existing_documents_approved():
             page_count=1,
         )
         executor.loader.build_graph()
-        executor.migrate([("pdf_toolkit", "0007_pii_review_and_findings")])
+        executor.migrate([("pdf_toolkit", "0008_pii_review_and_findings")])
         migrated = Document.objects.get(pk=existing.pk)
         assert migrated.publish_status == PublishStatus.APPROVED
     finally:

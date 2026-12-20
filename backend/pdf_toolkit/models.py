@@ -209,3 +209,53 @@ class PiiFinding(models.Model):
 
     def __str__(self):
         return f"Page {self.page_number}: {self.get_category_display()} ({self.matched_text})"
+
+
+class Table(models.Model):
+    """A table in a document. If it isn't `certain`, only where it is and why
+    it's uncertain are kept, never its cells."""
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="tables")
+    number = models.PositiveIntegerField()
+    first_page = models.PositiveIntegerField()
+    last_page = models.PositiveIntegerField()
+    certain = models.BooleanField()
+    reasons = models.JSONField(default=list, blank=True)
+    heading = models.JSONField(default=list, blank=True)
+    spans = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        required_db_features = {"supports_json_field"}
+        ordering = ["document", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["document", "number"], name="pdf_toolkit_unique_table"),
+        ]
+
+    def __str__(self):
+        return f"{self.document}, table {self.number}"
+
+    @property
+    def columns(self):
+        """Each column's full heading. With two heading rows, "Fee" over
+        "B.Tech." is "Fee – B.Tech."."""
+        return [" – ".join(dict.fromkeys(names)) for names in zip(*self.heading, strict=True)]
+
+
+class TableRow(models.Model):
+    table = models.ForeignKey(Table, on_delete=models.CASCADE, related_name="rows")
+    number = models.PositiveIntegerField()
+    page = models.PositiveIntegerField()
+    cells = models.JSONField()
+    text = models.TextField()
+
+    class Meta:
+        required_db_features = {"supports_json_field"}
+        ordering = ["table", "number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["table", "number"], name="pdf_toolkit_unique_table_row"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.table}, row {self.number}"

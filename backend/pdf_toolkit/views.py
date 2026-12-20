@@ -7,12 +7,12 @@ from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
-from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
 from . import registry
 from .models import Document, PublishStatus
-from .search import search_pages
+from .pdf_response import pdf_response
+from .search import search_pages, search_table_rows
 
 PUBLISHED_STATUSES = (
     PublishStatus.CLEAN,
@@ -22,7 +22,9 @@ PUBLISHED_STATUSES = (
 
 
 def published_documents():
-    return Document.objects.filter(publish_status__in=PUBLISHED_STATUSES)
+    return Document.objects.exclude(publish_status=PublishStatus.PENDING).exclude(
+        publish_status=PublishStatus.NEEDS_REVIEW
+    )
 
 
 PAGE_SIZE = 50
@@ -108,11 +110,29 @@ def document_detail(request, pk):
 def document_file(request, pk):
     document = get_object_or_404(published_documents(), pk=pk)
     try:
-        f = document.file.open("rb")
+        return pdf_response(request, document)
     except FileNotFoundError:
         raise Http404("The file for this document is missing.") from None
-    filename = f"{slugify(document.title) or 'document'}.pdf"
-    return FileResponse(f, content_type="application/pdf", filename=filename)
+
+
+def table_json(table):
+    data = {
+        "firstPage": table.first_page,
+        "lastPage": table.last_page,
+        "certain": table.certain,
+    }
+    if not table.certain:
+        return {**data, "reasons": table.reasons}
+    rows = [{"page": row.page, "cells": row.cells} for row in table.rows.all()]
+    return {**data, "columns": table.columns, "rows": rows}
+
+
+@require_GET
+@login_required_if_set
+def document_tables(request, pk):
+    document = get_object_or_404(published_documents(), pk=pk)
+    tables = document.tables.prefetch_related("rows")
+    return JsonResponse({"results": [table_json(table) for table in tables]})
 
 
 def object_json(hit):
@@ -190,4 +210,19 @@ def search(request):
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
     hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
-    return JsonResponse({"query": query, "results": [hit_json(hit) for hit in hits]})
+    rows = search_table_rows(query, date_from=date_from, date_to=date_to)
+    return JsonResponse(
+        {
+            "query": query,
+            "results": [hit_json(hit) for hit in hits],
+            "tableRows": [
+                {
+                    "document": document_json(row.table.document),
+                    "page": row.page,
+                    "columns": row.table.columns,
+                    "cells": row.cells,
+                }
+                for row in rows
+            ],
+        }
+    )

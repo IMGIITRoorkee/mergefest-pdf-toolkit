@@ -8,7 +8,7 @@ from django.db.models import Model, Q, TextField, Value
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
-from .models import Document, IndexedFile, Page, PublishStatus
+from .models import Document, IndexedFile, Page, PublishStatus, TableRow
 
 PUBLISHED_STATUSES = (
     PublishStatus.CLEAN,
@@ -74,20 +74,44 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         end = datetime.combine(date_to, time.max, tzinfo=IST)
         pages = pages.filter(sort_date__lte=end)
 
-    ordered = pages.order_by("-sort_date", "-document_id", "-indexed_file_id", "number")
-    if _has_publish_status_column():
-        ordered = ordered.select_related("document", "indexed_file__content_type")
-    pages = list(ordered[:limit])
+    from django.db import OperationalError
+
+    has_status = True
+    try:
+        pages = list(
+            pages.select_related("document", "indexed_file__content_type").order_by(
+                "-sort_date", "-document_id", "-indexed_file_id", "number"
+            )[:limit]
+        )
+    except OperationalError as exc:
+        if "publish_status" not in str(exc):
+            raise
+        has_status = False
+        base = Page.objects.annotate(
+            kept=_joined("text", KEEP_HYPHEN),
+            dropped=_joined("text", DROP_HYPHEN),
+            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
+        ).filter(_visible_to(user, include_status=False))
+        base = base.filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
+        if date_from:
+            base = base.filter(sort_date__gte=datetime.combine(date_from, time.min, tzinfo=IST))
+        if date_to:
+            base = base.filter(sort_date__lte=datetime.combine(date_to, time.max, tzinfo=IST))
+        pages = list(
+            base.order_by("-sort_date", "-document_id", "-indexed_file_id", "number")[:limit]
+        )
+
     objects = _objects_for(pages)
 
     hits = []
     for page in pages:
         snippet = make_snippet(page.text, query)
         if page.document_id:
-            if _has_publish_status_column():
-                doc = page.document
-            else:
-                doc = Document.objects.defer("publish_status").get(pk=page.document_id)
+            doc = (
+                page.document
+                if has_status
+                else Document.objects.defer("publish_status").get(pk=page.document_id)
+            )
             hits.append(Hit(doc, page.number, snippet))
             continue
         indexed = page.indexed_file
@@ -98,22 +122,11 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     return hits
 
 
-def _has_publish_status_column():
-    from django.db import connection
-
-    try:
-        with connection.cursor() as cursor:
-            desc = connection.introspection.get_table_description(cursor, Document._meta.db_table)
-        return "publish_status" in {col.name for col in desc}
-    except Exception:
-        return True
-
-
-def _visible_to(user):
-    has_status = _has_publish_status_column()
+def _visible_to(user, *, include_status=True):
+    """Pages the user may find: published Documents, and registered models' where allowed."""
     allowed = (
         Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
-        if has_status
+        if include_status
         else Q(document__isnull=False)
     )
     for registration in registry.registrations():
@@ -123,7 +136,7 @@ def _visible_to(user):
                 indexed_file__content_type=content_type,
                 indexed_file__publish_status__in=PUBLISHED_STATUSES,
             )
-            if has_status
+            if include_status
             else Q(indexed_file__content_type=content_type)
         )
         if registration.visible_to:
@@ -146,6 +159,44 @@ def _objects_for(pages):
         for pk, obj in model._default_manager.in_bulk(ids).items():
             objects[(content_type.id, pk)] = obj
     return objects
+
+
+def _uploaded_between(matches, document, date_from, date_to):
+    """Keep matches whose `document` was uploaded on those days (Indian
+    time), both included."""
+    # Nothing is uploaded before date.min, and it can't be converted to UTC.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, tzinfo=IST)
+        matches = matches.filter(**{f"{document}__uploaded_at__gte": start})
+    if date_to:
+        end = datetime.combine(date_to, time.max, tzinfo=IST)
+        matches = matches.filter(**{f"{document}__uploaded_at__lte": end})
+    return matches
+
+
+def search_table_rows(query, limit=20, date_from=None, date_to=None):
+    """Find table rows with a cell that contains the query, newest documents
+    first, with the same dates as search_pages. Tables we aren't sure about
+    are never searched."""
+    query = " ".join(query.split())
+    if len(query) < MIN_QUERY_LENGTH:
+        return []
+
+    # TableRow.text has a line break between cells and the query can't have
+    # one, so a match is always inside one cell.
+    rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
+    return list(
+        rows.exclude(table__document__publish_status=PublishStatus.PENDING)
+        .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)
+        .filter(
+            table__certain=True,
+            text__icontains=query,
+        )
+        .select_related("table__document")
+        .order_by(
+            "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
+        )[:limit]
+    )
 
 
 def _joined(field, hyphen):

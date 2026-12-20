@@ -130,6 +130,7 @@ def redact_and_publish_document(document: Document) -> str:
     if not active_findings:
         document.publish_status = PublishStatus.APPROVED
         document.save(update_fields=["publish_status"])
+        schedule_extraction(document)
         return PublishStatus.APPROVED
 
     with document.file.open("rb") as f:
