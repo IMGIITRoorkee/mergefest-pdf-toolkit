@@ -78,6 +78,7 @@ def test_time_validation_and_association():
         ("Examination schedule: 5 January 2027.", "examination"),
         ("Workshop on 5 January 2027.", "event"),
         ("Notice period: 5 January 2027.", "other"),
+        ("A pre-placement talk will be held on 16 December 2026 at 18:00.", "event"),
     ],
 )
 def test_classification(text, date_type):
@@ -130,6 +131,30 @@ def test_times_are_associated_with_their_respective_dates():
     assert items[1].end_time is None
 
 
+def test_wrapped_lines_are_treated_as_one_sentence():
+    items = extract_important_dates(
+        ["Registration opens on 8 December 2026 at 10:00 and closes on 18 December 2026\nat 23:59."]
+    )
+
+    assert len(items) == 2
+    assert items[0].start_time == time(10, 0)
+    assert items[1].start_date == date(2026, 12, 18)
+    assert items[1].start_time == time(23, 59)
+
+
+def test_numbered_list_items_remain_separate():
+    items = extract_important_dates(
+        [
+            "1. Registration opens on 8 December 2026.\n"
+            "2. The pre-placement talk will be held on 16 December 2026."
+        ]
+    )
+
+    assert len(items) == 2
+    assert items[0].date_type == "registration"
+    assert items[1].date_type == "event"
+
+
 def test_start_and_end_times_for_single_date():
     [item] = extract_important_dates(["Examination on 5 January 2027 from 9:00 AM to 11:00 AM."])
 
@@ -159,3 +184,16 @@ def test_shorthand_range_infers_next_year():
     assert len(items) == 1
     assert items[0].start_date == date(2027, 1, 5)
     assert items[0].end_date == date(2027, 1, 10)
+
+
+def test_notice_issue_date_is_not_extracted_as_important_date():
+    items = extract_important_dates(
+        [
+            "TPC/2026/REG/12 Dated: 3 December 2026",
+            "Registration opens on 8 December 2026 at 10:00.",
+        ]
+    )
+
+    assert len(items) == 1
+    assert items[0].start_date == date(2026, 12, 8)
+    assert items[0].date_type == "registration"

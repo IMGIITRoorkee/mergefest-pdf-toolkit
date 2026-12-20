@@ -37,7 +37,7 @@ def test_document_list(client, fee, add_sample):
                 "startTime": None,
                 "endTime": None,
                 "hasTime": False,
-                "label": "fine is 20 December 2026.",
+                "label": "The last date for payment without fine is 20 December 2026.",
                 "pageNumber": 1,
                 "dateType": "deadline",
             },
@@ -59,7 +59,7 @@ def test_document_list(client, fee, add_sample):
                 "hasTime": False,
                 "label": (
                     "Residents who have not paid by 31 December 2026 will not be "
-                    "allotted a room for the spring"
+                    "allotted a room for the spring semester."
                 ),
                 "pageNumber": 1,
                 "dateType": "deadline",

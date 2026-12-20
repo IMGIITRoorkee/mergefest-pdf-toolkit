@@ -189,47 +189,105 @@ def _times_from_sentence(sentence):
     return start, end
 
 
-def classify(context):
-    text = " ".join(context).lower()
+def classify(context, primary_sentence=None):
+    def classify_text(text):
+        text = text.lower()
 
-    # A single closing/submission date or payment-related date is a deadline.
-    if re.search(
-        r"\b(last date|final date|deadline|"
-        r"must be submitted|applications? must|payment must|"
-        r"submit(?:ted)? (?:by|before|until)|"
-        r"(?:by|before|until) \d+|"
-        r"(?:registration|applications?|admission) "
-        r"(?:closes?|ends?|closing)|"
-        r"remain open until|fine|penalty|will be charged|per day)\b",
-        text,
-    ):
-        return "deadline"
+        if re.search(
+            r"\b(last date|final date|deadline|"
+            r"must be submitted|applications? must|payment must|"
+            r"submit(?:ted)? (?:by|before|until)|"
+            r"(?:by|before|until) \d+|"
+            r"(?:registration|applications?|admission) "
+            r"(?:closes?|ends?|closing)|"
+            r"remain open until|fine|penalty|will be charged|per day)\b",
+            text,
+        ):
+            return "deadline"
 
-    # A period during which registration is available.
-    if re.search(
-        r"\b(registration|registrations|admission|applications?|applying)\b",
-        text,
-    ):
-        return "registration"
+        if re.search(
+            r"\b(exam|examination|test|quiz|assessment|semester)\b",
+            text,
+        ):
+            return "examination"
 
-    if re.search(
-        r"\b(exam|examination|test|quiz|assessment|semester)\b",
-        text,
-    ):
-        return "examination"
+        if re.search(
+            r"\b(pre-placement talk|event|programme|program|meeting|"
+            r"workshop|competition|conference|seminar|orientation|"
+            r"fest|sports)\b",
+            text,
+        ):
+            return "event"
 
-    if re.search(
-        r"\b(event|programme|program|meeting|workshop|competition|conference|"
-        r"seminar|orientation|fest|sports)\b",
-        text,
-    ):
-        return "event"
+        if re.search(
+            r"\b(registration|registrations|admission|applications?|applying)\b",
+            text,
+        ):
+            return "registration"
 
-    return "other"
+        return "other"
+
+    # The sentence containing the date gets priority.
+    if primary_sentence:
+        primary_type = classify_text(primary_sentence)
+        if primary_type != "other":
+            return primary_type
+
+    # Use neighbouring sentences only when necessary.
+    return classify_text(" ".join(context))
 
 
 def _sentences(text):
-    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    combined = []
+
+    for line in lines:
+        # A new numbered or bulleted item starts a separate block.
+        if re.match(r"^(?:\d+[.)]|[•●▪*-])\s+", line):
+            combined.append(line)
+        elif combined:
+            # A wrapped PDF line continues the previous line.
+            combined[-1] += " " + line
+        else:
+            combined.append(line)
+
+    sentences = []
+
+    for block in combined:
+        # Protect numbered-list prefixes such as "1." from sentence splitting.
+        block = re.sub(r"^(\d+)\.\s+", r"\1<LIST_DOT> ", block)
+
+        parts = re.split(r"(?<=[.!?])\s+", block)
+
+        sentences.extend(part.replace("<LIST_DOT>", ".").strip() for part in parts if part.strip())
+
+    return sentences
+
+
+def _issue_date_span(sentence):
+    marker = re.search(
+        r"\b(?:dated|date|issued?)\s*[:\-]\s*",
+        sentence,
+        re.I,
+    )
+    if not marker:
+        return None
+
+    candidate = sentence[marker.end() :]
+
+    for pattern in (
+        re.compile(DAY_FIRST, re.I),
+        re.compile(MONTH_FIRST, re.I),
+        re.compile(NUMERIC),
+    ):
+        match = pattern.search(candidate)
+        if match:
+            return (
+                marker.end() + match.start(),
+                marker.end() + match.end(),
+            )
+
+    return None
 
 
 def _irrelevant(sentence):
@@ -288,7 +346,7 @@ def extract_important_dates(pages, upload_date=None):
                                 sentence.strip(),
                                 page_number,
                                 sentence.strip(),
-                                classify(context),
+                                classify(context, sentence),
                             )
                         )
 
@@ -322,7 +380,7 @@ def extract_important_dates(pages, upload_date=None):
                                 sentence.strip(),
                                 page_number,
                                 sentence.strip(),
-                                classify(context),
+                                classify(context, sentence),
                             )
                         )
 
@@ -365,11 +423,13 @@ def extract_important_dates(pages, upload_date=None):
                                 sentence.strip(),
                                 page_number,
                                 sentence.strip(),
-                                classify(context),
+                                classify(context, sentence),
                             )
                         )
 
             date_matches = []
+
+            issue_date_span = _issue_date_span(sentence)
 
             for pattern in (
                 re.compile(DAY_FIRST, re.I),
@@ -378,6 +438,9 @@ def extract_important_dates(pages, upload_date=None):
             ):
                 for match in pattern.finditer(sentence):
                     if any(a <= match.start() < b for a, b in consumed):
+                        continue
+
+                    if issue_date_span and issue_date_span[0] <= match.start() < issue_date_span[1]:
                         continue
 
                     if pattern.pattern == NUMERIC:
@@ -428,7 +491,7 @@ def extract_important_dates(pages, upload_date=None):
                         sentence.strip(),
                         page_number,
                         sentence.strip(),
-                        classify(context),
+                        classify(context, sentence),
                     )
                 )
 
@@ -463,7 +526,7 @@ def extract_important_dates(pages, upload_date=None):
                                 sentence.strip(),
                                 page_number,
                                 sentence.strip(),
-                                classify(context),
+                                classify(context, sentence),
                             )
                         )
 
