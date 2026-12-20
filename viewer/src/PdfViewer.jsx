@@ -17,6 +17,8 @@ import {
   zoomOut,
   zoomStep,
 } from "./layout.js";
+import DimFilter from "./DimFilter.jsx";
+import { saveDimPages, useDimPagesChoice, useThemeIsDark } from "./dimPages.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
@@ -28,9 +30,9 @@ import usePageSizes from "./usePageSizes.js";
 const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
 // Below these viewer widths the toolbar drops the zoom percentage and shows
-// Download as an icon. The full toolbar needs about 380px, and a title needs
+// Download as an icon. The full toolbar needs about 435px, and a title needs
 // room on top of that to be readable.
-const COMPACT_BELOW = 400;
+const COMPACT_BELOW = 440;
 const COMPACT_WITH_TITLE_BELOW = 520;
 // Text layers are built for this many pages either side of the ones on
 // screen. Text is cheap next to a canvas, and it lets a screen reader read on
@@ -47,6 +49,8 @@ export function textWindow(nearby, pageCount, focused) {
     focused,
   };
 }
+
+let nextFilterId = 0;
 
 const pagesLabel = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
 
@@ -94,6 +98,9 @@ function Viewer({
   highlights = [],
   onPageChange,
   theme = "auto",
+  // Whether pages start dimmed. Unset, they're dimmed when the theme is dark.
+  // Once the reader uses the toolbar button, their choice is kept instead.
+  dimPages,
   className,
   style,
   regionLabel = "Pages",
@@ -133,6 +140,12 @@ function Viewer({
     (text) => setAnnouncement((previous) => ({ text, count: previous.count + 1 })),
     [],
   );
+
+  const themeIsDark = useThemeIsDark(theme);
+  const readerDims = useDimPagesChoice();
+  const dimmed = readerDims ?? (typeof dimPages === "boolean" ? dimPages : themeIsDark);
+  // useId needs React 18, and the viewer still supports 16.8.
+  const [filterId] = useState(() => `ptk-dim-pages-${(nextFilterId += 1)}`);
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
@@ -581,6 +594,8 @@ function Viewer({
               onFocusPage={setFocusedPage}
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
+              dimmed={dimmed}
+              filterId={filterId}
               style={{ marginBottom: PAGE_GAP }}
             />
           );
@@ -593,9 +608,9 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
-
       data-theme={theme}
-      style={style}
+      data-dim-pages={dimmed ? "true" : undefined}
+      style={dimmed ? { ...style, "--ptk-dim-filter": `url(#${filterId})` } : style}
       role={shownTitle ? "region" : undefined}
       aria-label={shownTitle || undefined}
     >
@@ -615,6 +630,8 @@ function Viewer({
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onToggleFullscreen={toggleFullscreen}
+        dimmed={dimmed}
+        onToggleDim={() => saveDimPages(!dimmed)}
       />
       <div
         className={gesturePreview?.active ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
@@ -632,6 +649,7 @@ function Viewer({
       >
         {content}
       </div>
+      {dimmed && <DimFilter id={filterId} />}
       <div className="ptk-visually-hidden" role="status">
         {announcement.text}
         {/* Alternating this makes a repeat of the same words a change. */}

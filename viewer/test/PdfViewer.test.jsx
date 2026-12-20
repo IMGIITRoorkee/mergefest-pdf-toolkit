@@ -273,7 +273,8 @@ describe("PdfViewer", () => {
     const download = await screen.findByText("Download");
     expect(download).toHaveAttribute("href", "/notice.pdf");
     expect(download).toHaveAttribute("download", "");
-    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(5);
+    // Previous, next, zoom out, zoom in, dim pages and download.
+    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(6);
     expect(download.querySelector("svg")).toHaveClass("ptk-icon");
   });
 

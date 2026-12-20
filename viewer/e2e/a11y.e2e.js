@@ -30,6 +30,52 @@ for (const notice of samples) {
   });
 }
 
+// The filter page 1 is painted with (dim.e2e.js checks what it looks like).
+const pageFilter = (page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector('.ptk-viewer [data-page="1"] > canvas');
+    return getComputedStyle(canvas).filter;
+  });
+
+test("axe finds no problems with the pages dimmed", async ({ page }, testInfo) => {
+  await openNotice(page, samples[0]);
+  const dim = page.getByRole("button", { name: "Dim pages" });
+  await expect(dim).toHaveAttribute("aria-pressed", "false");
+  expect(await pageFilter(page)).toBe("none");
+
+  await dim.click();
+  await expect(dim).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => pageFilter(page)).toMatch(/^url\("?#ptk-dim-pages-/);
+
+  const results = await new AxeBuilder({ page }).include(".ptk-viewer").analyze();
+  await testInfo.attach("axe-dimmed.json", {
+    body: JSON.stringify(results, null, 2),
+    contentType: "application/json",
+  });
+  expect(
+    results.violations.map(({ id, help, nodes }) => ({ id, help, nodes: nodes.length })),
+  ).toEqual([]);
+
+  // The choice is remembered after a reload.
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Dim pages" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("the whole toolbar fits on a 320px phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openNotice(page, samples[0]);
+  const toolbar = page.locator(".ptk-viewer .ptk-toolbar");
+  await expect(toolbar.getByRole("button", { name: "Dim pages" })).toBeVisible();
+  const { scrollWidth, clientWidth } = await toolbar.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
 test("the exam table is a table whose rows match their headings", async ({ page }) => {
   await openNotice(
     page,
