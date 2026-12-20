@@ -1,10 +1,13 @@
 from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Exists, OuterRef, Q
+from django.urls import reverse
+from django.utils.html import format_html
 
-from .extraction import index_document
-from .models import Document, Page
+from .extraction import schedule_extraction, use_celery
+from .models import Document, IndexedFile, Page
 from .validators import validate_pdf_upload
+from .views import thumbnail_url
 
 
 class ExtractionFailedFilter(admin.SimpleListFilter):
@@ -83,29 +86,85 @@ class DocumentAdminForm(forms.ModelForm):
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
     form = DocumentAdminForm
-    list_display = ["title", "page_count", "pages_missing", "uploaded_at", "has_text"]
-    list_filter = [ExtractionFailedFilter, NoTextFilter, SomePagesMissingFilter]
+    list_display = [
+        "thumbnail_small",
+        "title",
+        "extraction_status",
+        "page_count",
+        "pages_missing",
+        "uploaded_at",
+        "has_text",
+    ]
+    list_filter = [
+        "extraction_status",
+        ExtractionFailedFilter,
+        NoTextFilter,
+        SomePagesMissingFilter,
+    ]
     search_fields = ["title"]
-    readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error", "file_sha256"]
+    readonly_fields = [
+        "thumbnail_large",
+        "extraction_status",
+        "extraction_version",
+        "page_count",
+        "uploaded_at",
+        "indexed_at",
+        "index_error",
+        "file_sha256",
+    ]
     inlines = [PageInline]
     actions = ["reindex"]
 
     def get_queryset(self, request):
         missing = Count("pages", filter=Q(pages__source=Page.Source.MISSING))
-        return super().get_queryset(request).annotate(missing_count=missing)
+        pages_with_text = Page.objects.filter(document=OuterRef("pk")).exclude(text="")
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(missing_count=missing, text_found=Exists(pages_with_text))
+        )
 
     @admin.display(description="Pages without text", ordering="missing_count")
     def pages_missing(self, obj):
         return obj.missing_count or "-"
 
-    @admin.display(boolean=True, description="Text found")
+    @admin.display(description="Page 1")
+    def thumbnail_small(self, obj):
+        url = thumbnail_url(obj)
+        if not url:
+            return "-"
+        return format_html('<img src="{}" alt="" style="height: 60px">', url)
+
+    @admin.display(description="Page 1")
+    def thumbnail_large(self, obj):
+        url = thumbnail_url(obj)
+        if not url:
+            return "-"
+        file_url = reverse("pdf_toolkit:document-file", args=[obj.pk])
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener">'
+            '<img src="{}" alt="Page 1 of {}" style="max-width: 240px; border: 1px solid #ccc">'
+            "</a>",
+            file_url,
+            url,
+            obj.title,
+        )
+
+    @admin.display(boolean=True, description="Text found", ordering="text_found")
     def has_text(self, obj):
-        return obj.has_text
+        return obj.text_found
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if "file" in form.changed_data:
-            if not index_document(obj):
+            result = schedule_extraction(obj)
+            if result is None:
+                self.message_user(
+                    request,
+                    "Saved. Text extraction is running in the background.",
+                    messages.INFO,
+                )
+            elif not result:
                 self.message_user(
                     request,
                     f"Saved, but the text couldn't be read: {obj.index_error}",
@@ -123,8 +182,48 @@ class DocumentAdmin(admin.ModelAdmin):
 
     @admin.action(description="Extract the text again")
     def reindex(self, request, queryset):
-        failed = [doc.title for doc in queryset if not index_document(doc)]
+        if use_celery():
+            count = 0
+            for doc in queryset:
+                schedule_extraction(doc)
+                count += 1
+            self.message_user(
+                request,
+                f"Queued text extraction for {count} document(s).",
+                messages.INFO,
+            )
+            return
+
+        failed = [doc.title for doc in queryset if not schedule_extraction(doc)]
         if failed:
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
         else:
             self.message_user(request, f"Extracted text from {queryset.count()} document(s).")
+
+
+@admin.register(IndexedFile)
+class IndexedFileAdmin(admin.ModelAdmin):
+    """The PDFs of registered app models. They're managed through those apps."""
+
+    list_display = ["__str__", "field_name", "page_count", "date", "indexed_at", "failed"]
+    list_filter = ["content_type"]
+    readonly_fields = [
+        "content_type",
+        "object_id",
+        "field_name",
+        "file_name",
+        "date",
+        "page_count",
+        "indexed_at",
+        "index_error",
+    ]
+
+    @admin.display(boolean=True, description="Extraction failed")
+    def failed(self, obj):
+        return bool(obj.index_error)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

@@ -13,6 +13,62 @@ function sanitizeFileName(name) {
   return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
 }
 
+// Buttons that can't be used right now get aria-disabled instead of disabled.
+// A disabled button drops focus, so a keyboard user pressing Next on the last
+// page, or Zoom in at 400%, would suddenly be nowhere.
+function guard(unavailable, action) {
+  return {
+    "aria-disabled": unavailable ? "true" : undefined,
+    onClick: unavailable ? undefined : action,
+  };
+}
+
+// Only whole numbers count. Anything else puts the current page back.
+const WHOLE_NUMBER = /^\s*-?\d+\s*$/;
+let nextPageBoxId = 0;
+
+function PageBox({ page, pageCount, onGoToPage }) {
+  const [draft, setDraft] = React.useState(null);
+  const input = React.useRef(null);
+  // useId needs React 18, and the viewer still supports 16.8.
+  const [labelId] = React.useState(() => `ptk-page-label-${(nextPageBoxId += 1)}`);
+
+  // After Enter or Escape the box keeps focus and shows the page again,
+  // selected, so the next number can be typed straight over it.
+  React.useEffect(() => {
+    if (draft === null && document.activeElement === input.current) input.current.select();
+  }, [draft, page]);
+
+  function done(jump) {
+    if (jump && WHOLE_NUMBER.test(draft ?? "")) onGoToPage(Number(draft));
+    setDraft(null);
+  }
+
+  return (
+    <span className="ptk-page-number">
+      <input
+        ref={input}
+        className="ptk-page-input"
+        type="text"
+        inputMode="numeric"
+        aria-label="Page"
+        aria-describedby={labelId}
+        size={String(pageCount).length}
+        value={draft ?? String(page)}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") done(true);
+          if (event.key === "Escape") done(false);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      <span aria-hidden="true">{` / ${pageCount}`}</span>
+      <span id={labelId} hidden>{`Page ${page} of ${pageCount}`}</span>
+    </span>
+  );
+}
+
 export default function Toolbar({
   title,
   compact = false,
@@ -25,21 +81,26 @@ export default function Toolbar({
   fileName,
   onPrevious,
   onNext,
+  onGoToPage,
   onZoomIn,
   onZoomOut,
+  onFitPage,
   onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
   const downloadName = sanitizeFileName(fileName);
 
   return (
-    <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
+    <div
+      className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}
+      role="toolbar"
+      aria-label="PDF controls"
+    >
       <div className="ptk-toolbar-group ptk-page-controls">
         <button
           type="button"
           className="ptk-button"
-          onClick={onPrevious}
-          disabled={!ready || page <= 1}
+          {...guard(!ready || page <= 1, onPrevious)}
           aria-label="Previous page"
           title="Previous page"
         >
@@ -47,12 +108,17 @@ export default function Toolbar({
             <path d="m15 18-6-6 6-6" />
           </svg>
         </button>
-        <span className="ptk-page-number">{ready ? `${page} / ${pageCount}` : "–"}</span>
+        {ready ? (
+          <PageBox page={page} pageCount={pageCount} onGoToPage={onGoToPage} />
+        ) : (
+          <span className="ptk-page-number" aria-hidden="true">
+            –
+          </span>
+        )}
         <button
           type="button"
           className="ptk-button"
-          onClick={onNext}
-          disabled={!ready || page >= pageCount}
+          {...guard(!ready || page >= pageCount, onNext)}
           aria-label="Next page"
           title="Next page"
         >
@@ -74,8 +140,7 @@ export default function Toolbar({
         <button
           type="button"
           className="ptk-button"
-          onClick={onZoomOut}
-          disabled={!ready || scale <= ZOOM_STEPS[0]}
+          {...guard(!ready || scale <= ZOOM_STEPS[0], onZoomOut)}
           aria-label="Zoom out"
           title="Zoom out"
         >
@@ -87,13 +152,23 @@ export default function Toolbar({
         <button
           type="button"
           className="ptk-button"
-          onClick={onZoomIn}
-          disabled={!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+          {...guard(!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1], onZoomIn)}
           aria-label="Zoom in"
           title="Zoom in"
         >
           <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
             <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready, onFitPage)}
+          aria-label="Fit page"
+          title="Fit page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M4 3h16v18H4zM9 8H7v2M15 8h2v2M7 14v2h2M17 14v2h-2" />
           </svg>
         </button>
       </div>
