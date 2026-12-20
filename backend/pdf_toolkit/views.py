@@ -5,20 +5,17 @@ from functools import wraps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.http import FileResponse, JsonResponse
-from django.urls import reverse
-from django.utils.text import slugify
 from django.core.validators import FileExtensionValidator
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.module_loading import import_string
-from django.views.decorators.http import require_GET, require_http_methods
+from django.utils.text import slugify
+from django.views.decorators.http import require_http_methods
 
 from . import registry
 from .extraction import schedule_extraction
 from .models import Document
-from .pdf_response import pdf_response
 from .search import search_pages, search_table_rows
 from .validators import validate_pdf_upload
 
@@ -180,14 +177,6 @@ def document_list(request):
         return _document_create(request)
     return _document_list_get(request)
 
-@login_required_if_set
-def document_detail(request, pk):
-    document = find_document(pk)
-    if document is None:
-        return json_error("No such document.", 404)
-    return JsonResponse(document_json(document))
-
-
 
 def _document_delete(request, pk):
     denied = _check_manage_permission(request)
@@ -199,10 +188,14 @@ def _document_delete(request, pk):
 
 
 @require_http_methods(["GET", "DELETE"])
+@login_required_if_set
 def document_detail(request, pk):
     if request.method == "DELETE":
         return _document_delete(request, pk)
-    return _document_detail_get(request, pk)
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
+    return JsonResponse(document_json(document))
 
 
 @require_GET
@@ -217,7 +210,6 @@ def document_file(request, pk):
         return json_error("The file for this document is missing.", 404)
     filename = f"{slugify(document.title) or 'document'}.pdf"
     return FileResponse(f, content_type="application/pdf", filename=filename)
-     
 
 
 def table_json(table):
