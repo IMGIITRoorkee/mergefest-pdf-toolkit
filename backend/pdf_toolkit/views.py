@@ -11,8 +11,19 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
 from . import registry
-from .models import Document
+from .models import Document, PublishStatus
 from .search import search_pages
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
+
+
+def published_documents():
+    return Document.objects.filter(publish_status__in=PUBLISHED_STATUSES)
+
 
 PAGE_SIZE = 50
 
@@ -62,7 +73,7 @@ def document_json(document):
 @login_required_if_set
 def document_list(request):
     page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
-    paginator = Paginator(Document.objects.all(), page_size)
+    paginator = Paginator(published_documents(), page_size)
 
     try:
         page = paginator.page(request.GET.get("page", 1))
@@ -88,14 +99,14 @@ def document_list(request):
 @require_GET
 @login_required_if_set
 def document_detail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     return JsonResponse(document_json(document))
 
 
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     try:
         f = document.file.open("rb")
     except FileNotFoundError:
@@ -147,7 +158,7 @@ def parse_date(request, name):
 @require_GET
 @login_required_if_set
 def document_thumbnail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     if not document.thumbnail:
         raise Http404("This document has no thumbnail.")
     try:

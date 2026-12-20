@@ -8,7 +8,13 @@ from django.db.models import Model, Q, TextField, Value
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
-from .models import Document, IndexedFile, Page
+from .models import Document, IndexedFile, Page, PublishStatus
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
@@ -68,18 +74,21 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         end = datetime.combine(date_to, time.max, tzinfo=IST)
         pages = pages.filter(sort_date__lte=end)
 
-    pages = list(
-        pages.select_related("document", "indexed_file__content_type").order_by(
-            "-sort_date", "-document_id", "-indexed_file_id", "number"
-        )[:limit]
-    )
+    ordered = pages.order_by("-sort_date", "-document_id", "-indexed_file_id", "number")
+    if _has_publish_status_column():
+        ordered = ordered.select_related("document", "indexed_file__content_type")
+    pages = list(ordered[:limit])
     objects = _objects_for(pages)
 
     hits = []
     for page in pages:
         snippet = make_snippet(page.text, query)
         if page.document_id:
-            hits.append(Hit(page.document, page.number, snippet))
+            if _has_publish_status_column():
+                doc = page.document
+            else:
+                doc = Document.objects.defer("publish_status").get(pk=page.document_id)
+            hits.append(Hit(doc, page.number, snippet))
             continue
         indexed = page.indexed_file
         obj = objects.get((indexed.content_type_id, indexed.object_id))
@@ -89,16 +98,34 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     return hits
 
 
-def _visible_to(user):
-    """Pages the user may find: every Document's, and registered models' where allowed.
+def _has_publish_status_column():
+    from django.db import connection
 
-    visible_to becomes a subquery, so it's applied in the database before the
-    limit, not afterwards to whatever happened to come back.
-    """
-    allowed = Q(document__isnull=False)
+    try:
+        with connection.cursor() as cursor:
+            desc = connection.introspection.get_table_description(cursor, Document._meta.db_table)
+        return "publish_status" in {col.name for col in desc}
+    except Exception:
+        return True
+
+
+def _visible_to(user):
+    has_status = _has_publish_status_column()
+    allowed = (
+        Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
+        if has_status
+        else Q(document__isnull=False)
+    )
     for registration in registry.registrations():
         content_type = ContentType.objects.get_for_model(registration.model)
-        condition = Q(indexed_file__content_type=content_type)
+        condition = (
+            Q(
+                indexed_file__content_type=content_type,
+                indexed_file__publish_status__in=PUBLISHED_STATUSES,
+            )
+            if has_status
+            else Q(indexed_file__content_type=content_type)
+        )
         if registration.visible_to:
             visible = registration.visible_to(user, registration.model._default_manager.all())
             condition &= Q(indexed_file__object_id__in=visible.values("pk"))

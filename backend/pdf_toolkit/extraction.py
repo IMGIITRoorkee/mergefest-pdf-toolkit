@@ -2,6 +2,7 @@ import difflib
 import hashlib
 import importlib.util
 import io
+import json
 import logging
 from dataclasses import dataclass
 
@@ -11,7 +12,8 @@ from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Document, IndexedFile, Page
+from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus
+from .pii import scan_pdf_pages
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -321,6 +323,9 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
         locked.index_error = error
         locked.indexed_at = timezone.now()
         locked.extraction_status = Document.ExtractionStatus.FAILED
+        if not same_file and locked.publish_status in (PublishStatus.PENDING, PublishStatus.CLEAN):
+            locked.publish_status = PublishStatus.NEEDS_REVIEW
+            fields.append("publish_status")
         locked.save(update_fields=fields)
 
     document.page_count = locked.page_count
@@ -328,6 +333,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
     document.index_error = error
     document.indexed_at = locked.indexed_at
     document.extraction_status = Document.ExtractionStatus.FAILED
+    document.publish_status = locked.publish_status
     return True
 
 
@@ -417,6 +423,25 @@ def index_document(document, expected_version=None):
             )
             for number, page in enumerate(result.pages, start=1)
         )
+        detected = scan_pdf_pages(pdf_bytes, result.pages)
+        locked.pii_findings.all().delete()
+        if detected:
+            PiiFinding.objects.bulk_create(
+                PiiFinding(
+                    document=locked,
+                    page_number=item.page_number,
+                    category=item.category,
+                    matched_text=item.matched_text,
+                    context=item.context,
+                    rects_json=json.dumps(item.rects),
+                )
+                for item in detected
+            )
+            if locked.publish_status != PublishStatus.APPROVED:
+                locked.publish_status = PublishStatus.NEEDS_REVIEW
+        elif locked.publish_status != PublishStatus.REDACTED:
+            locked.publish_status = PublishStatus.CLEAN
+
         locked.page_count = len(result.pages)
         locked.file_sha256 = sha256
         locked.index_error = ""
@@ -429,6 +454,7 @@ def index_document(document, expected_version=None):
                 "index_error",
                 "indexed_at",
                 "extraction_status",
+                "publish_status",
             ]
         )
 
@@ -437,6 +463,7 @@ def index_document(document, expected_version=None):
     document.index_error = ""
     document.indexed_at = locked.indexed_at
     document.extraction_status = Document.ExtractionStatus.DONE
+    document.publish_status = locked.publish_status
     generate_thumbnail()
     return True
 
@@ -542,11 +569,20 @@ def _index_object(obj, registration, force):
     else:
         indexed.index_error = ""
 
+    detected = scan_pdf_pages(pdf_bytes, pages) if (pdf_bytes is not None and pages) else []
+    if indexed.index_error:
+        indexed.publish_status = PublishStatus.NEEDS_REVIEW
+    elif detected:
+        indexed.publish_status = PublishStatus.NEEDS_REVIEW
+    else:
+        indexed.publish_status = PublishStatus.CLEAN
+
     with transaction.atomic():
         indexed.page_count = len(pages)
         indexed.indexed_at = timezone.now()
         indexed.save()
         indexed.pages.all().delete()
+        indexed.pii_findings.all().delete()
         Page.objects.bulk_create(
             Page(
                 indexed_file=indexed,
@@ -557,6 +593,18 @@ def _index_object(obj, registration, force):
             )
             for number, page in enumerate(pages, start=1)
         )
+        if detected:
+            PiiFinding.objects.bulk_create(
+                PiiFinding(
+                    indexed_file=indexed,
+                    page_number=item.page_number,
+                    category=item.category,
+                    matched_text=item.matched_text,
+                    context=item.context,
+                    rects_json=json.dumps(item.rects),
+                )
+                for item in detected
+            )
     return indexed
 
 
