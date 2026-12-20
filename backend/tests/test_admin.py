@@ -136,6 +136,8 @@ def test_replacing_with_a_broken_file_keeps_the_old_document_and_search_text(
 ):
     """A corrupted replacement is rejected and the old searchable document remains."""
     document = add_sample("library-rules.pdf")
+    original_file_name = document.file.name
+
     assert [hit.document for hit in search_pages("library")] == [document]
     pages = list(document.pages.all())
     data = {
@@ -157,7 +159,6 @@ def test_replacing_with_a_broken_file_keeps_the_old_document_and_search_text(
     document.refresh_from_db()
 
     # The corrupted replacement must be rejected.
-    original_file_name = document.file.name
     assert document.file.name == original_file_name
 
     # The original extracted content must remain intact.

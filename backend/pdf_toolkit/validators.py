@@ -1,10 +1,9 @@
-import io
 import math
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from pypdf import PdfReader
 
 # How far into the file to look for the PDF header. Some scanners put a few
 # stray bytes before it, so it isn't always at the very start.
@@ -27,29 +26,32 @@ def validate_pdf_upload(file):
         if b"%PDF-" not in start:
             raise ValidationError("This file isn't a PDF, even though its name may end in .pdf.")
 
-        # Read the complete file once. Both PDF libraries use these same bytes.
+        # Read the complete file once for PDFium validation.
         file.seek(0)
         pdf_bytes = file.read()
 
-        # Check the PDF structure and allow PDFs that open with an empty password.
-        reader = PdfReader(io.BytesIO(pdf_bytes))
+        try:
+            with pdfium.PdfDocument(pdf_bytes) as pdf:
+                # Force PDFium to inspect the page count.
+                len(pdf)
 
-        if reader.is_encrypted and not reader.decrypt(""):
+        except Exception as exc:
+            if getattr(exc, "err_code", None) == pdfium_c.FPDF_ERR_PASSWORD:
+                raise ValidationError(
+                    "This PDF needs a password to open. Upload a copy without a password."
+                ) from exc
+
             raise ValidationError(
-                "This PDF is password-protected and cannot be opened without a password."
-            )
-
-        # Force pypdf to read the document's page tree.
-        len(reader.pages)
-
-        # Also check that PDFium can open the document.
-        pdf = pdfium.PdfDocument(pdf_bytes)
-        pdf.close()
+                "This PDF appears to be damaged or unreadable. "
+                "Try opening it in a PDF reader and upload a working copy."
+            ) from exc
 
     except ValidationError:
         raise
     except Exception as exc:
-        raise ValidationError("This PDF is damaged or cannot be opened.") from exc
+        raise ValidationError(
+            "This PDF appears to be damaged or unreadable. "
+            "Try opening it in a PDF reader and upload a working copy."
+        ) from exc
     finally:
-        # Leave the file ready for Django or the management command to use.
         file.seek(0)

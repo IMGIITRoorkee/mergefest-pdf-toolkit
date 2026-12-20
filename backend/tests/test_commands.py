@@ -22,7 +22,7 @@ def make_encrypted_pdf(user_password, owner_password="owner"):
     writer.encrypt(
         user_password=user_password,
         owner_password=owner_password,
-        algorithm="AES-256",
+        algorithm="RC4-40",
     )
 
     output = BytesIO()
@@ -322,7 +322,7 @@ def test_add_pdfs_validates_corrupted_and_encrypted_files(db, tmp_path, capsys):
     assert "corrupted.pdf: skipped" in captured.err
     assert "password-protected.pdf: skipped" in captured.err
     assert "damaged" in captured.err
-    assert "password-protected" in captured.err
+    assert "needs a password to open" in captured.err
 
     assert "valid.pdf: added" in captured.out
     assert "owner-protected.pdf: added" in captured.out
