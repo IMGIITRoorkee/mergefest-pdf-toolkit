@@ -130,7 +130,7 @@ def test_search(client, fee):
 
 def test_search_without_query(client, db):
     response = client.get(reverse("pdf_toolkit:search"))
-    assert response.json() == {"query": "", "results": []}
+    assert response.json() == {"query": "", "results": [], "tableRows": []}
 
 
 def test_post_not_allowed(client, db):
@@ -144,6 +144,7 @@ def test_post_not_allowed(client, db):
         ("document-list", []),
         ("document-detail", [1]),
         ("document-file", [1]),
+        ("document-tables", [1]),
         ("document-thumbnail", [1]),
         ("search", []),
     ],
