@@ -18,6 +18,8 @@ from .extraction import schedule_extraction
 from .models import Document
 from .search import search_pages, search_table_rows
 from .validators import validate_pdf_upload
+from .pdf_response import pdf_response
+
 
 PAGE_SIZE = 50
 PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
@@ -200,16 +202,14 @@ def document_detail(request, pk):
 
 @require_GET
 @login_required_if_set
+@require_GET
+@login_required_if_set
 def document_file(request, pk):
     document = find_document(pk)
     if document is None:
         return json_error("No such document.", 404)
-    try:
-        f = document.file.open("rb")
-    except (FileNotFoundError, ValueError):
-        return json_error("The file for this document is missing.", 404)
-    filename = f"{slugify(document.title) or 'document'}.pdf"
-    return FileResponse(f, content_type="application/pdf", filename=filename)
+    return pdf_response(request, document)
+
 
 
 def table_json(table):
