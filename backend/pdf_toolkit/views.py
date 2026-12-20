@@ -10,7 +10,7 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.module_loading import import_string
-from django.utils.text import slugify
+
 from django.views.decorators.http import require_http_methods
 
 from . import registry
@@ -200,8 +200,7 @@ def document_detail(request, pk):
     return JsonResponse(document_json(document))
 
 
-@require_GET
-@login_required_if_set
+
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
