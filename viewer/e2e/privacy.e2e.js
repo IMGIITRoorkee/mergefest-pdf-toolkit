@@ -115,12 +115,12 @@ function viewer(page) {
 }
 
 function textFields(page) {
-  return viewer(page).locator(".annotationLayer :is(input[type='text'], textarea)");
+  return viewer(page).locator(".ptk-fields :is(input[type='text'], textarea)");
 }
 
 async function openForm(page) {
   await page.goto(`/#notice=${NOTICE.id}&page=1`);
-  await expect(viewer(page).locator(".annotationLayer [name='name']")).toBeVisible();
+  await expect(viewer(page).locator(".ptk-fields [name='name']")).toBeVisible();
   await page.waitForLoadState("networkidle");
 }
 
@@ -139,7 +139,7 @@ async function fillIn(page, marker) {
     await field.fill("");
     await field.pressSequentially(marker);
   }
-  const layer = viewer(page).locator(".annotationLayer");
+  const layer = viewer(page).locator(".ptk-fields");
   await layer.locator("[name='agree']").check();
   await layer.locator("[name='year']").nth(1).check();
   await layer.locator("[name='block']").selectOption("Block B");
@@ -241,11 +241,11 @@ async function fillAndCheck(browser, baseURL, marker) {
 
   // A reload brings it all back, from this tab's sessionStorage only.
   await page.reload();
-  await expect(viewer(page).locator(".annotationLayer [name='name']")).toHaveValue(marker);
+  await expect(viewer(page).locator(".ptk-fields [name='name']")).toHaveValue(marker);
   await page.waitForLoadState("networkidle");
   for (const field of await textFields(page).all()) await expect(field).toHaveValue(marker);
   await expect(viewer(page).locator(".ptk-added-view")).toHaveText(marker);
-  await expect(viewer(page).locator(".annotationLayer [name='agree']")).toBeChecked();
+  await expect(viewer(page).locator(".ptk-fields [name='agree']")).toBeChecked();
   const kept = await page.evaluate(() => ({
     session: JSON.stringify({ ...sessionStorage }),
     local: JSON.stringify({ ...localStorage }),
@@ -286,8 +286,8 @@ test("Don't keep on this computer keeps nothing past a reload", async ({ browser
   expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage }))).not.toContain(MARKER);
 
   await page.reload();
-  await expect(viewer(page).locator(".annotationLayer [name='course']")).toHaveValue("B.Tech");
-  await expect(viewer(page).locator(".annotationLayer [name='name']")).toHaveValue("");
+  await expect(viewer(page).locator(".ptk-fields [name='course']")).toHaveValue("B.Tech");
+  await expect(viewer(page).locator(".ptk-fields [name='name']")).toHaveValue("");
   await expect(viewer(page).locator(".ptk-added")).toHaveCount(0);
   await expect(
     viewer(page).getByRole("checkbox", { name: "Don't keep on this computer" }),
@@ -304,7 +304,7 @@ test("Clear puts the file's own values back, here and after a reload", async ({
   const context = await browser.newContext({ baseURL });
   const { page, record } = await watch(context);
   await openForm(page);
-  const layer = viewer(page).locator(".annotationLayer");
+  const layer = viewer(page).locator(".ptk-fields");
   // PDF.js draws check boxes and radio buttons on canvases inside the fields.
   const drawings = layer.locator("canvas");
   const drawn = await drawings.count();

@@ -285,7 +285,7 @@ function hintCovers(page) {
           r.bottom > box.top
         );
       };
-      const found = [...onPage.querySelectorAll(".textLayer span, .annotationLayer section")]
+      const found = [...onPage.querySelectorAll(".textLayer span, .ptk-fields section")]
         .filter((other) => other !== own && meets(other))
         .map((other) => other.textContent.trim() || other.dataset.annotationId);
       const edges = onPage.getBoundingClientRect();

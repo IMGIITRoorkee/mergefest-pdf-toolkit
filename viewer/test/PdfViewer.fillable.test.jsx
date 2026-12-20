@@ -185,7 +185,7 @@ describe("PdfViewer without fillable", () => {
 
     expect(loadDocument).toHaveBeenCalledWith("/form.pdf", { onProgress: expect.any(Function) });
     expect(formCode.loads).toBe(0);
-    expect(document.querySelector(".annotationLayer")).toBeNull();
+    expect(document.querySelector(".ptk-fields")).toBeNull();
     expect(pdf.pages[0].render.mock.calls[0][0]).not.toHaveProperty("annotationMode");
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/form.pdf");
   });
@@ -195,7 +195,7 @@ describe("PdfViewer without fillable", () => {
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
 
     expect(formCode.loads).toBe(0);
-    expect(document.querySelector(".annotationLayer")).toBeNull();
+    expect(document.querySelector(".ptk-fields")).toBeNull();
   });
 
   // PdfCompare hands its viewers the documents it has loaded, for viewing.
@@ -207,7 +207,7 @@ describe("PdfViewer without fillable", () => {
 
     expect(loadDocument).not.toHaveBeenCalled();
     expect(formCode.loads).toBe(0);
-    expect(document.querySelector(".annotationLayer")).toBeNull();
+    expect(document.querySelector(".ptk-fields")).toBeNull();
     expect(screen.queryByRole("button", { name: /fill in/i })).toBeNull();
   });
 });
@@ -384,7 +384,7 @@ describe("PdfViewer with fillable", () => {
 
     expect(await screen.findByText(/made with XFA/)).toHaveAttribute("role", "status");
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/xfa.pdf");
-    expect(document.querySelector(".annotationLayer")).toBeNull();
+    expect(document.querySelector(".ptk-fields")).toBeNull();
   });
 });
 
@@ -639,6 +639,117 @@ describe("Fill in mode", () => {
       expect.objectContaining({ page: 1, type: "text", text: "Ravi", x: 100, y: 600, size: 12 }),
       expect.objectContaining({ page: 1, type: "tick", x: 293, y: 407, size: 14 }),
     ]);
+  });
+});
+
+describe("Keyboard shortcuts", () => {
+  // Every shortcut: next page, last page, first page, zoom in (+ and =) and out.
+  const SHORTCUTS = "{ArrowRight}{PageDown}{End}{Home}{PageUp}{ArrowLeft}+=-";
+  const expectPage = (label) =>
+    expect(screen.getByRole("textbox", { name: "Page" })).toHaveAccessibleDescription(label);
+  const zoom = () => document.querySelector(".ptk-zoom").textContent;
+  const pages = () => screen.getByRole("region", { name: "Pages" });
+
+  beforeEach(() => {
+    pdf = fakeForm(3);
+    // Page 1 also has a fee the form would work out, which the reader types.
+    const first = pdf.pages[0];
+    const fields = first.getAnnotations.getMockImplementation();
+    first.getAnnotations.mockImplementation(async () => [
+      ...(await fields()),
+      {
+        id: "30R",
+        annotationType: WIDGET,
+        fieldName: "Total fee",
+        fieldType: "Tx",
+        actions: { Calculate: ["AFSimple_Calculate"] },
+      },
+    ]);
+  });
+
+  it("don't fire while typing in a field, the fee field, added text or the Clear question", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    const zoomed = zoom();
+
+    // Clicking a field keeps focus in it, so what's typed goes there.
+    const name = screen.getByRole("textbox", { name: "Name 1" });
+    await user.click(name);
+    expect(name).toHaveFocus();
+    await user.keyboard(`Ravi-Kumar${SHORTCUTS}`);
+    // Home took the caret to the start, so +, = and - went in there.
+    expect(name).toHaveValue("+=-Ravi-Kumar");
+
+    const fee = screen.getByRole("textbox", { name: "Total fee" });
+    await user.click(fee);
+    expect(fee).toHaveFocus();
+    await user.keyboard(`1500+250=1750-0${SHORTCUTS}`);
+    expect(fee).toHaveValue("+=-1500+250=1750-0");
+
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    const box = await screen.findByRole("textbox", { name: "Text on page 1" });
+    await waitFor(() => expect(box).toHaveFocus());
+    await user.keyboard(`A-1${SHORTCUTS}`);
+    expect(box).toHaveValue("+=-A-1");
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.keyboard(SHORTCUTS);
+    expect(footer()).toHaveTextContent("Clear everything you've typed and added?");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expectPage("Page 1 of 3");
+    expect(zoom()).toBe(zoomed);
+  });
+
+  it("leave the arrow keys to an added tick or text being moved", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    await user.click(screen.getByRole("button", { name: "Tick" }));
+    fireEvent.click(fillLayer(), { clientX: 100, clientY: 200 });
+    const tick = await screen.findByRole("button", { name: /^Tick\./ });
+    await waitFor(() => expect(tick).toHaveFocus());
+
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(position(tick)).toEqual({ left: 95, top: 193 });
+    await user.keyboard("{ArrowLeft}");
+    expect(position(tick)).toEqual({ left: 94, top: 193 });
+    expectPage("Page 1 of 3");
+  });
+
+  it("still work in Fill in mode with no field focused", async () => {
+    const user = userEvent.setup();
+    await startFilling(user);
+    const zoomed = zoom();
+
+    pages().focus();
+    await user.keyboard("{ArrowRight}");
+    expectPage("Page 2 of 3");
+    await user.keyboard("{End}");
+    expectPage("Page 3 of 3");
+    await user.keyboard("{Home}");
+    expectPage("Page 1 of 3");
+    await user.keyboard("+");
+    expect(zoom()).not.toBe(zoomed);
+    await user.keyboard("-");
+    expect(zoom()).toBe(zoomed);
+
+    // On the page itself, where Enter adds text.
+    fillLayer(1).focus();
+    await user.keyboard("{PageDown}");
+    expectPage("Page 2 of 3");
+    expect(screen.queryByRole("textbox", { name: /^Text on page/ })).toBeNull();
+  });
+
+  it("work after clicking a page outside Fill in mode", async () => {
+    const user = userEvent.setup();
+    render(<PdfViewer url="/form.pdf" fillable />);
+    await screen.findByRole("textbox", { name: "Name 1" });
+
+    await user.click(fillLayer(1));
+    expect(pages()).toContainElement(document.activeElement);
+    await user.keyboard("{ArrowRight}");
+    expectPage("Page 2 of 3");
   });
 });
 

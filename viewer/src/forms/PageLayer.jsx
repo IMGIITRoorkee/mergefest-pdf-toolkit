@@ -371,7 +371,7 @@ export default function PageLayer({
           />
         ))}
       </div>
-      <div ref={fieldsRef} className="annotationLayer" />
+      <div ref={fieldsRef} className="ptk-fields" />
     </>
   );
 }

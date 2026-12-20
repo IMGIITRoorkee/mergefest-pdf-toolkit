@@ -4,6 +4,7 @@ import {
   captureAnchor,
   contentSize,
   currentPage,
+  fitPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
@@ -128,6 +129,8 @@ function Viewer({
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
   const alignInitialPage = useRef(initialPage > 1);
+  // Set by Fit page: the page to bring to the top once the new layout is drawn.
+  const fitAlignPage = useRef(null);
   const committed = useRef(null);
   const touchPoints = useRef(new Map());
   const pinchSession = useRef(null);
@@ -209,6 +212,28 @@ function Viewer({
     }
     setScroll(readScroll(el));
     changePage(target);
+  }
+
+  // Fit the page being read in the view, and show all of it from its top edge.
+  function handleFitPage() {
+    const el = scrollRef.current;
+    if (!el || !pageSizes?.length || !activeScale) return;
+    clearWheelSession();
+    pinchSession.current = null;
+    setGesturePreview(null);
+
+    const visible = currentPage(layout, el.scrollTop, viewHeight);
+    const size = pageSizes[visible - 1];
+    if (!size) return;
+    const scale = fitPage(size.width, size.height, viewWidth, viewHeight);
+    announce(`Fit page, zoom ${Math.round(scale * 100)}%`);
+
+    if (Math.abs(scale - activeScale) < 1e-4) {
+      scrollToPage(visible);
+      return;
+    }
+    fitAlignPage.current = visible;
+    setZoom({ origin: scale, scale });
   }
 
   function recordScroll(el) {
@@ -467,6 +492,71 @@ function Viewer({
     };
   }, [activeScale, applyZoomAt, cancelPinchSession, clearWheelSession]);
 
+  // Clicking the pages lets the keyboard shortcuts work. A click on something
+  // in a page that took focus itself, like a form field or added text, keeps
+  // it there, so what's typed next goes in it.
+  function focusPages(event) {
+    const scroller = event.currentTarget;
+    const focused = document.activeElement;
+    if (focused && focused !== scroller && scroller.contains(focused)) return;
+    scroller.focus();
+  }
+
+  function handleKeyDown(event) {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    // Something in a page used the key already: an arrow key moving added
+    // text or a tick in Fill in mode, say.
+    if (event.defaultPrevented) return;
+    const target = event.target;
+
+    // Ignore keyboard input from editable elements: form fields, the text
+    // boxes Fill in adds, and anything contenteditable.
+    if (
+      target instanceof Element &&
+      target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+    ) {
+      return;
+    }
+
+    switch (event.key) {
+      case "ArrowLeft":
+      case "PageUp":
+        event.preventDefault();
+        scrollToPage(pageRef.current - 1);
+        break;
+
+      case "ArrowRight":
+      case "PageDown":
+        event.preventDefault();
+        scrollToPage(pageRef.current + 1);
+        break;
+
+      case "Home":
+        event.preventDefault();
+        scrollToPage(1);
+        break;
+
+      case "End":
+        event.preventDefault();
+        scrollToPage(layout.length);
+        break;
+
+      case "+":
+      case "=":
+        event.preventDefault();
+        if (activeScale) handleZoom(zoomIn(activeScale));
+        break;
+
+      case "-":
+        event.preventDefault();
+        if (activeScale) handleZoom(zoomOut(activeScale));
+        break;
+
+      default:
+        break;
+    }
+  }
+
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !layout.length) return;
@@ -478,7 +568,13 @@ function Viewer({
       return;
 
     let anchor = null;
-    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
+    const fitTarget = fitAlignPage.current;
+    fitAlignPage.current = null;
+    if (fitTarget) {
+      const target = Math.min(Math.max(fitTarget, 1), layout.length);
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      changePage(target);
+    } else if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -629,6 +725,7 @@ function Viewer({
         onGoToPage={(number) => scrollToPage(number, { say: true })}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onFitPage={handleFitPage}
         onToggleFullscreen={toggleFullscreen}
       />
       {form && <form.Bar />}
@@ -643,6 +740,8 @@ function Viewer({
       <div
         className={gesturePreview?.active ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
         ref={scrollRef}
+        onClick={focusPages}
+        onKeyDown={handleKeyDown}
         onScroll={(event) => recordScroll(event.currentTarget)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

@@ -1,4 +1,5 @@
-@import "pdfjs-dist/web/pdf_viewer.css";
+@import "./textLayer.css";
+@import "./fieldLayer.css";
 
 .ptk-viewer {
   container-type: inline-size;
@@ -474,7 +475,7 @@
 }
 
 /* Form fields, when the viewer is fillable. PDF.js sizes the layer from these. */
-.ptk-page .annotationLayer {
+.ptk-page .ptk-fields {
   --scale-round-x: 1px;
   --scale-round-y: 1px;
 
@@ -486,7 +487,7 @@
    out it shrinks with the page, but stays bigger than the form's own text, so
    it keeps to the space beside the field. It doesn't take clicks, so it never
    stops a tap on what's under it. */
-.ptk-page .annotationLayer .ptk-field-hint {
+.ptk-page .ptk-fields .ptk-field-hint {
   display: none;
   position: absolute;
   top: 50%;
@@ -508,30 +509,34 @@
   pointer-events: none;
 }
 
-.ptk-page .annotationLayer section:focus-within > .ptk-field-hint {
+.ptk-page .ptk-fields section:focus-within > .ptk-field-hint {
   display: block;
 }
 
 /* PDF.js keeps 2px of a text field or dropdown for a border it shows on hover
    and focus, and that doesn't shrink with the page. On a phone, or zoomed
    out, that left less room than a line of text, and its bottom was cut off.
-   Show hover and focus with outlines, which take no room. */
-.ptk-page
-  .annotationLayer
-  :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select) {
+   Show hover and focus with outlines, which take no room.
+
+   These rules and fieldLayer.css write out their selector lists instead of
+   using :is(): the library build targets older browsers, so each rule with
+   :is() is shipped three times (with :-webkit-any() and :-moz-any() too). */
+.ptk-page .ptk-fields .textWidgetAnnotation input,
+.ptk-page .ptk-fields .textWidgetAnnotation textarea,
+.ptk-page .ptk-fields .choiceWidgetAnnotation select {
   border-width: 0;
   padding-block: 0;
 }
 
-.ptk-page
-  .annotationLayer
-  :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select):hover {
+.ptk-page .ptk-fields .textWidgetAnnotation input:hover,
+.ptk-page .ptk-fields .textWidgetAnnotation textarea:hover,
+.ptk-page .ptk-fields .choiceWidgetAnnotation select:hover {
   outline: 2px solid var(--input-hover-border-color);
 }
 
-.ptk-page
-  .annotationLayer
-  :is(.textWidgetAnnotation :is(input, textarea), .choiceWidgetAnnotation select):focus {
+.ptk-page .ptk-fields .textWidgetAnnotation input:focus,
+.ptk-page .ptk-fields .textWidgetAnnotation textarea:focus,
+.ptk-page .ptk-fields .choiceWidgetAnnotation select:focus {
   outline: 2px solid var(--input-focus-border-color);
 }
 
@@ -634,7 +639,8 @@
   color: inherit;
 }
 
-button.ptk-added-mark {
+/* The tick in Fill in mode, which can be dragged. */
+.ptk-added-mark[type="button"] {
   outline-offset: 1px;
   cursor: grab;
 }
@@ -657,9 +663,9 @@ button.ptk-added-mark {
   white-space: nowrap;
 }
 
-/* A fillable viewer's toolbar has one more button, Fill in. On phones its
-   buttons are a little narrower (still 40px tall), and so are the page box and
-   the toolbar's edges, so Download fits, with room to spare for a wider font
+/* A fillable viewer's toolbar has one more button, Fill in, next to Fit page.
+   On phones its buttons are narrower (32px, still 40px tall), and so are the
+   page box and the toolbar's edges, so Download fits, with room to spare for a wider font
    than ours, instead of being scrolled out of sight. The title takes what's
    left and is the first thing to shrink; on the narrowest phones there's no
    room for it (it would show as one letter), so it's left out. */
@@ -669,15 +675,17 @@ button.ptk-added-mark {
   }
 }
 
+@container ptk-viewer (max-width: 420px) {
+  .ptk-toolbar-fillable .ptk-button {
+    flex-basis: 32px;
+    width: 32px;
+    min-width: 32px;
+  }
+}
+
 @container ptk-viewer (max-width: 380px) {
   .ptk-toolbar-fillable {
     padding-inline: 2px;
-  }
-
-  .ptk-toolbar-fillable .ptk-button {
-    flex-basis: 36px;
-    width: 36px;
-    min-width: 36px;
   }
 
   .ptk-toolbar-fillable .ptk-page-number {
