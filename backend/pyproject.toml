@@ -25,7 +25,12 @@ ocr = [
     "pypdfium2>=4.0",
     "pytesseract>=0.3.10",
 ]
+tables = [
+    "pdfplumber>=0.11.10,<0.12",
+]
 dev = [
+    # The table tests need it.
+    "django-pdf-toolkit[tables]",
     "pytest>=8",
     "pytest-django>=4.8",
     "ruff>=0.6",
@@ -38,7 +43,7 @@ Source = "https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit"
 include = ["pdf_toolkit*"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "demo.settings"
+DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = ["."]
 testpaths = ["tests"]
 

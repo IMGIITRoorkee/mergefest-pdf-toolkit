@@ -11,7 +11,8 @@ from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Document, Page
+from .models import Document, IndexedFile, Page, Table, TableRow
+from .tables import extract_tables
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -315,6 +316,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
         )
         if not same_file:
             locked.pages.all().delete()
+            locked.tables.all().delete()
             locked.page_count = 0
             locked.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
@@ -331,8 +333,44 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
     return True
 
 
+def _read_tables(pdf_bytes, document):
+    """The document's tables, or None if they couldn't be read: pdfplumber
+    isn't installed or failed on this file. They are extra, so the text is
+    indexed either way."""
+    try:
+        return extract_tables(io.BytesIO(pdf_bytes))
+    except Exception as exc:
+        logger.warning("Could not read the tables of document %s: %s", document.pk, exc)
+        return None
+
+
+def _store_tables(document, tables):
+    document.tables.all().delete()
+    for number, found in enumerate(tables, start=1):
+        table = Table(
+            document=document,
+            number=number,
+            first_page=found.pages[0],
+            last_page=found.pages[-1],
+            certain=found.certain,
+            reasons=found.reasons,
+        )
+        if not found.certain:
+            table.save()
+            continue
+        table.heading = found.grid[: found.heading_rows]
+        table.spans = found.spans
+        table.save()
+        rows = zip(found.grid, found.row_pages, strict=True)
+        TableRow.objects.bulk_create(
+            TableRow(table=table, number=n, page=page, cells=cells, text="\n".join(cells))
+            for n, (cells, page) in enumerate(list(rows)[found.heading_rows :], start=1)
+        )
+
+
 def index_document(document, expected_version=None):
-    """Extract the document's text page by page and store it for search.
+    """Extract the document's text page by page, and its tables, and store
+    them for search.
 
     Returns True if the file could be opened. Each page records whether its
     text came from the PDF or from OCR, or why it's missing. A file that can't
@@ -343,9 +381,9 @@ def index_document(document, expected_version=None):
     opened, the old pages are removed, so search doesn't point at a file they
     aren't in. They are only kept when the same file fails again, e.g. after
     the extraction code changed. Re-indexing on a machine without OCR keeps
-    the text OCR found earlier, as long as the file is the same. When
-    expected_version is given, stale runs abort without overwriting newer
-    uploads.
+    the text OCR found earlier, as long as the file is the same. Tables
+    follow the same rule. When expected_version is given, stale runs abort
+    without overwriting newer uploads.
     """
     if expected_version is not None:
         claimed = Document.objects.filter(
@@ -393,6 +431,7 @@ def index_document(document, expected_version=None):
         return False
 
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    tables = _read_tables(pdf_bytes, document)
     with transaction.atomic():
         locked = Document.objects.select_for_update().filter(pk=document.pk).first()
         if locked is None or (
@@ -417,6 +456,11 @@ def index_document(document, expected_version=None):
             )
             for number, page in enumerate(result.pages, start=1)
         )
+        # Tables that couldn't be read now are kept only if they're from this file.
+        if tables is not None:
+            _store_tables(locked, tables)
+        elif locked.file_sha256 != sha256:
+            locked.tables.all().delete()
         locked.page_count = len(result.pages)
         locked.file_sha256 = sha256
         locked.index_error = ""
@@ -461,3 +505,111 @@ def schedule_extraction(document):
         return None
 
     return index_document(document, expected_version=document.extraction_version)
+
+
+def index_object(obj, registration, *, force=False):
+    """Index the PDF in a registered object's file field, where it is.
+
+    Called after the object is saved (see registry.py), and by `manage.py
+    reindex --model`. It never raises: this runs inside the app's own save, and
+    a broken PDF mustn't stop a notice from being saved. A file that can't be
+    read is logged and kept on the IndexedFile as index_error instead. Returns
+    the IndexedFile, or None if there's no file to index or it went wrong.
+    """
+    try:
+        return _index_object(obj, registration, force)
+    except Exception:
+        logger.exception("Could not index %s %s", registration.label, obj.pk)
+        return None
+
+
+def _index_object(obj, registration, force):
+    from django.contrib.contenttypes.models import ContentType
+
+    content_type = ContentType.objects.get_for_model(registration.model)
+    fieldfile = getattr(obj, registration.file_field)
+    existing = IndexedFile.objects.filter(
+        content_type=content_type, object_id=obj.pk, field_name=registration.file_field
+    ).first()
+
+    if not fieldfile:
+        # The file was cleared: there's nothing to find any more.
+        if existing:
+            existing.delete()
+        return None
+
+    if registration.date:
+        date = registration.date(obj)
+    else:
+        date = existing.date if existing else timezone.now()
+
+    pdf_bytes = None
+    read_error = None
+    try:
+        with fieldfile.open("rb") as f:
+            pdf_bytes = f.read()
+    except Exception as exc:
+        read_error = exc
+    sha256 = hashlib.sha256(pdf_bytes).hexdigest() if pdf_bytes is not None else ""
+
+    if existing and sha256 and existing.file_sha256 == sha256 and not force:
+        # Same content as last time, e.g. only the title changed. Don't extract it again.
+        # This compares the content, not the name: storage that overwrites files keeps the
+        # name when a notice's PDF is replaced.
+        changed = []
+        if existing.date != date:
+            existing.date = date
+            changed.append("date")
+        if existing.file_name != fieldfile.name:
+            existing.file_name = fieldfile.name
+            changed.append("file_name")
+        if changed:
+            existing.save(update_fields=changed)
+        return existing
+
+    indexed = existing or IndexedFile(
+        content_type=content_type, object_id=obj.pk, field_name=registration.file_field
+    )
+    indexed.file_name = fieldfile.name
+    indexed.date = date
+    indexed.file_sha256 = sha256
+    try:
+        if read_error is not None:
+            raise read_error
+        pages = _extract(pdf_bytes).pages
+    except Exception as exc:
+        logger.warning(
+            "Could not read %s (%s %s): %s", fieldfile.name, registration.label, obj.pk, exc
+        )
+        pages = []
+        indexed.index_error = str(exc) or exc.__class__.__name__
+    else:
+        indexed.index_error = ""
+
+    with transaction.atomic():
+        indexed.page_count = len(pages)
+        indexed.indexed_at = timezone.now()
+        indexed.save()
+        indexed.pages.all().delete()
+        Page.objects.bulk_create(
+            Page(
+                indexed_file=indexed,
+                number=number,
+                text=page.text,
+                source=page.source,
+                error=page.error,
+            )
+            for number, page in enumerate(pages, start=1)
+        )
+    return indexed
+
+
+def remove_index(obj):
+    """Forget the PDFs of an object that was deleted."""
+    from django.contrib.contenttypes.models import ContentType
+
+    try:
+        content_type = ContentType.objects.get_for_model(type(obj))
+        IndexedFile.objects.filter(content_type=content_type, object_id=obj.pk).delete()
+    except Exception:
+        logger.exception("Could not remove the index of %s %s", type(obj).__name__, obj.pk)

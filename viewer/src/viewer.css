@@ -91,6 +91,20 @@
   gap: 4px;
 }
 
+/* The page box: looks like the old "3 / 12" text until you click it. */
+.ptk-page-input {
+  box-sizing: content-box;
+  min-width: 1ch;
+  padding: 2px 4px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 4px;
+  background: var(--ptk-toolbar-background);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .ptk-spacer {
   flex: 1 1 auto;
   min-width: 0;
@@ -379,6 +393,12 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  touch-action: pan-x pan-y;
+}
+
+.ptk-scroll-pinching {
+  touch-action: none;
+  overflow: hidden;
 }
 
 .ptk-pages {
