@@ -293,26 +293,26 @@ describe("PdfViewer reading position", () => {
   });
 
   it("navigates to a direct PDF destination and reports the page", async () => {
-  click("direct-link");
+    click("direct-link");
 
-  await waitFor(() => {
-    expect(onPageChange).toHaveBeenCalledWith(3);
+    await waitFor(() => {
+      expect(onPageChange).toHaveBeenCalledWith(3);
+    });
+
+    const layout = layoutPages(sizes, 1);
+    expect(el.scrollTop).toBe(layout[2].top + 780 - 12);
+    expect(el.scrollLeft).toBe(133);
   });
 
-  const layout = layoutPages(sizes, 1);
-  expect(el.scrollTop).toBe(layout[2].top + 780 - 12);
-  expect(el.scrollLeft).toBe(133);
-});
+  it("navigates to a named PDF destination and reports the page", async () => {
+    click("named-link");
 
-it("navigates to a named PDF destination and reports the page", async () => {
-  click("named-link");
+    await waitFor(() => {
+      expect(onPageChange).toHaveBeenCalledWith(4);
+    });
 
-  await waitFor(() => {
-    expect(onPageChange).toHaveBeenCalledWith(4);
+    const layout = layoutPages(sizes, 1);
+    expect(el.scrollTop).toBe(layout[3].top + 770 - 12);
+    expect(el.scrollLeft).toBe(5);
   });
-
-  const layout = layoutPages(sizes, 1);
-  expect(el.scrollTop).toBe(layout[3].top + 770 - 12);
-  expect(el.scrollLeft).toBe(5);
-});
 });
