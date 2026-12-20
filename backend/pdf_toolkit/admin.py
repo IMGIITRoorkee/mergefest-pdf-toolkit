@@ -80,6 +80,13 @@ class DocumentAdminForm(forms.ModelForm):
         return file
 
 
+def _missing_ocr_note(document):
+    page = document.pages.filter(
+        source=Page.Source.MISSING, error__contains="missing OCR language data"
+    ).first()
+    return page.error if page else ""
+
+
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
     form = DocumentAdminForm
@@ -139,6 +146,14 @@ class DocumentAdmin(admin.ModelAdmin):
                     messages.WARNING,
                 )
                 return
+            ocr_note = _missing_ocr_note(obj)
+            if ocr_note:
+                self.message_user(
+                    request,
+                    f"Saved, but OCR couldn't run: {ocr_note}",
+                    messages.WARNING,
+                )
+                return
             missing = obj.pages.filter(source=Page.Source.MISSING).count()
             if missing:
                 self.message_user(
@@ -162,11 +177,21 @@ class DocumentAdmin(admin.ModelAdmin):
             )
             return
 
-        failed = [doc.title for doc in queryset if not schedule_extraction(doc)]
+        failed = []
+        ocr_warnings = []
+        for doc in queryset:
+            if not schedule_extraction(doc):
+                failed.append(doc.title)
+                continue
+            note = _missing_ocr_note(doc)
+            if note and note not in ocr_warnings:
+                ocr_warnings.append(note)
         if failed:
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
         else:
             self.message_user(request, f"Extracted text from {queryset.count()} document(s).")
+        for note in ocr_warnings:
+            self.message_user(request, f"OCR couldn't run: {note}", messages.WARNING)
 
 
 @admin.register(IndexedFile)

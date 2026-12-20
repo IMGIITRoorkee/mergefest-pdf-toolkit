@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
@@ -46,7 +47,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
-    query = " ".join(query.split())
+    query = unicodedata.normalize("NFC", " ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
@@ -133,6 +134,9 @@ def _join_lines(text, hyphen):
 
 
 def make_snippet(text, query, radius=SNIPPET_RADIUS):
+    def make_snippet(text, query, radius=SNIPPET_RADIUS):
+        query = unicodedata.normalize("NFC", query)
+
     # Cut the snippet from whichever form of the text the query was found in.
     for hyphen in (KEEP_HYPHEN, DROP_HYPHEN):
         joined = _join_lines(text, hyphen)

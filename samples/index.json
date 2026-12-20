@@ -35,17 +35,24 @@
     "id": 5
   },
   {
+    "file": "hostel-mess-bilingual-scan.pdf",
+    "title": "Mess rebate and winter schedule (bilingual notice)",
+    "date": "2026-12-08",
+    "pageCount": 1,
+    "id": 6
+  },
+  {
     "file": "winter-vacation-two-columns.pdf",
     "title": "Guidelines for the winter vacation",
     "date": "2026-12-05",
     "pageCount": 1,
-    "id": 6
+    "id": 7
   },
   {
     "file": "bhawan-day-tagged.pdf",
     "title": "Bhawan day 2026",
     "date": "2026-12-06",
     "pageCount": 1,
-    "id": 7
+    "id": 8
   }
 ]

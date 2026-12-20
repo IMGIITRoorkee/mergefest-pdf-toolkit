@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pikepdf
+import pypdfium2 as pdfium
 from fpdf import FPDF
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -355,6 +356,130 @@ def scanned_timings():
         "sports-winter-timings-scan.pdf",
         "Winter timings of the swimming pool and gym",
         "2026-12-02",
+    )
+
+
+DEVANAGARI_FONTS = [
+    Path(r"C:\Windows\Fonts\Nirmala.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"),
+    Path("/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf"),
+    Path("/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc"),
+]
+
+
+def _find_devanagari_font():
+    for path in DEVANAGARI_FONTS:
+        if path.exists():
+            return path
+    raise FileNotFoundError(
+        "No Devanagari TTF font found. Install Noto Sans Devanagari or update DEVANAGARI_FONTS."
+    )
+
+
+def scanned_bilingual_notice():
+    """An image-only bilingual (Hindi + English) scanned notice."""
+    font_path = _find_devanagari_font()
+    draft = FPDF(format="A4")
+    draft.set_margins(20, 18, 20)
+    draft.set_auto_page_break(False)
+    draft.add_font("Deva", "", str(font_path))
+    draft.set_text_shaping(True)
+    draft.add_page()
+
+    draft.set_font("Deva", "", 15)
+    draft.cell(0, 8, "भारतीय प्रौद्योगिकी संस्थान रुड़की", align="C", new_x="LMARGIN", new_y="NEXT")
+    draft.set_font("Helvetica", "B", 13)
+    draft.cell(
+        0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
+    )
+    draft.set_font("Deva", "", 11)
+    draft.cell(
+        0,
+        7,
+        "मुख्य वार्डन कार्यालय / Office of the Chief Warden",
+        align="C",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    draft.line(20, draft.get_y() + 2, 190, draft.get_y() + 2)
+    draft.ln(7)
+
+    draft.set_font("Helvetica", "", 10)
+    draft.cell(0, 6, "No. CW/MESS/2026/104", new_x="RIGHT")
+    draft.cell(0, 6, "Dated: 8 December 2026", align="R", new_x="LMARGIN", new_y="NEXT")
+    draft.ln(5)
+
+    draft.set_font("Deva", "", 13)
+    draft.cell(0, 8, "सूचना / NOTICE", align="C", new_x="LMARGIN", new_y="NEXT")
+    draft.ln(2)
+
+    draft.set_font("Deva", "", 11)
+    hindi_paras = [
+        "समस्त छात्रावास निवासियों को सूचित किया जाता है कि शीतकालीन अवकाश के दौरान "
+        "भोजनालय छूट के लिए आवेदन पोर्टल 10 दिसम्बर 2026 से खुला रहेगा।",
+        "जो विद्यार्थी पाँच दिन या उससे अधिक समय के लिए परिसर से बाहर जा रहे हैं, वे "
+        "प्रस्थान से कम से कम दो दिन पहले छात्रावास कार्यालय में आवेदन जमा करें।",
+        "शीतकालीन अवकाश के समय भोजनालय सुबह 08:00 से 09:30 तथा रात 19:30 से 21:00 बजे तक खुला रहेगा।",
+    ]
+    for para in hindi_paras:
+        draft.multi_cell(0, 7, para, new_x="LMARGIN", new_y="NEXT")
+        draft.ln(2)
+
+    draft.ln(4)
+    draft.set_font("Helvetica", "", 11)
+    english_paras = [
+        "All hostel residents are informed that the mess rebate portal for the winter "
+        "vacation will open on 10 December 2026.",
+        "Students leaving the campus for five days or more must submit their rebate "
+        "application at the bhawan office at least two days before departure.",
+        "During the winter break, the dining hall will serve meals from 08:00 to 09:30 "
+        "and from 19:30 to 21:00.",
+    ]
+    for para in english_paras:
+        draft.multi_cell(0, 6.5, para, new_x="LMARGIN", new_y="NEXT")
+        draft.ln(2)
+
+    draft.ln(8)
+    draft.set_font("Deva", "", 11)
+    draft.cell(0, 7, "मुख्य वार्डन / Chief Warden", align="R", new_x="LMARGIN", new_y="NEXT")
+    draft.set_y(-18)
+    draft.set_font("Helvetica", "I", 8)
+    draft.set_text_color(110)
+    draft.cell(0, 5, FOOTER, align="L")
+
+    # Rasterize the rendered page so the final sample is a genuine scan (image-only PDF).
+    raw_pdf = bytes(draft.output())
+    doc = pdfium.PdfDocument(raw_pdf)
+    try:
+        bitmap = doc[0].render(scale=200 / 72)
+        img = bitmap.to_pil().convert("L")
+        bitmap.close()
+    finally:
+        doc.close()
+
+    rng = random.Random(19)
+    width, height = img.size
+    for _ in range(2500):
+        x, y = rng.randrange(width), rng.randrange(height)
+        img.putpixel((x, y), rng.randrange(120, 200))
+    img = img.rotate(0.6, resample=Image.BICUBIC, fillcolor=255).filter(
+        ImageFilter.GaussianBlur(0.5)
+    )
+
+    scan = io.BytesIO()
+    img.save(scan, format="JPEG", quality=75)
+
+    pdf = FPDF(format="A4")
+    pdf.set_creation_date(CREATED)
+    pdf.set_creator("scripts/make_samples.py")
+    pdf.add_page()
+    pdf.image(scan, x=0, y=0, w=210, h=297)
+    return save(
+        pdf,
+        "hostel-mess-bilingual-scan.pdf",
+        "Mess rebate and winter schedule (bilingual notice)",
+        "2026-12-08",
     )
 
 
@@ -720,6 +845,7 @@ def main():
         placement_registration(),
         library_rules(),
         scanned_timings(),
+        scanned_bilingual_notice(),
         two_column_notice(),
         tagged_notice(),
     ]
