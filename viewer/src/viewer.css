@@ -316,22 +316,6 @@
   }
 }
 
-@container ptk-viewer (max-width: 340px) {
-  .ptk-toolbar {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-
-  .ptk-spacer {
-    display: none;
-  }
-
-  /* Only a letter of it would fit, and the viewer is still labelled with it. */
-  .ptk-title {
-    display: none;
-  }
-}
-
 @container ptk-viewer (max-width: 380px) {
   .ptk-toolbar {
     gap: 1px;
@@ -342,7 +326,7 @@
     gap: 1px;
   }
 
-  /* Narrower, so all seven buttons fit on a 320px phone. Still 40px tall. */
+  /* Keep the buttons 40px tall; widths tighten further below 340px. */
   .ptk-button {
     flex-basis: 36px;
     min-width: 36px;
@@ -374,6 +358,40 @@
     gap: 2px;
     padding: 0 4px;
     font-size: 11px;
+  }
+}
+
+@container ptk-viewer (max-width: 340px) {
+  .ptk-toolbar {
+    flex-flow: row wrap !important;
+    justify-content: flex-start;
+    gap: 0;
+    padding: 3px;
+  }
+
+  .ptk-toolbar-group {
+    gap: 0;
+  }
+
+  .ptk-button {
+    flex-basis: 30px;
+    min-width: 30px;
+    width: 30px;
+  }
+
+  .ptk-spacer {
+    display: none;
+  }
+
+  /* Only a letter of it would fit, and the viewer is still labelled with it. */
+  .ptk-title {
+    display: none;
+  }
+
+  .ptk-toolbar-compact .ptk-download {
+    margin-left: 0;
+    min-width: 30px;
+    padding: 0;
   }
 }
 
