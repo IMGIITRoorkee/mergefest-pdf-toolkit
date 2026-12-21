@@ -217,18 +217,6 @@ class DocumentAdmin(admin.ModelAdmin):
     def reindex(self, request, queryset):
         count = skipped = 0
         failed = []
-        for doc in queryset:
-            result = schedule_extraction(doc)
-            if result is SKIPPED:
-                skipped += 1
-            elif result is False:
-                failed.append(doc.title)
-            else:
-                count += 1
-@admin.action(description="Extract the text again")
-    def reindex(self, request, queryset):
-        count = skipped = 0
-        failed = []
         ocr_warnings = []
         for doc in queryset:
             result = schedule_extraction(doc)
