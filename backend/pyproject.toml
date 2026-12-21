@@ -11,16 +11,26 @@ requires-python = ">=3.10"
 dependencies = [
     # Omniport is on Django 4.1, so keep that working.
     "Django>=4.1",
+    "Pillow>=10",
     "pypdf>=4.0",
+    "pypdfium2>=4.30",
 ]
 
 [project.optional-dependencies]
+celery = [
+    "celery>=5.2",
+]
 ocr = [
     "pillow>=10.0",
     "pypdfium2>=4.0",
     "pytesseract>=0.3.10",
 ]
+tables = [
+    "pdfplumber>=0.11.10,<0.12",
+]
 dev = [
+    # The table tests need it.
+    "django-pdf-toolkit[tables]",
     "pytest>=8",
     "pytest-django>=4.8",
     "ruff>=0.6",
@@ -36,7 +46,7 @@ Source = "https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit"
 include = ["pdf_toolkit*"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "demo.settings"
+DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = ["."]
 testpaths = ["tests"]
 

@@ -1,11 +1,17 @@
 import sys
+from unittest.mock import Mock
 
 import pytest
-from django.core.management import CommandError, call_command
+from django.core.files.base import ContentFile
+from django.core.management import call_command
 
+from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document
 
+from . import pdfs
 from .conftest import SAMPLES
+
+ONE_MB = 1024 * 1024
 
 
 def test_add_pdfs_without_ocr(db, capsys, monkeypatch):
@@ -29,7 +35,10 @@ def test_add_pdfs_without_ocr(db, capsys, monkeypatch):
 def test_add_pdfs_reports_ocr_usage(db, capsys, monkeypatch):
     monkeypatch.setattr(
         "pdf_toolkit.extraction._ocr_pages",
-        lambda _fileobj, indices: dict.fromkeys(indices, "Swimming pool winter timings"),
+        lambda _pdf, indices, only_if_scanned=(): (
+            {i: "Swimming pool winter timings" for i in indices if i not in only_if_scanned},
+            {},
+        ),
     )
     call_command(
         "add_pdfs",
@@ -43,20 +52,79 @@ def test_add_pdfs_reports_ocr_usage(db, capsys, monkeypatch):
     assert "no text found" not in out
 
 
-def test_add_pdfs_rejects_other_files(db):
-    with pytest.raises(CommandError):
-        call_command("add_pdfs", str(SAMPLES / "index.json"))
+def test_add_pdfs_reports_pages_without_text(db, capsys, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+    path = tmp_path / "one-broken-page.pdf"
+    path.write_bytes(pdfs.one_broken_page())
+
+    call_command("add_pdfs", str(path))
+
+    out = capsys.readouterr().out
+    assert "one-broken-page.pdf: added (3 pages, no text on 1 page)" in out
+    assert "  page 2: Couldn't read the page (Unsupported filter /NoSuchDecode); " in out
+
+
+def test_add_pdfs_skips_other_files(db, capsys):
+    call_command("add_pdfs", str(SAMPLES / "index.json"))
+
+    captured = capsys.readouterr()
+    assert "index.json: skipped, not a PDF file or folder." in captured.err
+    assert "Skipped 1 file." in captured.out
     assert Document.objects.count() == 0
+
+
+def test_add_pdfs_skips_bad_files_and_adds_the_rest(db, settings, tmp_path, capsys):
+    settings.PDF_TOOLKIT_MAX_UPLOAD_MB = 1
+    real_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    too_big = tmp_path / "too-big.pdf"
+    too_big.write_bytes(real_pdf + b"\x00" * (2 * ONE_MB))
+    photo = tmp_path / "photo.pdf"
+    photo.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+
+    call_command("add_pdfs", str(too_big), str(photo), str(SAMPLES / "library-rules.pdf"))
+
+    captured = capsys.readouterr()
+    assert "too-big.pdf: skipped" in captured.err
+    assert "the limit is 1 MB" in captured.err
+    assert "photo.pdf: skipped" in captured.err
+    assert "isn't a PDF" in captured.err
+    assert "library-rules.pdf: added (1 page)" in captured.out
+    assert "Skipped 2 files." in captured.out
+    assert Document.objects.count() == 1
+
+
+def test_add_pdfs_does_not_schedule_invalid_pdf_in_celery_mode(
+    db, settings, tmp_path, capsys, monkeypatch
+):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    schedule = Mock()
+    monkeypatch.setattr("pdf_toolkit.management.commands.add_pdfs.schedule_extraction", schedule)
+    invalid = tmp_path / "not-a-pdf.pdf"
+    invalid.write_bytes(b"not a PDF")
+
+    call_command("add_pdfs", str(invalid))
+
+    captured = capsys.readouterr()
+    assert "isn't a PDF" in captured.err
+    assert "Skipped 1 file." in captured.out
+    assert Document.objects.count() == 0
+    schedule.assert_not_called()
 
 
 def test_reindex(add_sample, capsys):
     document = add_sample("library-rules.pdf")
     document.pages.all().delete()
+    document.thumbnail.storage.delete(document.thumbnail.name)
+    document.thumbnail = ""
+    document.save(update_fields=["thumbnail"])
 
     call_command("reindex")
 
     assert "Re-indexed 1 document(s), 0 failed." in capsys.readouterr().out
     assert document.pages.count() == 1
+    document.refresh_from_db()
+    assert document.thumbnail
+    assert document.thumbnail.storage.exists(document.thumbnail.name)
 
 
 def test_reindex_only_some(add_sample, capsys):
@@ -66,3 +134,147 @@ def test_reindex_only_some(add_sample, capsys):
     call_command("reindex", str(first.pk))
 
     assert "Re-indexed 1 document(s)" in capsys.readouterr().out
+
+
+def _ocr_finds(text):
+    """A stand-in for _ocr_pages: OCR finds `text` on every page it's asked for."""
+    return lambda _pdf, indices, only_if_scanned=(): (dict.fromkeys(indices, text), {})
+
+
+@pytest.fixture
+def ocr_read_scan(add_sample, monkeypatch):
+    """The scanned sample, read with OCR."""
+    with monkeypatch.context() as m:
+        m.setattr("pdf_toolkit.extraction._ocr_pages", _ocr_finds("Swimming pool timings"))
+        document = add_sample("sports-winter-timings-scan.pdf")
+    assert document.pages.get().source == "ocr"
+    return document
+
+
+def test_reindex_without_ocr_keeps_text_ocr_found(ocr_read_scan, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("Swimming pool timings", "ocr")
+    assert page.error == (
+        "Kept the text OCR found earlier; "
+        "OCR isn't available now (the OCR packages aren't installed)"
+    )
+    out = capsys.readouterr().out
+    assert "Re-indexed 1 document(s), 0 failed." in out
+    assert "OCR isn't available, so 1 page(s) kept the text OCR found earlier." in out
+
+
+def test_reindex_without_ocr_keeps_ocr_text_from_before_the_migration(ocr_read_scan, monkeypatch):
+    # The migration marks every page with text as from the PDF.
+    ocr_read_scan.pages.update(source="pdf")
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("Swimming pool timings", "ocr")
+
+
+def test_replaced_file_never_keeps_the_old_text(ocr_read_scan, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+    other_scan = pdfs.build_pdf([pdfs.ScanPage(["A different notice"])])
+    ocr_read_scan.file.save("replaced.pdf", ContentFile(other_scan), save=True)
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("", "missing")
+
+
+def test_reindex_with_ocr_replaces_the_old_text(ocr_read_scan, monkeypatch):
+    # OCR runs and finds nothing this time: that's a real answer, not a
+    # missing install, so the old text goes.
+    monkeypatch.setattr("pdf_toolkit.extraction._ocr_pages", _ocr_finds(""))
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("", "missing")
+
+
+def test_reindex_without_ocr_keeps_merged_text_of_a_stamped_scan(db, monkeypatch):
+    document = Document(title="Stamped")
+    document.file.save("stamped.pdf", ContentFile(pdfs.stamped_scan()), save=True)
+    with monkeypatch.context() as m:
+        m.setattr("pdf_toolkit.extraction._ocr_pages", _ocr_finds("Common room booking"))
+        index_document(document)
+    merged = document.pages.get().text
+    assert merged.startswith("Common room booking\nDigitally signed by")
+
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+    call_command("reindex")
+
+    assert document.pages.get().text == merged
+
+
+def copy_sample(name, folder):
+    (folder / name).write_bytes((SAMPLES / name).read_bytes())
+
+
+def test_add_pdfs_takes_a_folder(db, tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (tmp_path / "notes.txt").write_text("not a pdf")
+    copy_sample("library-rules.pdf", tmp_path)
+    copy_sample("hostel-fee-spring-2027.pdf", sub)
+
+    call_command("add_pdfs", str(tmp_path))
+
+    assert Document.objects.count() == 2
+
+
+def test_add_pdfs_mixes_folders_and_files(db, tmp_path):
+    copy_sample("library-rules.pdf", tmp_path)
+
+    call_command("add_pdfs", str(tmp_path), str(SAMPLES / "hostel-fee-spring-2027.pdf"))
+
+    assert Document.objects.count() == 2
+
+
+def test_add_pdfs_dry_run(db, capsys):
+    call_command("add_pdfs", str(SAMPLES), "--dry-run")
+
+    out = capsys.readouterr().out
+    assert "Would add:" in out
+    assert Document.objects.count() == 0
+
+
+def test_add_pdfs_dry_run_skips_the_files_a_real_run_would_skip(db, settings, tmp_path, capsys):
+    settings.PDF_TOOLKIT_MAX_UPLOAD_MB = 1
+    real_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    too_big = tmp_path / "too-big.pdf"
+    too_big.write_bytes(real_pdf + b"\x00" * (2 * ONE_MB))
+    photo = tmp_path / "photo.pdf"
+    photo.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+
+    call_command(
+        "add_pdfs", str(too_big), str(photo), str(SAMPLES / "library-rules.pdf"), "--dry-run"
+    )
+
+    captured = capsys.readouterr()
+    assert "too-big.pdf: skipped" in captured.err
+    assert "photo.pdf: skipped" in captured.err
+    assert f"Would add: {SAMPLES / 'library-rules.pdf'}" in captured.out
+    assert "too-big.pdf" not in captured.out
+    assert "photo.pdf" not in captured.out
+    assert "1 PDF(s) would be added." in captured.out
+    assert "Skipped 2 files." in captured.out
+    assert Document.objects.count() == 0
+
+
+def test_add_pdfs_skips_duplicates(db, tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    copy_sample("library-rules.pdf", sub)
+
+    call_command("add_pdfs", str(tmp_path), str(sub), str(sub / "library-rules.pdf"))
+
+    assert Document.objects.count() == 1

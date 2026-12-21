@@ -15,16 +15,68 @@ function sanitizeFileName(name) {
 
 function DownloadIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path
-        d="M8 1.5v8.5M4.5 6.5 8 10l3.5-3.5M2.5 11.5v2h11v-2"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
     </svg>
+  );
+}
+
+// Buttons that can't be used right now get aria-disabled instead of disabled.
+// A disabled button drops focus, so a keyboard user pressing Next on the last
+// page, or Zoom in at 400%, would suddenly be nowhere.
+function guard(unavailable, action) {
+  return {
+    "aria-disabled": unavailable ? "true" : undefined,
+    onClick: unavailable ? undefined : action,
+  };
+}
+
+// Only whole numbers count. Anything else puts the current page back.
+const WHOLE_NUMBER = /^\s*-?\d+\s*$/;
+let nextPageBoxId = 0;
+
+function PageBox({ page, pageCount, onGoToPage }) {
+  const [draft, setDraft] = React.useState(null);
+  const input = React.useRef(null);
+  // useId needs React 18, and the viewer still supports 16.8.
+  const [labelId] = React.useState(() => `ptk-page-label-${(nextPageBoxId += 1)}`);
+
+  // After Enter or Escape the box keeps focus and shows the page again,
+  // selected, so the next number can be typed straight over it.
+  React.useEffect(() => {
+    if (draft === null && document.activeElement === input.current) input.current.select();
+  }, [draft, page]);
+
+  function done(jump) {
+    if (jump && WHOLE_NUMBER.test(draft ?? "")) onGoToPage(Number(draft));
+    setDraft(null);
+  }
+
+  return (
+    <span className="ptk-page-number">
+      <input
+        ref={input}
+        className="ptk-page-input"
+        type="text"
+        inputMode="numeric"
+        aria-label="Page"
+        aria-describedby={labelId}
+        size={String(pageCount).length}
+        // viewer.css sizes the box from this, in digit widths, because the
+        // width `size` gives depends on the font's widest character.
+        style={{ "--ptk-page-digits": String(pageCount).length }}
+        value={draft ?? String(page)}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") done(true);
+          if (event.key === "Escape") done(false);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      <span aria-hidden="true">{` / ${pageCount}`}</span>
+      <span id={labelId} hidden>{`Page ${page} of ${pageCount}`}</span>
+    </span>
   );
 }
 
@@ -35,38 +87,66 @@ export default function Toolbar({
   pageCount,
   scale,
   downloadUrl,
+  // With a fillable viewer, the form's Fill in and Download buttons, which
+  // take the place of the plain download link.
+  formButtons,
+  fullscreen,
+  canFullscreen,
   fileName,
   onPrevious,
   onNext,
+  onGoToPage,
   onZoomIn,
   onZoomOut,
+  onFitPage,
+  onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
   const downloadName = sanitizeFileName(fileName);
 
   return (
-    <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
-      <button
-        type="button"
-        className="ptk-button"
-        onClick={onPrevious}
-        disabled={!ready || page <= 1}
-        aria-label="Previous page"
-        title="Previous page"
-      >
-        ‹
-      </button>
-      <span className="ptk-page-number">{ready ? `${page} / ${pageCount}` : "–"}</span>
-      <button
-        type="button"
-        className="ptk-button"
-        onClick={onNext}
-        disabled={!ready || page >= pageCount}
-        aria-label="Next page"
-        title="Next page"
-      >
-        ›
-      </button>
+    <div
+      className={[
+        "ptk-toolbar",
+        compact && "ptk-toolbar-compact",
+        formButtons && "ptk-toolbar-fillable",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      role="toolbar"
+      aria-label="PDF controls"
+    >
+      <div className="ptk-toolbar-group ptk-page-controls">
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || page <= 1, onPrevious)}
+          aria-label="Previous page"
+          title="Previous page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+        {ready ? (
+          <PageBox page={page} pageCount={pageCount} onGoToPage={onGoToPage} />
+        ) : (
+          <span className="ptk-page-number" aria-hidden="true">
+            –
+          </span>
+        )}
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || page >= pageCount, onNext)}
+          aria-label="Next page"
+          title="Next page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>
 
       {title ? (
         <span className="ptk-title" title={title} dir="auto">
@@ -76,44 +156,84 @@ export default function Toolbar({
         <span className="ptk-spacer" />
       )}
 
-      <button
-        type="button"
-        className="ptk-button"
-        onClick={onZoomOut}
-        disabled={!ready || scale <= ZOOM_STEPS[0]}
-        aria-label="Zoom out"
-        title="Zoom out"
-      >
-        −
-      </button>
-      <span className="ptk-zoom">{ready ? `${Math.round(scale * 100)}%` : ""}</span>
-      <button
-        type="button"
-        className="ptk-button"
-        onClick={onZoomIn}
-        disabled={!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
-        aria-label="Zoom in"
-        title="Zoom in"
-      >
-        +
-      </button>
+      <div className="ptk-toolbar-group ptk-zoom-controls">
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || scale <= ZOOM_STEPS[0], onZoomOut)}
+          aria-label="Zoom out"
+          title="Zoom out"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M5 12h14" />
+          </svg>
+        </button>
+        <span className="ptk-zoom">{ready ? `${Math.round(scale * 100)}%` : ""}</span>
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1], onZoomIn)}
+          aria-label="Zoom in"
+          title="Zoom in"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready, onFitPage)}
+          aria-label="Fit page"
+          title="Fit page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M4 3h16v18H4zM9 8H7v2M15 8h2v2M7 14v2h2M17 14v2h-2" />
+          </svg>
+        </button>
+      </div>
 
-      {downloadUrl &&
-        (compact ? (
-          <a
-            className="ptk-button ptk-download"
-            href={downloadUrl}
-            download={downloadName ?? true}
-            aria-label="Download"
-            title="Download"
-          >
-            <DownloadIcon />
-          </a>
-        ) : (
-          <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
-            Download
-          </a>
-        ))}
+      {canFullscreen && (
+        <button
+          type="button"
+          className="ptk-button"
+          onClick={onToggleFullscreen}
+          aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+          title={fullscreen ? "Exit full screen" : "Full screen"}
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            {fullscreen ? (
+              <path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5" />
+            ) : (
+              <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+            )}
+          </svg>
+        </button>
+      )}
+
+      {formButtons
+        ? formButtons({ compact, ready, downloadName, downloadIcon: <DownloadIcon /> })
+        : downloadUrl &&
+          (compact ? (
+            <a
+              className="ptk-button ptk-download"
+              href={downloadUrl}
+              download={downloadName ?? true}
+              aria-label="Download"
+              title="Download"
+            >
+              <DownloadIcon />
+            </a>
+          ) : (
+            <a
+              className="ptk-button ptk-download"
+              href={downloadUrl}
+              download={downloadName ?? true}
+            >
+              <DownloadIcon />
+              Download
+            </a>
+          ))}
     </div>
   );
 }

@@ -97,7 +97,7 @@ if __name__ == "__main__":
     call_command("migrate", verbosity=0)
     if Document.objects.exists():
         sys.exit("This database has documents. Use an empty, throwaway one.")
-    call_command("migrate", "pdf_toolkit", "0001", verbosity=0)
+    call_command("migrate", "pdf_toolkit", "0008", verbosity=0)
     load()
     run("before", old_search)
     call_command("migrate", "pdf_toolkit", verbosity=0)

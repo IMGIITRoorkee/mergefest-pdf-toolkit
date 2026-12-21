@@ -35,6 +35,6 @@ def run_on_postgres(statements):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("pdf_toolkit", "0001_initial")]
+    dependencies = [("pdf_toolkit", "0008_extraction_times")]
 
     operations = [migrations.RunPython(run_on_postgres(FORWARD), run_on_postgres(REVERSE))]

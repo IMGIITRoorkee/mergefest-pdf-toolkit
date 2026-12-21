@@ -1,30 +1,99 @@
-"""Regenerate the made-up notices in samples/.
+"""Regenerate the made-up notices and forms in samples/.
 
-    pip install fpdf2 pillow
+    pip install fpdf2 pillow pikepdf reportlab
     python scripts/make_samples.py
 
-Everything in these notices is invented. Real notices only go in the test set
-if they were already published to all students (see CONTRIBUTING.md).
+pikepdf is only used here, to add the structure tags to the tagged sample and
+to finish the two forms. reportlab draws the form with fields, which fpdf2
+can't make.
+
+Everything in these notices and forms is invented. Real notices only go in the
+test set if they were already published to all students (see CONTRIBUTING.md).
+
+It also draws the notices described in backend/tests/tables/notices/*.json,
+which are only for measuring table extraction, into backend/tests/tables/pdfs/,
+and writes backend/tests/tables/labels.json with what every table in every
+notice really contains. A label is written from the same rows that draw its
+table, so the two can't disagree.
+
+The PDFs in backend/tests/tables/word/ were exported from Word by hand, so that
+not every table is drawn by fpdf2. They are never rewritten here; their labels,
+in word/labels.json, are copied into labels.json.
 """
 
 import io
 import json
 import random
+import re
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pikepdf
 from fpdf import FPDF
+from fpdf.fonts import FontFace
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.rl_accel import fp_str
+from reportlab.pdfgen.canvas import Canvas
 
-OUT = Path(__file__).resolve().parent.parent / "samples"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "samples"
+TABLES = ROOT / "backend" / "tests" / "tables"
+TABLE_NOTICES = TABLES / "notices"
+TABLE_PDFS = TABLES / "pdfs"
+WORD_LABELS = TABLES / "word" / "labels.json"
 CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
+FORM_FOOTER = "Sample form for pdf-toolkit. Made up for testing; not a real form."
+
+
+@dataclass
+class Span:
+    """A table cell that covers more than one row or column."""
+
+    text: str
+    rowspan: int = 1
+    colspan: int = 1
+
+
+def place(rows):
+    """Where each cell of a table drawn from `rows` lands in the full grid.
+
+    Returns {(row, column): text} for every position, and the merged cells as
+    a list of {"row", "col", "rowspan", "colspan"}.
+    """
+    taken, spans = {}, []
+    for r, row in enumerate(rows):
+        c = 0
+        for cell in row:
+            cell = cell if isinstance(cell, Span) else Span(cell)
+            while (r, c) in taken:
+                c += 1
+            if cell.rowspan > 1 or cell.colspan > 1:
+                spans.append({"row": r, "col": c, "rowspan": cell.rowspan, "colspan": cell.colspan})
+            for dr in range(cell.rowspan):
+                for dc in range(cell.colspan):
+                    taken[(r + dr, c + dc)] = " ".join(cell.text.split())
+            c += cell.colspan
+    return taken, spans
+
+
+def expand(rows):
+    """The table as a full grid: a merged cell's text is repeated in every
+    row and column it covers, and line breaks inside a cell become spaces."""
+    taken, _ = place(rows)
+    width = max(c for _, c in taken) + 1
+    return [[taken.get((r, c), "") for c in range(width)] for r in range(len(rows))]
 
 
 class Notice(FPDF):
-    def __init__(self, office):
+    def __init__(self, office, footer_text=FOOTER):
         super().__init__(format="A4")
         self.office = office
+        self.footer_text = footer_text
+        self.tables = []
         self.set_margins(22, 20, 22)
         self.set_auto_page_break(True, margin=24)
         self.set_creation_date(CREATED)
@@ -37,14 +106,17 @@ class Notice(FPDF):
         )
         self.set_font("Helvetica", "", 11)
         self.cell(0, 6, self.office, align="C", new_x="LMARGIN", new_y="NEXT")
-        self.line(22, self.get_y() + 2, 188, self.get_y() + 2)
+        # Rounded, so portrait pages keep the line they always had (A4 is a
+        # little over 210 mm wide).
+        right = round(self.w) - 22
+        self.line(22, self.get_y() + 2, right, self.get_y() + 2)
         self.ln(8)
 
     def footer(self):
         self.set_y(-16)
         self.set_font("Helvetica", "I", 8)
         self.set_text_color(110)
-        self.cell(0, 5, FOOTER, align="L")
+        self.cell(0, 5, self.footer_text, align="L")
         self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="R")
         self.set_text_color(0)
 
@@ -72,12 +144,90 @@ class Notice(FPDF):
             self.ln(1)
         self.ln(2)
 
-    def grid(self, rows, widths):
-        self.set_font("Helvetica", "", 10)
-        with super().table(col_widths=widths, text_align="LEFT", line_height=6) as t:
-            for row in rows:
-                t.row(row)
+    def grid(self, rows, widths, label=None, borders="ALL", features=(), heading_rows=1, **kw):
+        """Draw a table that fits on the current page, and label it."""
+        page = self.page_no()
+        self._draw(rows, widths, borders, heading_rows, **kw)
+        self._label(label, rows, heading_rows, borders, features, [(page, 0, len(rows))])
         self.ln(4)
+
+    def continued_grid(
+        self, label, heading, body, widths, split, repeat_heading, features=(), **kw
+    ):
+        """Draw a table whose first `split` body rows end the current page and
+        whose other rows go on the next, with or without the heading again."""
+        page = self.page_no()
+        self._draw(heading + body[:split], widths, "ALL", len(heading), **kw)
+        self.add_page()
+        rest = (heading if repeat_heading else []) + body[split:]
+        self._draw(rest, widths, "ALL", len(heading) if repeat_heading else 0, **kw)
+        h = len(heading)
+        pages = [(page, 0, h + split), (page + 1, h + split, h + len(body))]
+        features = [*features, "continued" if repeat_heading else "continued-no-heading"]
+        self._label(label, heading + body, h, "ALL", features, pages, repeat_heading)
+        self.ln(4)
+
+    def _draw(
+        self,
+        rows,
+        widths,
+        borders,
+        heading_rows,
+        size=10,
+        align="LEFT",
+        line_height=6,
+        heading_style=None,
+    ):
+        self.set_font("Helvetica", "", size)
+        page = self.page_no()
+        options = {}
+        if heading_style is not None:
+            options["headings_style"] = heading_style
+        if heading_rows != 1:
+            options["num_heading_rows"] = heading_rows
+        if heading_rows == 0:
+            options["first_row_as_headings"] = False
+        if borders != "ALL":
+            options["borders_layout"] = borders
+        with super().table(
+            col_widths=widths, text_align=align, line_height=line_height, **options
+        ) as t:
+            for row in rows:
+                cells = t.row()
+                for cell in row:
+                    if isinstance(cell, Span):
+                        cells.cell(cell.text, rowspan=cell.rowspan, colspan=cell.colspan)
+                    else:
+                        cells.cell(cell)
+        if self.page_no() != page:
+            raise RuntimeError(f"A table on page {page} ran onto the next page; make it shorter.")
+
+    def _label(self, label, rows, heading_rows, borders, features, pages, repeated=None):
+        if label is None:
+            return
+        entry = {
+            "id": label,
+            "pages": sorted({p for p, _, _ in pages}),
+            "borders": borders.lower().replace("_", "-"),
+            "features": sorted(set(features)),
+            "headingRows": heading_rows,
+            "rows": expand(rows),
+            "spans": place(rows)[1],
+            # Which rows of `rows` are drawn on which page.
+            "pageRows": [{"page": p, "from": a, "to": b} for p, a, b in pages],
+        }
+        if repeated is not None:
+            entry["headingRepeated"] = repeated
+        self.tables.append(entry)
+
+    def box(self, text):
+        """A bold paragraph with a line all round it, which is not a table."""
+        self.set_font("Helvetica", "B", 11)
+        top = self.get_y()
+        self.set_x(28)
+        self.multi_cell(154, 6, text, new_x="LMARGIN", new_y="NEXT")
+        self.rect(25, top - 3, 160, self.get_y() - top + 6)
+        self.ln(8)
 
     def signature(self, name, post):
         self.ln(6)
@@ -87,10 +237,24 @@ class Notice(FPDF):
         self.cell(0, 5, post, align="R", new_x="LMARGIN", new_y="NEXT")
 
 
-def save(pdf, name, title, date):
+# What every notice really contains, for backend/tests/tables/labels.json.
+LABELS = []
+
+
+def save(pdf, name, title, dated, folder=OUT, labelled=True):
+    """Writes the notice. It goes in labels.json unless labelled is False, as
+    for the forms, which are for filling in, not for measuring tables."""
     pdf.set_title(title)
-    pdf.output(OUT / name)
-    return {"file": name, "title": title, "date": date, "pageCount": pdf.pages_count}
+    pdf.output(folder / name)
+    if labelled:
+        LABELS.append(
+            {
+                "file": (folder / name).relative_to(ROOT).as_posix(),
+                "pageCount": pdf.pages_count,
+                "tables": getattr(pdf, "tables", []),
+            }
+        )
+    return {"file": name, "title": title, "date": dated, "pageCount": pdf.pages_count}
 
 
 def exam_schedule():
@@ -115,7 +279,7 @@ def exam_schedule():
         ("20 Dec 2026", "Slot E2, E3", "Slot F2"),
         ("22 Dec 2026", "Slot G3", "Slot H2, H3"),
     ]
-    pdf.grid(rows + days, (40, 63, 63))
+    pdf.grid(rows + days, (40, 63, 63), label="exam-slots")
     pdf.heading("Instructions for students")
     pdf.numbered(
         [
@@ -172,6 +336,7 @@ def hostel_fee():
             ("Total", "41,500"),
         ],
         (110, 56),
+        label="hostel-fee",
     )
     pdf.para(
         "A late fine of Rs. 100 per day will be charged from 21 December 2026 to "
@@ -353,20 +518,834 @@ def scanned_timings():
     )
 
 
+# Notices with tables, for measuring table extraction. Each is drawn from a JSON
+# file in backend/tests/tables/notices/. Between them they cover tables without
+# borders or with only some lines, merged cells, cells of several lines, two
+# tables on a page, tables that continue on the next page with and without
+# their heading repeated, and notices with no table at all.
+#
+# A notice file has the notice's title, office, ref, dated, heading and
+# signature, and a list of blocks, each one of:
+#   {"para": text}, {"numbered": [text, ...]}, {"box": text} (a paragraph in a
+#   box, which is not a table), or {"table": {...}}.
+# A table has a label (its id in labels.json), widths in mm and rows. A cell is
+# text ("\n" breaks the line) or {"text", "rowspan", "colspan"} for a merged
+# cell, which is left out of the rows below or beside it that it covers.
+# Optional: headingRows (default 1), borders (an fpdf2 TableBordersLayout,
+# default ALL), features (tags for the results table), size, align,
+# headingStyle ("shaded"), and breakAfterRow with repeatHeading for a table
+# that ends the page after that many body rows and continues on the next.
+
+SHADED = FontFace(emphasis="BOLD", fill_color=(220, 220, 220))
+
+
+def table_notice(path):
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    pdf = Notice(spec["office"])
+    pdf.add_page()
+    pdf.ref_line(spec["ref"], spec["dated"])
+    pdf.heading(spec["heading"])
+    for block in spec["blocks"]:
+        ((kind, value),) = block.items()
+        if kind == "para":
+            pdf.para(value)
+        elif kind == "numbered":
+            pdf.numbered(value)
+        elif kind == "box":
+            pdf.box(value)
+        elif kind == "table":
+            draw_table(pdf, value)
+        else:
+            raise ValueError(f"{path.name}: unknown block {kind!r}")
+    pdf.signature(spec["signature"]["name"], spec["signature"]["post"])
+    return save(pdf, f"{path.stem}.pdf", spec["title"], None, folder=TABLE_PDFS)
+
+
+def draw_table(pdf, spec):
+    rows = [[c if isinstance(c, str) else Span(**c) for c in row] for row in spec["rows"]]
+    heading_rows = spec.get("headingRows", 1)
+    features = spec.get("features", ())
+    options = {}
+    if "size" in spec:
+        options["size"] = spec["size"]
+    if "align" in spec:
+        options["align"] = tuple(spec["align"])
+    if spec.get("headingStyle") == "shaded":
+        options["heading_style"] = SHADED
+    if "breakAfterRow" in spec:
+        pdf.continued_grid(
+            spec["label"],
+            rows[:heading_rows],
+            rows[heading_rows:],
+            spec["widths"],
+            spec["breakAfterRow"],
+            spec["repeatHeading"],
+            features,
+            **options,
+        )
+    else:
+        pdf.grid(
+            rows,
+            spec["widths"],
+            label=spec["label"],
+            borders=spec.get("borders", "ALL"),
+            features=features,
+            heading_rows=heading_rows,
+            **options,
+        )
+
+
+def write_labels():
+    tables = sum(len(doc["tables"]) for doc in LABELS)
+    labels = {
+        "about": (
+            "What every table in the sample notices really contains, written by "
+            "scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole "
+            "table, heading rows first; a merged cell's text is repeated in every row and "
+            "column it covers, and `spans` says which cells were merged (row and col of "
+            "the top left one, counted from 0). `pageRows` says which rows are drawn on "
+            "which page. A notice with no tables has an empty list."
+        ),
+        "tableCount": tables,
+        "documents": LABELS,
+    }
+    write_json(TABLES / "labels.json", labels)
+    return tables
+
+
+def write_json(path, data):
+    """Indented JSON, with each table row and other short list on one line."""
+    inline = {}
+
+    def mark(value):
+        key = f"@@{len(inline)}@@"
+        inline[key] = json.dumps(value, ensure_ascii=False)
+        return key
+
+    for doc in data["documents"]:
+        for table in doc["tables"]:
+            for key in ("pages", "features"):
+                table[key] = mark(table[key])
+            for key in ("rows", "spans", "pageRows"):
+                table[key] = [mark(item) for item in table[key]]
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    for key, value in inline.items():
+        text = text.replace(f'"{key}"', value)
+    path.write_text(text + "\n", encoding="utf-8", newline="\n")
+
+
+def two_column_notice():
+    """Plain text in two columns, untagged, like a newsletter-style circular.
+
+    Both columns use the same font and line height, so their lines sit on the
+    same baselines. A screen reader must still read the left column first, and
+    must not mistake the two columns for a table.
+    """
+    pdf = Notice("Office of the Dean of Students' Welfare")
+    pdf.add_page()
+    pdf.ref_line("DOSW/2026/CIR/31", "5 December 2026")
+    pdf.heading("Guidelines for the winter vacation")
+    left = (
+        "Students who are leaving the campus for the winter vacation must lock their "
+        "rooms and hand the keys to the bhawan office before they leave. Rooms left "
+        "unlocked will be locked by the bhawan staff, and the keys can be collected "
+        "from the office after the vacation. Electrical appliances such as heaters "
+        "and kettles must be switched off and unplugged. Students staying on the "
+        "campus must register at the bhawan office by 15 December 2026, so that the "
+        "mess can plan the number of meals."
+    )
+    right = (
+        "The central library, the student activity centre and the sports complex "
+        "will stay open during the vacation with shorter timings, which will be put "
+        "up on the notice boards. The hospital will run as usual. Students travelling "
+        "by the institute buses to the railway station should book their seats at "
+        "the transport office at least two days before. Any damage found in a room "
+        "after the vacation will be charged to the student who was allotted it."
+    )
+    pdf.set_font("Helvetica", "", 11)
+    top = pdf.get_y()
+    pdf.set_xy(22, top)
+    pdf.multi_cell(78, 6, left, new_x="LMARGIN", new_y="NEXT")
+    left_end = pdf.get_y()
+    pdf.set_xy(110, top)
+    pdf.multi_cell(78, 6, right, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(max(left_end, pdf.get_y()) + 4)
+    pdf.para("We wish everyone a safe journey and a happy new year.")
+    pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
+    return save(
+        pdf, "winter-vacation-two-columns.pdf", "Guidelines for the winter vacation", "2026-12-05"
+    )
+
+
+# A text object in a content stream that draws some text.
+TEXT_OBJECT = re.compile(rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S)
+
+
+class Tagger:
+    """Records which structure element each piece of text drawn belongs to.
+
+    fpdf2 can't write a structure tree with headings, lists and tables, so
+    tag_pdf() adds one afterwards from what this recorded.
+    """
+
+    def __init__(self, pdf):
+        self.pdf = pdf
+        self.root = {"role": "Document", "children": []}
+        self.stack = [self.root]
+
+    def _count(self):
+        return len(TEXT_OBJECT.findall(bytes(self.pdf.pages[self.pdf.page].contents)))
+
+    @contextmanager
+    def group(self, role):
+        node = {"role": role, "children": []}
+        self.stack[-1]["children"].append(node)
+        self.stack.append(node)
+        yield
+        self.stack.pop()
+
+    @contextmanager
+    def leaf(self, role):
+        before = self._count()
+        yield
+        objects = list(range(before, self._count()))
+        self.stack[-1]["children"].append({"role": role, "objects": objects})
+
+
+def tag_pdf(path, tree, lang="en-IN"):
+    """Wraps the recorded text in marked content and adds the structure tree."""
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        page = pdf.pages[0]
+        owner = {}
+
+        def collect(node):
+            for obj in node.get("objects", []):
+                owner[obj] = node
+            for child in node.get("children", []):
+                collect(child)
+
+        collect(tree)
+
+        # Number the tagged text objects in the order they're drawn.
+        ops = pikepdf.parse_content_stream(page)
+        out, text_object, mcid, pending = [], 0, 0, None
+        mcids = {}
+        for operands, operator in ops:
+            name = str(operator)
+            if name == "BT":
+                pending = [(operands, operator)]
+                continue
+            if pending is not None:
+                pending.append((operands, operator))
+                if name != "ET":
+                    continue
+                draws_text = any(str(op) in ("Tj", "TJ") for _, op in pending)
+                node = owner.get(text_object) if draws_text else None
+                if node is not None:
+                    out.append(
+                        (
+                            [pikepdf.Name("/Span"), pikepdf.Dictionary(MCID=mcid)],
+                            pikepdf.Operator("BDC"),
+                        )
+                    )
+                    out.extend(pending)
+                    out.append(([], pikepdf.Operator("EMC")))
+                    mcids.setdefault(id(node), []).append(mcid)
+                    mcid += 1
+                else:
+                    out.extend(pending)
+                if draws_text:
+                    text_object += 1
+                pending = None
+                continue
+            out.append((operands, operator))
+        page.Contents = pdf.make_stream(pikepdf.unparse_content_stream(out))
+
+        root = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.StructTreeRoot))
+        parent_tree = [None] * mcid
+
+        def build(node, parent):
+            elem = pdf.make_indirect(
+                pikepdf.Dictionary(
+                    Type=pikepdf.Name.StructElem,
+                    S=pikepdf.Name("/" + node["role"]),
+                    P=parent,
+                    Pg=page.obj,
+                )
+            )
+            kids = []
+            for m in mcids.get(id(node), []):
+                kids.append(m)
+                parent_tree[m] = elem
+            for child in node.get("children", []):
+                kids.append(build(child, elem))
+            elem.K = pikepdf.Array(kids)
+            return elem
+
+        document = build(tree, root)
+        root.K = pikepdf.Array([document])
+        root.ParentTree = pdf.make_indirect(
+            pikepdf.Dictionary(Nums=pikepdf.Array([0, pikepdf.Array(parent_tree)]))
+        )
+        root.ParentTreeNextKey = 1
+        page.obj.StructParents = 0
+        pdf.Root.StructTreeRoot = root
+        pdf.Root.MarkInfo = pikepdf.Dictionary(Marked=True)
+        pdf.Root.Lang = pikepdf.String(lang)
+        pdf.save(path, deterministic_id=True)
+
+
+def tagged_notice():
+    """A tagged PDF: headings, a table and a list are in its structure tree."""
+    pdf = Notice("Office of the Chief Warden, Rajendra Bhawan")
+    pdf.add_page()
+    tags = Tagger(pdf)
+    pdf.ref_line("RJB/2026/EV/9", "6 December 2026")
+
+    with tags.leaf("H1"):
+        pdf.heading("Bhawan day 2026")
+    with tags.leaf("P"):
+        pdf.para(
+            "Rajendra Bhawan day will be held on Saturday, 19 December 2026. All residents "
+            "and their guests are invited. The programme for the evening is given below."
+        )
+
+    with tags.leaf("H2"):
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, "Programme", new_x="LMARGIN", new_y="NEXT")
+    widths = (30, 80, 56)
+    rows = [
+        ("Time", "Event", "Venue"),
+        ("17:00", "Opening and welcome", "Bhawan lawns"),
+        ("17:30", "Quiz for first year students", "Common room"),
+        ("19:00", "Cultural programme", "Bhawan lawns"),
+        ("20:30", "Dinner", "Bhawan mess"),
+    ]
+    # Drawn cell by cell to tag it, so label it here for labels.json.
+    pdf.tables = [
+        {
+            "id": "bhawan-day-programme",
+            "pages": [1],
+            "borders": "all",
+            "features": [],
+            "headingRows": 1,
+            "rows": [list(row) for row in rows],
+            "spans": [],
+            "pageRows": [{"page": 1, "from": 0, "to": len(rows)}],
+        }
+    ]
+    with tags.group("Table"):
+        for r, row in enumerate(rows):
+            with tags.group("TR"):
+                pdf.set_font("Helvetica", "B" if r == 0 else "", 10)
+                for c, (width, text) in enumerate(zip(widths, row, strict=True)):
+                    with tags.leaf("TH" if r == 0 else "TD"):
+                        last = c == len(row) - 1
+                        pdf.cell(
+                            width,
+                            7,
+                            text,
+                            border=1,
+                            new_x="LMARGIN" if last else "RIGHT",
+                            new_y="NEXT" if last else "TOP",
+                        )
+    pdf.ln(4)
+
+    with tags.leaf("H2"):
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, "Please note", new_x="LMARGIN", new_y="NEXT")
+    notes = [
+        "Guests must leave the bhawan by 22:30.",
+        "Entry to the dinner is by coupon, which residents can collect from the office.",
+        "Volunteers for the evening should meet the cultural secretary on 15 December.",
+    ]
+    pdf.set_font("Helvetica", "", 11)
+    with tags.group("L"):
+        for i, note in enumerate(notes, start=1):
+            with tags.leaf("LI"):
+                pdf.cell(8, 6, f"{i}.")
+                pdf.multi_cell(0, 6, note, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    with tags.leaf("P"):
+        pdf.signature("Chief Warden", "Rajendra Bhawan")
+
+    entry = save(pdf, "bhawan-day-tagged.pdf", "Bhawan day 2026", "2026-12-06")
+    tag_pdf(OUT / entry["file"], tags.root)
+    return entry
+
+
+# The radio buttons' export values, and the words printed beside them.
+PROGRAMMES = [("UG", "Undergraduate"), ("PG", "Postgraduate"), ("PHD", "PhD")]
+
+# A4 in points, and the notices' 22 mm margin.
+PAGE_W, PAGE_H = A4
+MARGIN = 62.4
+
+
+def form_page(c, page, pages, heading):
+    """The notices' header and footer, drawn with reportlab."""
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 70, "Indian Institute of Technology Roorkee")
+    c.setFont("Helvetica", 11)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 87, "Sports Office")
+    c.line(MARGIN, PAGE_H - 96, PAGE_W - MARGIN, PAGE_H - 96)
+    c.setFont("Helvetica-Bold", 12)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 130, heading.upper())
+    c.setFont("Helvetica-Oblique", 8)
+    c.setFillGray(0.43)
+    c.drawString(MARGIN, 34, FORM_FOOTER)
+    c.drawRightString(PAGE_W - MARGIN, 34, f"Page {page} of {pages}")
+    c.setFillGray(0)
+    c.setFont("Helvetica", 11)
+
+
+def circle_arcs(size, r, arcs=(0, 1, 2, 3), rotated=False):
+    """reportlab's AcroForm.circleArcStream, without its size / 20 scaling.
+
+    reportlab draws a radio button's circles scaled by size / 20, so they're
+    only right at its default size of 20. A 14pt button's come out at 70%, in
+    the lower-left corner, on top of the full-size circle forceBorder draws on
+    the page: readers that show both draw two circles that don't line up. This
+    draws them full size, around the button's centre.
+    """
+    centre = fp_str(size / 2)
+    k = fp_str(0.55231 * r)
+    r = fp_str(r)
+    # Each quarter circle: where it starts, then its Bézier curve.
+    quarters = [
+        (f"{r} 0", f"{r} {k} {k} {r} 0 {r}"),
+        (f"0 {r}", f"-{k} {r} -{r} {k} -{r} 0"),
+        (f"-{r} 0", f"-{r} -{k} -{k} -{r} 0 -{r}"),
+        (f"0 -{r}", f"{k} -{r} {r} -{k} {r} 0"),
+    ]
+    turn = "0.7071 0.7071 -0.7071 0.7071" if rotated else "1 0 0 1"
+    ops = [f"{turn} {centre} {centre} cm"]
+    for quarter, (start, curve) in enumerate(quarters):
+        if quarter in arcs:
+            if len(ops) == 1:
+                ops.append(f"{start} m")
+            ops.append(f"{curve} c")
+    return "\n".join(ops)
+
+
+def fillable_form():
+    """A form with fields, to fill in with the viewer's fillable prop.
+
+    It has text fields (one of several lines), a check box, radio buttons
+    whose export values (UG, PG, PHD) aren't the words beside them, a
+    dropdown, a name field with a widget on both pages, a total worked out by
+    a calculate script, and an /OpenAction script that fills in the date. The
+    viewer never runs the scripts, and a filled-in copy has none.
+
+    Every field has a tooltip (/TU), which is what a screen reader says for it.
+    """
+    name = "sports-kit-loan-form.pdf"
+    title = "Sports kit loan form"
+    c = Canvas(str(OUT / name), pagesize=A4, invariant=1)
+    c.setTitle(title)
+    c.setCreator("scripts/make_samples.py")
+    form = c.acroForm
+    form.circleArcStream = circle_arcs
+    box = {"borderWidth": 1, "forceBorder": True}
+
+    def text(field, tooltip, y, width=300, height=20, flags=""):
+        form.textfield(
+            name=field,
+            tooltip=tooltip,
+            x=200,
+            y=y,
+            width=width,
+            height=height,
+            fontName="Helvetica",
+            fontSize=11,
+            fieldFlags=flags,
+            maxlen=None,
+            **box,
+        )
+
+    def label(words, y):
+        c.drawString(MARGIN, y + 6, words)
+
+    form_page(c, 1, 2, title)
+    c.drawString(
+        MARGIN, 680, "Fill in this form to borrow kit from the Sports Office for up to 7 days."
+    )
+    c.drawString(MARGIN, 664, "Kit is lent for Rs 10 a day, paid when it is returned.")
+
+    label("Name", 620)
+    text("name", "Name", 620)
+    label("Department", 590)
+    text("department", "Department", 590)
+
+    label("Programme", 560)
+    for i, (value, words) in enumerate(PROGRAMMES):
+        x = 200 + i * 110
+        form.radio(
+            name="programme",
+            tooltip=f"Programme: {words}",
+            value=value,
+            selected=False,
+            x=x,
+            y=562,
+            size=14,
+            fieldFlags="noToggleToOff radio",
+            **box,
+        )
+        c.drawString(x + 20, 566, words)
+
+    label("Kit", 530)
+    form.choice(
+        name="kit",
+        tooltip="Kit",
+        value="Football",
+        options=["Badminton racket", "Cricket bat", "Football", "Table tennis bat"],
+        x=200,
+        y=530,
+        width=180,
+        height=20,
+        fontName="Helvetica",
+        fontSize=11,
+        **box,
+    )
+
+    label("Days (1 to 7)", 500)
+    text("days", "Days, 1 to 7", 500, width=60)
+    label("Total fee (Rs)", 470)
+    text("total", "Total fee in rupees, worked out from the days", 470, width=60, flags="readOnly")
+
+    form.checkbox(
+        name="agree",
+        tooltip="I will return the kit within 7 days, as I received it",
+        checked=False,
+        x=MARGIN,
+        y=432,
+        size=14,
+        fieldFlags="",
+        **box,
+    )
+    c.drawString(MARGIN + 22, 435, "I will return the kit within 7 days, as I received it.")
+
+    label("Address while on leave, if any", 390)
+    text("address", "Address while on leave", 330, height=56, flags="multiline")
+    label("Date", 290)
+    text("date", "Date", 290, width=120)
+    c.showPage()
+
+    form_page(c, 2, 2, "Office copy")
+    c.drawString(MARGIN, 680, "Kept at the counter until the kit is returned.")
+    label("Name", 640)
+    text("name-office", "Name", 640)
+    label("Kit returned on", 610)
+    text("returned", "Kit returned on", 610, width=120)
+    c.showPage()
+    c.save()
+
+    with pikepdf.open(OUT / name, allow_overwriting_input=True) as pdf:
+        acroform = pdf.Root.AcroForm
+        fields = {str(field.T): field for field in acroform.Fields}
+
+        # One name field with a widget on each page, as a form that asks for
+        # the name twice would have. Typing on one page fills in both.
+        widgets = [fields.pop("name"), fields.pop("name-office")]
+        parent = pdf.make_indirect(
+            pikepdf.Dictionary(T=pikepdf.String("name"), FT=pikepdf.Name.Tx, Kids=widgets)
+        )
+        for widget in widgets:
+            for key in ("/T", "/FT", "/V", "/Ff"):
+                if key in widget:
+                    del widget[key]
+            widget.Parent = parent
+        fields["name"] = parent
+        acroform.Fields = pikepdf.Array(fields.values())
+
+        # reportlab puts a radio button's tooltip on the group, but each
+        # button needs its own for a screen reader to tell them apart.
+        programme = fields["programme"]
+        programme.TU = pikepdf.String("Programme")
+        for button, (_, words) in zip(programme.Kids, PROGRAMMES, strict=True):
+            button.TU = pikepdf.String(f"Programme: {words}")
+
+        # The total is worked out from the days by a calculate script.
+        total = fields["total"]
+        total.AA = pikepdf.Dictionary(
+            C=pikepdf.Dictionary(
+                S=pikepdf.Name.JavaScript,
+                JS=pikepdf.String('event.value = Number(this.getField("days").value) * 10;'),
+            )
+        )
+        acroform.CO = pikepdf.Array([total])
+
+        # A script that fills in today's date when the file opens.
+        pdf.Root.OpenAction = pikepdf.Dictionary(
+            S=pikepdf.Name.JavaScript,
+            JS=pikepdf.String(
+                'this.getField("date").value = util.printd("dd/mm/yyyy", new Date());'
+            ),
+        )
+        pdf.save(OUT / name, deterministic_id=True)
+    return {"file": name, "title": title, "date": "2026-12-08", "pageCount": 2, "fillable": True}
+
+
+def dotted_line(pdf, x1, y, x2):
+    with pdf.local_context(dash_pattern={"dash": 0.4, "gap": 1.2}, line_width=0.3):
+        pdf.line(x1, y, x2, y)
+
+
+def write_on(pdf, label, width=0):
+    """A label and a dotted line after it to write on, then the next line."""
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(pdf.get_string_width(label) + 2, 9, label)
+    end = pdf.l_margin + width if width else pdf.w - pdf.r_margin
+    dotted_line(pdf, pdf.get_x(), pdf.get_y() + 7, end)
+    pdf.ln(11)
+
+
+def tick_boxes(pdf, label, options):
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(pdf.get_string_width(label) + 6, 9, label)
+    for option in options:
+        pdf.rect(pdf.get_x(), pdf.get_y() + 2.5, 4, 4)
+        pdf.set_x(pdf.get_x() + 6)
+        pdf.cell(pdf.get_string_width(option) + 10, 9, option)
+    pdf.ln(11)
+
+
+def flat_form():
+    """A printed form without fields, to fill in with added text and ticks.
+
+    Page 1 has dotted lines to write on and boxes to tick. Page 2 is landscape.
+    Page 3 is a landscape page stored sideways in a portrait page and turned
+    upright with /Rotate 90, as scanners and some printers save them.
+    """
+    name = "tour-application-flat.pdf"
+    title = "Application for an educational tour"
+    pdf = Notice("Office of the Dean of Students' Welfare", footer_text=FORM_FOOTER)
+    pdf.add_page()
+    pdf.ref_line("DOSW/2026/TOUR/3", "9 December 2026")
+    pdf.heading(title)
+    pdf.para(
+        "Students going on an educational tour in the winter vacation fill in this form and "
+        "hand it in at the office by 23 December 2026. Write in capital letters."
+    )
+    write_on(pdf, "Name of the student")
+    write_on(pdf, "Department")
+    write_on(pdf, "Year of study", width=70)
+    write_on(pdf, "Places to be visited")
+    write_on(pdf, "From (date)", width=70)
+    write_on(pdf, "To (date)", width=70)
+    tick_boxes(pdf, "Travel by", ["Train", "Bus", "Other"])
+    tick_boxes(pdf, "Staying in", ["Guest house", "Hostel", "Other"])
+    pdf.ln(4)
+    write_on(pdf, "Signature of the student", width=120)
+
+    pdf.add_page(orientation="L")
+    pdf.heading("Tour plan")
+    widths = (25, 40, 60, 60, 68)
+    pdf.set_font("Helvetica", "B", 10)
+    for width, words in zip(widths, ("Day", "Date", "From", "To", "Staying at"), strict=True):
+        pdf.cell(width, 8, words, border="B")
+    pdf.ln(12)
+    for day in range(1, 7):
+        x = pdf.l_margin
+        pdf.set_font("Helvetica", "", 10)
+        pdf.cell(widths[0], 8, str(day))
+        x += widths[0]
+        for width in widths[1:]:
+            dotted_line(pdf, x + 2, pdf.get_y() + 7, x + width - 4)
+            x += width
+        pdf.ln(12)
+
+    pdf.add_page(orientation="L")
+    pdf.heading("Undertaking")
+    pdf.para(
+        "I will follow the instructions of the faculty member in charge of the tour, and I "
+        "will not leave the group without permission."
+    )
+    write_on(pdf, "Name of the student", width=200)
+    write_on(pdf, "Signature", width=120)
+    write_on(pdf, "Date", width=80)
+    tick_boxes(pdf, "Parent or guardian informed", ["Yes", "No"])
+
+    entry = save(pdf, name, title, "2026-12-09", labelled=False)
+    store_sideways(OUT / name, page=2)
+    return {**entry, "fillable": True}
+
+
+def store_sideways(path, page):
+    """Stores a landscape page as a portrait page turned with /Rotate 90.
+
+    It shows the same, but the page's own coordinates run up the screen, which
+    is what the viewer has to get right when placing text and ticks on it.
+    """
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        sideways = pdf.pages[page]
+        _, _, width, height = (float(n) for n in sideways.mediabox)
+        # Turn the drawing a quarter turn anticlockwise into a portrait page;
+        # /Rotate 90 turns it back clockwise on screen.
+        sideways.contents_add(
+            pdf.make_stream(f"q 0 1 -1 0 {height:g} 0 cm\n".encode()), prepend=True
+        )
+        sideways.contents_add(pdf.make_stream(b"\nQ"))
+        sideways.mediabox = [0, 0, height, width]
+        sideways.Rotate = 90
+        pdf.save(path, deterministic_id=True)
+
+
+def save_to(pdf, directory, name, title):
+    pdf.set_title(title)
+    pdf.output(directory / name)
+
+
+def make_compare_pairs():
+    compare_dir = OUT / "compare"
+    compare_dir.mkdir(exist_ok=True)
+    pairs = []
+
+    def build_pair(pair_id, label, expected_changes, make_old, make_new):
+        old_name = f"{pair_id}-old.pdf"
+        new_name = f"{pair_id}-new.pdf"
+        save_to(make_old(), compare_dir, old_name, f"{label} (Old)")
+        save_to(make_new(), compare_dir, new_name, f"{label} (New)")
+        pairs.append(
+            {
+                "id": pair_id,
+                "label": label,
+                "oldFile": f"compare/{old_name}",
+                "newFile": f"compare/{new_name}",
+                "expectedChanges": expected_changes,
+            }
+        )
+
+    # 1. Date change
+    def date_notice(deadline):
+        pdf = Notice("Office of the Chief Warden")
+        pdf.add_page()
+        pdf.ref_line("CW/FEE/2026/77", "1 December 2026")
+        pdf.heading("Hostel fee payment deadline")
+        pdf.para(
+            f"All residents must pay the hostel and mess fee online by {deadline}. "
+            "Late payments will attract a fine of Rs. 100 per day."
+        )
+        pdf.signature("Chief Warden", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "date-change",
+        "Changed deadline date",
+        1,
+        lambda: date_notice("20 December 2026"),
+        lambda: date_notice("24 December 2026"),
+    )
+
+    # 2. Table row change
+    def fee_table_notice(mess_amount):
+        pdf = Notice("Office of the Chief Warden")
+        pdf.add_page()
+        pdf.ref_line("CW/FEE/2026/80", "2 December 2026")
+        pdf.heading("Revised hostel and mess charges")
+        pdf.grid(
+            [
+                ("Item", "Amount (Rs.)"),
+                ("Hostel seat rent", "12,500"),
+                ("Mess advance", mess_amount),
+                ("Electricity and water", "3,200"),
+            ],
+            (110, 56),
+        )
+        pdf.signature("Chief Warden", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "table-row-change",
+        "Changed table row",
+        1,
+        lambda: fee_table_notice("24,000"),
+        lambda: fee_table_notice("26,500"),
+    )
+
+    # 3. Removed paragraph
+    def rules_notice(include_guest_rule):
+        pdf = Notice("Mahatma Gandhi Central Library")
+        pdf.add_page()
+        pdf.ref_line("MGCL/2026/GEN/9", "3 December 2026")
+        pdf.heading("Reading hall rules")
+        pdf.para("The ground floor reading hall is open round the clock during examination weeks.")
+        if include_guest_rule:
+            pdf.para("External visitors are not permitted inside the reading hall after 20:00.")
+        pdf.para("Silence must be kept in all reading halls at all times.")
+        pdf.signature("Librarian", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "removed-paragraph",
+        "Removed paragraph",
+        1,
+        lambda: rules_notice(True),
+        lambda: rules_notice(False),
+    )
+
+    # 4. Text that only moved to the next page (0 real changes)
+    def moved_notice(split_before_second):
+        pdf = Notice("Academic Affairs Office")
+        pdf.add_page()
+        pdf.ref_line("AAO/2026/12", "4 December 2026")
+        pdf.heading("Course registration instructions")
+        pdf.para("Students must verify their registered courses on the academic portal.")
+        if split_before_second:
+            pdf.add_page()
+        pdf.para("Any discrepancy must be reported to the department office before Friday.")
+        pdf.signature("Assistant Registrar", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "moved-text",
+        "Paragraph moved to next page (no real change)",
+        0,
+        lambda: moved_notice(False),
+        lambda: moved_notice(True),
+    )
+
+    # 5. No change at all (0 real changes)
+    build_pair(
+        "no-change",
+        "Identical notices (no change)",
+        0,
+        lambda: date_notice("20 December 2026"),
+        lambda: date_notice("20 December 2026"),
+    )
+
+    (compare_dir / "manifest.json").write_text(json.dumps(pairs, indent=2) + "\n")
+    print(f"Generated {len(pairs)} comparison pairs in {compare_dir}")
+
+
 def main():
     OUT.mkdir(exist_ok=True)
+    TABLE_PDFS.mkdir(parents=True, exist_ok=True)
     notices = [
         exam_schedule(),
         hostel_fee(),
         placement_registration(),
         library_rules(),
         scanned_timings(),
+        two_column_notice(),
+        tagged_notice(),
+        fillable_form(),
+        flat_form(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i
-    (OUT / "index.json").write_text(json.dumps(notices, indent=2) + "\n")
+    (OUT / "index.json").write_text(json.dumps(notices, indent=2) + "\n", newline="\n")
     for notice in notices:
         print(f"{notice['file']}: {notice['pageCount']} page(s)")
+    make_compare_pairs()
+
+    files = sorted(TABLE_NOTICES.glob("*.json"))
+    for path in files:
+        table_notice(path)
+    LABELS.extend(json.loads(WORD_LABELS.read_text(encoding="utf-8"))["documents"])
+    tables = write_labels()
+    print(f"{TABLE_PDFS.relative_to(ROOT).as_posix()}: {len(files)} notices")
+    print(f"{tables} labelled tables in all")
 
 
 if __name__ == "__main__":

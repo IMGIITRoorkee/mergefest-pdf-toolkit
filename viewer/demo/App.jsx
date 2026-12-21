@@ -1,7 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
-import { PdfThumbnail, PdfViewer } from "../src/index.js";
-import { loadNotices, searchNotices } from "./notices.js";
+import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
+import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
+import { highlight } from "./highlight.jsx";
+import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
+
+function count(number, thing) {
+  return `${number} ${thing}${number === 1 ? "" : "s"}`;
+}
+
+// "1 table row and 2 pages found", leaving out what wasn't found.
+function foundMessage({ pages, tableRows }, query) {
+  const found = [];
+  if (tableRows.length > 0) found.push(count(tableRows.length, "table row"));
+  if (pages.length > 0) found.push(count(pages.length, "page"));
+  return found.length > 0 ? `${found.join(" and ")} found` : `Nothing found for "${query}".`;
+}
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
@@ -11,46 +25,164 @@ function formatDate(value) {
   });
 }
 
+// Must match the breakpoint in demo.css.
+function isNarrow() {
+  return window.matchMedia?.("(max-width: 767px)").matches ?? false;
+}
+
+function hasNoticeHash() {
+  return new URLSearchParams(window.location.hash.slice(1)).has("notice");
+}
+
 export default function App() {
   const [notices, setNotices] = useState(null);
+  const [comparePairs, setComparePairs] = useState([]);
   const [searchable, setSearchable] = useState(false);
   const [open, setOpen] = useState(null);
+  const [compare, setCompare] = useState(null);
+  const [pickOld, setPickOld] = useState("");
+  const [pickNew, setPickNew] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
+  const activeHash = useRef(null);
+  const navigation = useRef(0);
+  const [searchedQuery, setSearchedQuery] = useState("");
+  const [dates, setDates] = useState({ from: "", to: "" });
+  // Only the answer to the latest search is shown.
+  const latestSearch = useRef(0);
+  // Only matters on narrow screens, where the list and the viewer take turns.
+  const [viewing, setViewing] = useState(hasNoticeHash);
 
   useEffect(() => {
     loadNotices().then((loaded) => {
       setNotices(loaded.notices);
       setSearchable(loaded.searchable);
-      if (loaded.notices.length > 0) {
-        setOpen({ notice: loaded.notices[0], page: 1 });
-      }
     });
+    fetch("/compare/manifest.json")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((pairs) => setComparePairs(pairs))
+      .catch(() => {});
   }, []);
 
-  async function handleSearch(event) {
-    event.preventDefault();
+  useEffect(() => {
+    if (!notices) return;
+    let pending;
+
+    async function restoreNotice() {
+      pending?.abort();
+      const { signal } = (pending = new AbortController());
+      const hash = window.location.hash;
+      const previousNavigation = navigation.current;
+      const linked = hasNoticeHash();
+      // A phone starts on the list, so don't put the default notice in the URL.
+      const showList = !linked && isNarrow();
+      if (showList) {
+        setViewing(false);
+        if (navigation.current) return;
+      }
+      const selection = await readNoticeHash(hash, notices, searchable, signal);
+      if (
+        signal.aborted ||
+        hash !== window.location.hash ||
+        previousNavigation !== navigation.current
+      )
+        return;
+
+      if (selection && !showList) {
+        const nextHash = noticeHash(selection.notice, selection.page);
+        if (nextHash !== hash) window.history.replaceState(window.history.state, "", nextHash);
+        activeHash.current = nextHash;
+      }
+      setOpen(selection && { ...selection, navigation: ++navigation.current });
+      setViewing(linked);
+    }
+
+    restoreNotice();
+    window.addEventListener("hashchange", restoreNotice);
+    return () => {
+      pending?.abort();
+      window.removeEventListener("hashchange", restoreNotice);
+    };
+  }, [notices, searchable]);
+
+  function openNotice(notice, page) {
+    const hash = noticeHash(notice, page);
+    setViewing(true);
+    if (hash === window.location.hash && hash === activeHash.current) return;
+    if (hash !== window.location.hash) window.history.pushState({ fromList: true }, "", hash);
+    activeHash.current = hash;
+    setOpen({ notice, page, navigation: ++navigation.current });
+  }
+
+  function rememberPage(selection, page) {
+    if (selection.navigation !== navigation.current || window.location.hash !== activeHash.current)
+      return;
+    const hash = noticeHash(selection.notice, page);
+    if (hash === activeHash.current) return;
+    // Keep the current link shareable without adding a Back entry per page scrolled.
+    window.history.replaceState(window.history.state, "", hash);
+    activeHash.current = hash;
+  }
+
+  function backToList() {
+    if (compare) {
+      setCompare(null);
+      setViewing(false);
+      return;
+    }
+    if (window.history.state?.fromList) {
+      window.history.back();
+      return;
+    }
+    // Opened from a shared link, so there is no list entry to go back to.
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    activeHash.current = null;
+    setViewing(false);
+  }
+
+  async function runSearch(range) {
+    const id = ++latestSearch.current;
     if (!query.trim()) {
       setResults(null);
+      setSearchError(null);
       return;
     }
     try {
-      setResults(await searchNotices(query));
+      const found = await searchNotices(query, range);
+      if (id !== latestSearch.current) return;
+      setResults(found);
+      setSearchedQuery(query);
       setSearchError(null);
     } catch (error) {
+      if (id !== latestSearch.current) return;
+      setResults(null);
       setSearchError(error.message);
     }
   }
 
+  function handleSearch(event) {
+    event.preventDefault();
+    runSearch(dates);
+  }
+
+  function changeDate(name, value) {
+    const range = { ...dates, [name]: value };
+    setDates(range);
+    runSearch(range);
+  }
+
   function clearSearch() {
+    latestSearch.current += 1;
     setQuery("");
+    setDates({ from: "", to: "" });
     setResults(null);
     setSearchError(null);
+    setSearchedQuery("");
   }
 
   return (
-    <div className="demo">
+    <div className={viewing ? "demo viewing" : "demo"}>
       <aside className="demo-sidebar">
         <h1>Notices</h1>
 
@@ -64,6 +196,18 @@ export default function App() {
               aria-label="Search inside notices"
             />
             <button type="submit">Search</button>
+            <div className="demo-dates">
+              {["from", "to"].map((name) => (
+                <label key={name}>
+                  {name === "from" ? "From" : "To"}
+                  <input
+                    type="date"
+                    value={dates[name]}
+                    onChange={(event) => changeDate(name, event.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
           </form>
         ) : (
           notices && (
@@ -79,22 +223,24 @@ export default function App() {
             <button type="button" className="demo-link" onClick={clearSearch}>
               ← All notices
             </button>
-            <p className="demo-note">
-              {results.length === 0
-                ? `Nothing found for "${query}".`
-                : `${results.length} page${results.length === 1 ? "" : "s"} found`}
-            </p>
+            <p className="demo-note">{foundMessage(results, query)}</p>
+            {results.tableRows.map((row, index) => (
+              <RowCard key={index} columns={row.columns} cells={row.cells} query={searchedQuery}>
+                <span className="demo-meta">{row.document.title}</span>
+                <PageLink page={row.page} onOpen={(page) => openNotice(row.document, page)} />
+              </RowCard>
+            ))}
             <ul className="demo-list">
-              {results.map((result) => (
+              {results.pages.map((result) => (
                 <li key={`${result.document.id}-${result.page}`}>
                   <button
                     type="button"
                     className="demo-result"
-                    onClick={() => setOpen({ notice: result.document, page: result.page })}
+                    onClick={() => openNotice(result.document, result.page)}
                   >
                     <strong>{result.document.title}</strong>
                     <span className="demo-meta">Page {result.page}</span>
-                    <span className="demo-snippet">{result.snippet}</span>
+                    <span className="demo-snippet">{highlight(result.snippet, searchedQuery)}</span>
                   </button>
                 </li>
               ))}
@@ -111,9 +257,17 @@ export default function App() {
                     className={
                       open && open.notice.id === notice.id ? "demo-notice selected" : "demo-notice"
                     }
-                    onClick={() => setOpen({ notice, page: 1 })}
+                    onClick={() => {
+                      setCompare(null);
+                      openNotice(notice, 1);
+                    }}
                   >
-                    <PdfThumbnail url={notice.fileUrl} width={56} />
+                    <PdfThumbnail
+                      url={notice.fileUrl}
+                      thumbnailUrl={notice.thumbnailUrl}
+                      width={56}
+                      decorative
+                    />
                     <span>
                       <strong>{notice.title}</strong>
                       <span className="demo-meta">
@@ -126,19 +280,125 @@ export default function App() {
               ))}
           </ul>
         )}
+
+        {comparePairs.length > 0 && (
+          <>
+            <h2 style={{ fontSize: 15, margin: "18px 0 8px" }}>Compare versions</h2>
+            <ul className="demo-list">
+              {comparePairs.map((pair) => (
+                <li key={pair.id}>
+                  <button
+                    type="button"
+                    className={
+                      compare && compare.id === pair.id ? "demo-notice selected" : "demo-notice"
+                    }
+                    onClick={() => {
+                      setCompare(pair);
+                      setViewing(true);
+                    }}
+                  >
+                    <span>
+                      <strong>{pair.label}</strong>
+                      <span className="demo-meta">
+                        {pair.expectedChanges} expected change
+                        {pair.expectedChanges === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        {notices && notices.length >= 2 && (
+          <div style={{ marginTop: 16 }}>
+            <h2 style={{ fontSize: 15, margin: "0 0 8px" }}>Compare any two</h2>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <select
+                aria-label="Old notice"
+                value={pickOld}
+                onChange={(e) => setPickOld(e.target.value)}
+              >
+                <option value="">Select old notice…</option>
+                {notices.map((n) => (
+                  <option key={n.id} value={n.fileUrl}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="New notice"
+                value={pickNew}
+                onChange={(e) => setPickNew(e.target.value)}
+              >
+                <option value="">Select new notice…</option>
+                {notices.map((n) => (
+                  <option key={n.id} value={n.fileUrl}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!pickOld || !pickNew}
+                onClick={() => {
+                  setCompare({
+                    id: `custom-${pickOld}-${pickNew}`,
+                    label: "Custom comparison",
+                    oldFile: pickOld.replace(/^\/+/, ""),
+                    newFile: pickNew.replace(/^\/+/, ""),
+                  });
+                  setViewing(true);
+                }}
+              >
+                Compare
+              </button>
+            </div>
+          </div>
+        )}
       </aside>
 
       <main className="demo-main">
-        {open ? (
-          <PdfViewer
-            key={`${open.notice.id}-${open.page}`}
-            url={open.notice.fileUrl}
-            title={open.notice.title}
-            fileName={open.notice.title}
-            initialPage={open.page}
+        <button type="button" className="demo-link demo-back" onClick={backToList}>
+          ← Back
+        </button>
+        {compare ? (
+          <PdfCompare
+            key={compare.id}
+            oldUrl={`/${compare.oldFile}`}
+            newUrl={`/${compare.newFile}`}
+            oldTitle={`${compare.label} — Old`}
+            newTitle={`${compare.label} — New`}
+            className="demo-viewer"
           />
         ) : (
-          <p className="demo-empty">{notices ? "No notices yet." : ""}</p>
+          <>
+            {searchable && open && (
+              <NoticeTables
+                key={open.notice.id}
+                notice={open.notice}
+                onOpenPage={(page) => openNotice(open.notice, page)}
+              />
+            )}
+            <div className="demo-viewer">
+              {open ? (
+                <PdfViewer
+                  key={open.navigation}
+                  url={open.notice.fileUrl}
+                  title={open.notice.title}
+                  fileName={open.notice.title}
+                  initialPage={open.page}
+                  onPageChange={(page) => rememberPage(open, page)}
+                  fillable={Boolean(open.notice.fillable)}
+                />
+              ) : (
+                <p className="demo-empty">
+                  {notices?.length === 0 ? "No notices yet." : "Loading…"}
+                </p>
+              )}
+            </div>
+          </>
         )}
       </main>
     </div>

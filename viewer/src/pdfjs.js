@@ -7,7 +7,7 @@ let workerSrc;
 let pdfjsPromise = null;
 let loadedPdfjs = null;
 
-function getPdfjs() {
+export function getPdfjs() {
   if (loadedPdfjs) return Promise.resolve(loadedPdfjs);
   if (!pdfjsPromise) {
     pdfjsPromise = import("pdfjs-dist").then(
@@ -34,13 +34,25 @@ export function setWorkerSrc(src) {
   }
 }
 
-export function loadDocument(url) {
+// onProgress, if given, is called with { loaded, total } in bytes while the
+// file downloads. total can be 0 or missing when the server doesn't say how
+// big the file is.
+//
+// With fillable, PDF.js never evaluates code from the document, and the
+// viewer never runs its scripts (see forms/index.jsx).
+export function loadDocument(url, { onProgress, fillable = false } = {}) {
   let destroyed = false;
   let innerTask = null;
 
   const promise = getPdfjs().then((pdfjs) => {
     if (destroyed) return undefined;
-    innerTask = pdfjs.getDocument({ url });
+    innerTask = pdfjs.getDocument(fillable ? { url, isEvalSupported: false } : { url });
+    if (onProgress) {
+      innerTask.onProgress = ({ loaded, total }) => {
+        // Once destroyed, a download's progress no longer matters to anyone.
+        if (!destroyed) onProgress({ loaded, total });
+      };
+    }
     return innerTask.promise;
   });
 
@@ -68,6 +80,11 @@ export function renderTextLayer({ textContentSource, container, viewport }) {
     cancel: () => {
       cancelled = true;
       if (layer) layer.cancel();
+    },
+    // One span per text item, in the same order as the items, so the spans
+    // can be moved into reading order afterwards (see structure.js).
+    get textDivs() {
+      return layer ? layer.textDivs : [];
     },
   };
 }

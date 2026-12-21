@@ -1,36 +1,246 @@
 import re
 from dataclasses import dataclass
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
+from django.contrib.contenttypes.models import ContentType
 from django.db import connection
-from django.db.models import Case, Func, IntegerField, Q, TextField, Value, When
+from django.db.models import Case, Func, IntegerField, Model, Q, TextField, Value, When
 from django.db.models.expressions import RawSQL
-from django.db.models.functions import Replace
+from django.db.models.functions import Coalesce, Replace
 
-from .models import Document, Page
+from . import registry
+from .models import Document, IndexedFile, Page, TableRow
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
 WORD_RE = re.compile(r"[A-Za-z]+")
+# Dates in a search are days in Roorkee, whatever TIME_ZONE the host app uses.
+IST = ZoneInfo("Asia/Kolkata")
 
 # Page.text keeps the PDF's line breaks. A line can end in a hyphen that is
 # either a real one ("make-" + "up") or only marks a split word ("examina-" +
-# "tion"), and we can't tell which. Search looks at both forms without changing
-# the stored text.
+# "tion"), and we can't tell which. So search looks at the text in both forms
+# and the stored text is never changed.
 KEEP_HYPHEN = "-"
 DROP_HYPHEN = ""
 
 
 @dataclass
 class Hit:
-    document: Document
+    # A hit is on a Document, or on a registered app's object (source and obj).
+    document: Document | None
     page: int
     snippet: str
+    source: IndexedFile | None = None
+    obj: Model | None = None
 
 
-def _joined(field, hyphen):
-    """SQL expression that joins lines, optionally dropping a split hyphen."""
-    unwrapped = Replace(field, Value("-\n"), Value(hyphen), output_field=TextField())
-    return Replace(unwrapped, Value("\n"), Value(" "), output_field=TextField())
+def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
+    """Find pages that have every word of the query, best matches first.
+
+    Words can be in any order. Pages with the exact phrase come first. On
+    PostgreSQL the rest are ranked by full-text relevance, with a match in the
+    title counting for more than one in the text; on SQLite they come newest
+    first. Ties go to the newest.
+
+    Searches Documents and the PDFs of registered models (see registry.py)
+    together. Each sorts by its own date: when a Document was uploaded, or the
+    date its registration gives. Line breaks count as spaces, and a word split
+    across two lines with a hyphen matches with or without that hyphen.
+
+    `date_from` and `date_to` keep pages whose sort date falls on those days
+    (Indian time), both included. That is the same date the results are sorted
+    by, so a registered object is filtered by its own date, not the upload's.
+    `user` is who's searching, for registrations with visible_to.
+    """
+    query = " ".join(query.split())
+    if len(query) < MIN_QUERY_LENGTH:
+        return []
+
+    postgres = connection.vendor == "postgresql"
+    pages = _match_every_word_postgres(query) if postgres else _match_every_word_other(query)
+    pages = pages.annotate(
+        sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
+        phrase_boost=_phrase_boost(query),
+    ).filter(_visible_to(user))
+    # Nothing is uploaded before date.min, and it can't be converted to UTC.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, tzinfo=IST)
+        pages = pages.filter(sort_date__gte=start)
+    if date_to:
+        end = datetime.combine(date_to, time.max, tzinfo=IST)
+        pages = pages.filter(sort_date__lte=end)
+
+    order = ["-phrase_boost", "-sort_date", "-document_id", "-indexed_file_id", "number"]
+    if postgres:
+        pages = pages.annotate(rank=_rank_postgres(query))
+        order.insert(1, "-rank")
+
+    pages = list(
+        pages.select_related("document", "indexed_file__content_type").order_by(*order)[:limit]
+    )
+    objects = _objects_for(pages)
+    words = _matched_words(pages, query) if postgres and pages else {}
+
+    hits = []
+    for page in pages:
+        # Add the words PostgreSQL matched, so a snippet for "applications"
+        # can show "application".
+        snippet = make_snippet(page.text, " ".join([query, *words.get(page.pk, ())]))
+        if page.document_id:
+            hits.append(Hit(page.document, page.number, snippet))
+            continue
+        indexed = page.indexed_file
+        obj = objects.get((indexed.content_type_id, indexed.object_id))
+        # Gone without a signal (a bulk delete, say): nothing to point to.
+        if obj is not None:
+            hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
+    return hits
+
+
+def _visible_to(user):
+    """Pages the user may find: every Document's, and registered models' where allowed.
+
+    visible_to becomes a subquery, so it's applied in the database before the
+    limit, not afterwards to whatever happened to come back.
+    """
+    allowed = Q(document__isnull=False)
+    for registration in registry.registrations():
+        content_type = ContentType.objects.get_for_model(registration.model)
+        condition = Q(indexed_file__content_type=content_type)
+        if registration.visible_to:
+            visible = registration.visible_to(user, registration.model._default_manager.all())
+            condition &= Q(indexed_file__object_id__in=visible.values("pk"))
+        allowed |= condition
+    return allowed
+
+
+def _objects_for(pages):
+    """The registered objects the pages belong to, keyed by (content type id, id)."""
+    wanted = {}
+    for page in pages:
+        if page.indexed_file_id:
+            indexed = page.indexed_file
+            wanted.setdefault(indexed.content_type, set()).add(indexed.object_id)
+    objects = {}
+    for content_type, ids in wanted.items():
+        model = content_type.model_class()
+        for pk, obj in model._default_manager.in_bulk(ids).items():
+            objects[(content_type.id, pk)] = obj
+    return objects
+
+
+def _uploaded_between(matches, document, date_from, date_to):
+    """Keep matches whose `document` was uploaded on those days (Indian
+    time), both included."""
+    # Nothing is uploaded before date.min, and it can't be converted to UTC.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, tzinfo=IST)
+        matches = matches.filter(**{f"{document}__uploaded_at__gte": start})
+    if date_to:
+        end = datetime.combine(date_to, time.max, tzinfo=IST)
+        matches = matches.filter(**{f"{document}__uploaded_at__lte": end})
+    return matches
+
+
+def search_table_rows(query, limit=20, date_from=None, date_to=None):
+    """Find table rows with a cell that contains the query, newest documents
+    first, with the same dates as search_pages. Tables we aren't sure about
+    are never searched."""
+    query = " ".join(query.split())
+    if len(query) < MIN_QUERY_LENGTH:
+        return []
+
+    # TableRow.text has a line break between cells and the query can't have
+    # one, so a match is always inside one cell.
+    rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
+    return list(
+        rows.filter(table__certain=True, text__icontains=query)
+        .select_related("table__document")
+        .order_by(
+            "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
+        )[:limit]
+    )
+
+
+def _match_every_word_postgres(query):
+    """Pages with every word: full-text for English words, trigram substrings for the rest."""
+    from django.contrib.postgres.search import SearchQuery, SearchVector
+
+    # This generated column is maintained by PostgreSQL on every page update.
+    stored = _stored_vector()
+    pages = Page.objects.annotate(
+        kept=_joined("text", KEEP_HYPHEN),
+        dropped=_joined("text", DROP_HYPHEN),
+    )
+    for term in query.split():
+        if WORD_RE.fullmatch(term) and not _is_stop_word(term):
+            # English stemming lets "application" match "applications".
+            match = SearchQuery(term, config="english")
+            text_ids = Page.objects.alias(search=stored).filter(search=match)
+            titles = Document.objects.alias(search=SearchVector("title", config="english"))
+            documents = titles.filter(search=match).values("pk")
+            title_ids = Page.objects.filter(document__in=documents)
+            # The expression matches words split across a line (examina-\ntion).
+            # Keep the indexed full-text and title paths in the same UNION.
+            wrapped_ids = _wrapped_word_ids(term, whole_word=True)
+            ids = (
+                text_ids.order_by()
+                .values("pk")
+                .union(title_ids.order_by().values("pk"), wrapped_ids)
+            )
+            pages = pages.filter(pk__in=ids)
+        elif len(term) >= 3:
+            # Codes, Hindi and English stop words use trigram-backed substrings.
+            ids = _page_ids(Q(text__icontains=term), Q(title__icontains=term))
+            # Also check normalized text for words/codes split at PDF line ends.
+            ids = ids.union(_wrapped_word_ids(term, whole_word=False))
+            pages = pages.filter(pk__in=ids)
+        else:
+            # Too short for a trigram index; only filters what else matched.
+            pages = pages.filter(Q(text__icontains=term) | Q(document__title__icontains=term))
+    return pages
+
+
+def _stored_vector():
+    from django.contrib.postgres.search import SearchVectorField
+
+    return RawSQL("search_vector", [], output_field=SearchVectorField())
+
+
+def _rank_postgres(query):
+    """Relevance of the whole query, with title words (weight A) above page words (B)."""
+    from django.contrib.postgres.search import (
+        SearchQuery,
+        SearchRank,
+        SearchVector,
+        SearchVectorField,
+    )
+
+    vector = Func(
+        SearchVector("document__title", weight="A", config="english"),
+        Func(_stored_vector(), template="setweight(%(expressions)s, 'B')"),
+        arg_joiner=" || ",
+        template="(%(expressions)s)",
+        output_field=SearchVectorField(),
+    )
+    return SearchRank(vector, SearchQuery(query, config="english"))
+
+
+def _match_every_word_other(query):
+    """Pages with every word as a substring, on SQLite and anything else."""
+    pages = Page.objects.annotate(
+        kept=_joined("text", KEEP_HYPHEN),
+        dropped=_joined("text", DROP_HYPHEN),
+    )
+    for term in query.split():
+        pages = pages.filter(
+            Q(kept__icontains=term)
+            | Q(dropped__icontains=term)
+            | Q(document__title__icontains=term)
+        )
+    return pages
 
 
 def _phrase_boost(query):
@@ -76,80 +286,6 @@ def _wrapped_word_ids(term, whole_word):
     return pages.filter(matches).order_by().values("pk")
 
 
-def _search_postgres(query, limit):
-    """Use English full-text ranking plus trigram matches for other terms."""
-    from django.contrib.postgres.search import (
-        SearchQuery,
-        SearchRank,
-        SearchVector,
-        SearchVectorField,
-    )
-
-    # This generated column is maintained by PostgreSQL on every page update.
-    stored = RawSQL("search_vector", [], output_field=SearchVectorField())
-    pages = Page.objects.annotate(
-        kept=_joined("text", KEEP_HYPHEN),
-        dropped=_joined("text", DROP_HYPHEN),
-    )
-    for term in query.split():
-        if WORD_RE.fullmatch(term) and not _is_stop_word(term):
-            # English stemming lets "application" match "applications".
-            match = SearchQuery(term, config="english")
-            text_ids = Page.objects.alias(search=stored).filter(search=match)
-            titles = Document.objects.alias(search=SearchVector("title", config="english"))
-            documents = titles.filter(search=match).values("pk")
-            title_ids = Page.objects.filter(document__in=documents)
-            # The expression matches words split across a line (examina-\ntion).
-            # Keep the indexed full-text and title paths in the same UNION.
-            wrapped_ids = _wrapped_word_ids(term, whole_word=True)
-            ids = (
-                text_ids.order_by()
-                .values("pk")
-                .union(title_ids.order_by().values("pk"), wrapped_ids)
-            )
-            pages = pages.filter(pk__in=ids)
-        elif len(term) >= 3:
-            # Codes, Hindi and English stop words use trigram-backed substrings.
-            ids = _page_ids(Q(text__icontains=term), Q(title__icontains=term))
-            # Also check normalized text for words/codes split at PDF line ends.
-            ids = ids.union(_wrapped_word_ids(term, whole_word=False))
-            pages = pages.filter(pk__in=ids)
-        else:
-            # Too short for a trigram index; only filters what else matched.
-            pages = pages.filter(Q(text__icontains=term) | Q(document__title__icontains=term))
-
-    search_query = SearchQuery(query, config="english")
-    # Title words get weight A and page words B in one rankable vector.
-    vector = Func(
-        SearchVector("document__title", weight="A", config="english"),
-        Func(stored, template="setweight(%(expressions)s, 'B')"),
-        arg_joiner=" || ",
-        template="(%(expressions)s)",
-        output_field=SearchVectorField(),
-    )
-    return pages.annotate(
-        phrase_boost=_phrase_boost(query),
-        rank=SearchRank(vector, search_query),
-    ).order_by("-phrase_boost", "-rank", "-document__uploaded_at", "-document_id", "number")[:limit]
-
-
-def _search_other(query, limit):
-    """Require every word on SQLite; exact phrases rank first, then newest."""
-    pages = Page.objects.annotate(
-        kept=_joined("text", KEEP_HYPHEN),
-        dropped=_joined("text", DROP_HYPHEN),
-    )
-    for term in query.split():
-        pages = pages.filter(
-            Q(kept__icontains=term)
-            | Q(dropped__icontains=term)
-            | Q(document__title__icontains=term)
-        )
-    return pages.annotate(phrase_boost=_phrase_boost(query)).order_by(
-        "-phrase_boost", "-document__uploaded_at", "-document_id", "number"
-    )[:limit]
-
-
 def _matched_words(pages, query):
     """Return the page words PostgreSQL matched, including stemmed variants."""
     from django.contrib.postgres.search import SearchHeadline, SearchQuery
@@ -170,23 +306,10 @@ def _matched_words(pages, query):
     }
 
 
-def search_pages(query, limit=20):
-    """Find pages with every query word, exact phrases first, best matches next."""
-    query = " ".join(query.split())
-    if len(query) < MIN_QUERY_LENGTH:
-        return []
-
-    postgres = connection.vendor == "postgresql"
-    search = _search_postgres if postgres else _search_other
-    pages = list(search(query, limit).select_related("document"))
-    words = _matched_words(pages, query) if postgres and pages else {}
-
-    hits = []
-    for page in pages:
-        # Add headline words so snippets show the actual stemmed match too.
-        terms = " ".join([query, *words.get(page.pk, ())])
-        hits.append(Hit(page.document, page.number, make_snippet(page.text, terms)))
-    return hits
+def _joined(field, hyphen):
+    """SQL: the text on one line, with "-\\n" replaced by `hyphen` first."""
+    unwrapped = Replace(field, Value("-\n"), Value(hyphen), output_field=TextField())
+    return Replace(unwrapped, Value("\n"), Value(" "), output_field=TextField())
 
 
 def _join_lines(text, hyphen):
