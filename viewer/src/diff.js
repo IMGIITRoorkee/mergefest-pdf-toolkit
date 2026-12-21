@@ -94,7 +94,42 @@ export function extractPageWordTokens(textContent, pageNumber, pageHeight) {
   }
   return tokens;
 }
+function isNextLine(current, next) {
+  if (current.page !== next.page) return true;
 
+  const verticalDifference = Math.abs(current.y - next.y);
+  const lineThreshold = Math.max(current.height, next.height) * 0.5;
+
+  return verticalDifference > lineThreshold;
+}
+function isHyphenatedLineBreak(current, next) {
+  return (
+    /\p{L}-$/u.test(current.text) && /^\p{L}/u.test(next.text) &&
+    isNextLine(current, next)
+  );
+}
+function normalizeHyphenatedTokens(tokens) {
+  const normalized = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const current = tokens[i];
+    const next = tokens[i + 1];
+
+    if (next && isHyphenatedLineBreak(current, next)) {
+      normalized.push({
+        ...current,
+        text: current.text.slice(0, -1) + next.text,
+        width: current.width + next.width,
+      });
+
+      i++;
+    } else {
+      normalized.push(current);
+    }
+  }
+
+  return normalized;
+}
 const INLINE_PAGE_NUM_RE = /\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi;
 
 function normalizeMarginLine(text) {
@@ -302,12 +337,20 @@ function boxJaccard(aBoxes, bBoxes) {
 }
 
 export function diffTokens(rawOldTokens, rawNewTokens) {
+  
   const repeated = new Set([
     ...collectRepeatedMarginLines(rawOldTokens),
     ...collectRepeatedMarginLines(rawNewTokens),
   ]);
-  const oldTokens = filterRepeatedHeadersFooters(rawOldTokens, repeated);
-  const newTokens = filterRepeatedHeadersFooters(rawNewTokens, repeated);
+  const oldTokens = filterRepeatedHeadersFooters(
+  normalizeHyphenatedTokens(rawOldTokens),
+  repeated,
+  );
+
+  const newTokens = filterRepeatedHeadersFooters(
+    normalizeHyphenatedTokens(rawNewTokens),
+    repeated,
+  );
 
   if (oldTokens.length === 0 || newTokens.length === 0) {
     return {
