@@ -290,11 +290,15 @@ body {
 
   /* Back, then the notice's tables, then the notice or the comparison. */
   .demo-main {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     visibility: hidden;
   }
 
   .demo-back {
     display: block;
+    justify-self: start;
     align-self: flex-start;
     padding: 10px 16px;
   }

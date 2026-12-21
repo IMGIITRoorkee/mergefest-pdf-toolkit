@@ -6,11 +6,11 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.core.validators import FileExtensionValidator
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.module_loading import import_string
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_http_methods
 
 from . import registry
 from .extraction import schedule_extraction
@@ -42,6 +42,28 @@ def _check_manage_permission(request):
     if not _can_manage(request):
         return JsonResponse({"error": "You don't have permission to manage documents."}, status=403)
     return None
+
+
+def json_error(message, status):
+    return JsonResponse({"error": message}, status=status)
+
+
+def require_GET(view):
+    """Like Django's require_GET, but the 405 is JSON and keeps the Allow header."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if request.method != "GET":
+            response = json_error("This endpoint only accepts GET requests.", 405)
+            response["Allow"] = "GET"
+            return response
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def find_document(pk):
+    return Document.objects.filter(pk=pk).first()
 
 
 def thumbnail_version(document):
@@ -156,12 +178,6 @@ def document_list(request):
     return _document_list_get(request)
 
 
-@login_required_if_set
-def _document_detail_get(request, pk):
-    document = get_object_or_404(Document, pk=pk)
-    return JsonResponse(document_json(document))
-
-
 def _document_delete(request, pk):
     denied = _check_manage_permission(request)
     if denied is not None:
@@ -172,20 +188,23 @@ def _document_delete(request, pk):
 
 
 @require_http_methods(["GET", "DELETE"])
+@login_required_if_set
 def document_detail(request, pk):
     if request.method == "DELETE":
         return _document_delete(request, pk)
-    return _document_detail_get(request, pk)
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
+    return JsonResponse(document_json(document))
 
 
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
-    document = get_object_or_404(Document, pk=pk)
-    try:
-        return pdf_response(request, document)
-    except FileNotFoundError:
-        raise Http404("The file for this document is missing.") from None
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
+    return pdf_response(request, document)
 
 
 def table_json(table):
@@ -251,13 +270,15 @@ def parse_date(request, name):
 @require_GET
 @login_required_if_set
 def document_thumbnail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = find_document(pk)
+    if document is None:
+        return json_error("No such document.", 404)
     if not document.thumbnail:
-        raise Http404("This document has no thumbnail.")
+        return json_error("This document has no thumbnail.", 404)
     try:
         f = document.thumbnail.open("rb")
     except FileNotFoundError:
-        raise Http404("The thumbnail for this document is missing.") from None
+        return json_error("The thumbnail for this document is missing.", 404)
     response = FileResponse(f, content_type="image/jpeg")
     if getattr(settings, "PDF_TOOLKIT_LOGIN_REQUIRED", False):
         # Images behind a login must not be kept by browser or shared caches.

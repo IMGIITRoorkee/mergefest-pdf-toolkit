@@ -1,0 +1,12 @@
+﻿HTTP/1.1 405 Method Not Allowed
+Date: Sun, 20 Dec 2026 15:14:04 GMT
+Server: WSGIServer/0.2 CPython/3.14.6
+Content-Type: application/json
+Allow: GET
+X-Frame-Options: DENY
+Content-Length: 53
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cross-Origin-Opener-Policy: same-origin
+
+{"error": "This endpoint only accepts GET requests."}

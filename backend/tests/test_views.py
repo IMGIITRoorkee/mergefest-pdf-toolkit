@@ -293,6 +293,70 @@ def test_search_bad_dates(client, db, params, message):
     assert response.json() == {"error": message}
 
 
+# ---- JSON error responses (DEBUG = False, as on a real server) ----
+
+
+def assert_json_error(response, status, message):
+    assert response.status_code == status
+    assert response["Content-Type"] == "application/json"
+    assert response.json() == {"error": message}
+
+
+@pytest.mark.parametrize("name", ["document-detail", "document-file", "document-thumbnail"])
+def test_missing_document_is_json_404(client, db, settings, name):
+    settings.DEBUG = False
+
+    response = client.get(reverse(f"pdf_toolkit:{name}", args=[999]))
+
+    assert_json_error(response, 404, "No such document.")
+
+
+def test_missing_file_is_json_404(client, fee, settings):
+    settings.DEBUG = False
+    fee.file.storage.delete(fee.file.name)
+
+    response = client.get(reverse("pdf_toolkit:document-file", args=[fee.pk]))
+
+    assert_json_error(response, 404, "The file for this document is missing.")
+
+
+def test_document_without_thumbnail_is_json_404(client, db, settings):
+    settings.DEBUG = False
+    document = Document.objects.create(title="Unrenderable PDF")
+
+    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[document.pk]))
+
+    assert_json_error(response, 404, "This document has no thumbnail.")
+
+
+def test_thumbnail_missing_on_disk_is_json_404(client, fee, settings):
+    settings.DEBUG = False
+    fee.thumbnail.storage.delete(fee.thumbnail.name)
+
+    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[fee.pk]))
+
+    assert_json_error(response, 404, "The thumbnail for this document is missing.")
+
+
+@pytest.mark.parametrize(
+    "name, args",
+    [
+        ("document-list", []),
+        ("document-detail", [1]),
+        ("document-file", [1]),
+        ("document-thumbnail", [1]),
+        ("search", []),
+    ],
+)
+def test_post_is_json_405_with_allow_header(client, db, settings, name, args):
+    settings.DEBUG = False
+
+    response = client.post(reverse(f"pdf_toolkit:{name}", args=args))
+
+    assert_json_error(response, 405, "This endpoint only accepts GET requests.")
+    assert response["Allow"] == "GET"
+
+
 @pytest.mark.parametrize("header", ["ETag", "Last-Modified"])
 @pytest.mark.parametrize("indexed", [False, True])
 def test_pdf_revalidates_without_opening_the_file(client, fee, monkeypatch, header, indexed):
