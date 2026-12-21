@@ -309,7 +309,72 @@ function Viewer({
     scrollToPage(number);
     setFocusedPage(number);
   }
+    async function navigateToDestination(destination, action) {
+    const target = destination || (action?.type === "GoTo" ? action.dest : null);
+    if (!target) return;
 
+    try {
+      const resolved =
+        typeof target === "string" ? await pdf.getDestination(target) : target;
+
+      if (!Array.isArray(resolved) || resolved[0] == null) return;
+
+      const pageIndex =
+        typeof resolved[0] === "number"
+          ? resolved[0]
+          : await pdf.getPageIndex(resolved[0]);
+
+      const targetPage = pageIndex + 1;
+      const pageLayout = layout[pageIndex];
+
+      if (!pageLayout) return;
+
+      const mode = resolved[1];
+
+      if (mode?.name !== "XYZ") {
+        goToPage(targetPage);
+        return;
+      }
+
+      const page = await pdf.getPage(targetPage);
+      const viewport = page.getViewport({ scale: activeScale });
+
+      const left = resolved[2];
+      const top = resolved[3];
+
+      const [viewportX, viewportY] = viewport.convertToViewportPoint(
+        left ?? 0,
+        top ?? 0,
+      );
+
+      alignInitialPage.current = false;
+
+      const el = scrollRef.current;
+      if (!el) return;
+
+      el.scrollTop = pageLayout.top + viewportY - PAGE_GAP;
+
+      if (left != null) {
+        el.scrollLeft = Math.floor(
+          (contentWidth - pageLayout.width) / 2 + viewportX,
+        );
+      }
+
+      if (committed.current) {
+        Object.assign(committed.current, readScroll(el), {
+          anchor: null,
+          focus: null,
+          restoreFocus: null,
+        });
+      }
+
+      setScroll(readScroll(el));
+      changePage(targetPage);
+      setFocusedPage(targetPage);
+    } catch (error) {
+      console.error("Unable to navigate to PDF destination", error);
+    }
+  }
   const cancelPinchSession = useCallback(() => {
     if (!pinchSession.current) return;
     pinchSession.current = null;
@@ -660,6 +725,7 @@ function Viewer({
               textVisible={hasText}
               placeholder={hasText ? null : isEdge ? "button" : "plain"}
               onGoToPage={goToPage}
+              onNavigate={navigateToDestination}
               onFocusPage={setFocusedPage}
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
