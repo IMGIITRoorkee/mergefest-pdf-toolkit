@@ -311,15 +311,7 @@ function Viewer({
 
   function handleZoom(next) {
     if (!activeScale || next === activeScale) return;
-    const origin = zoom?.origin ?? activeScale;
-    const scale = zoomStep(activeScale, next, origin);
-    if (scale === activeScale) return;
-    // A wheel or touch scroll may already have moved the DOM while its
-    // scroll event is still queued. Read it before React changes the layout.
-    if (scrollRef.current) recordScroll(scrollRef.current);
-    setZoom({ origin, scale });
-    onZoomChange?.(scale);
-    announce(`Zoom ${Math.round(scale * 100)}%`);
+    applyZoomAt(next, { stepToOrigin: true, say: true });
   }
 
   // Said once the document has loaded: its title, if it has one, and its length.
