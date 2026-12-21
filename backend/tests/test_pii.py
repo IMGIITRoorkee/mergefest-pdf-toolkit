@@ -300,7 +300,7 @@ def test_migration_0007_marks_existing_documents_approved():
             page_count=1,
         )
         executor.loader.build_graph()
-        executor.migrate([("pdf_toolkit", "0008_pii_review_and_findings")])
+        executor.migrate([("pdf_toolkit", "0009_pii_review_and_findings")])
         migrated = Document.objects.get(pk=existing.pk)
         assert migrated.publish_status == PublishStatus.APPROVED
     finally:
