@@ -407,7 +407,7 @@ describe("PdfViewer", () => {
 
     it("shows a title in Hindi", async () => {
       const title =
-        "à¤›à¤¾à¤¤à¥à¤°à¤¾à¤µà¤¾à¤¸ à¤à¤µà¤‚ à¤­à¥‹à¤œà¤¨à¤¾à¤²à¤¯ à¤¶à¥à¤²à¥à¤•, à¤µà¤¸à¤‚à¤¤ à¤¸à¤¤à¥à¤° 2027";
+        "छात्रावास एवं भोजनालय शुल्क, वसंत सत्र 2027";
       render(<PdfViewer url="/notice.pdf" title={title} />);
 
       expect(await screen.findByText(title)).toHaveAttribute("dir", "auto");
