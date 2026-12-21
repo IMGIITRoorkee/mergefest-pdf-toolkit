@@ -37,8 +37,8 @@
   {
     "id": "hyphenation-test",
     "label": "PDF Hyphenation Test",
-    "oldFile": "compare/Hyphennation-old.pdf",
-    "newFile": "compare/Hyphennation-new.pdf",
+    "oldFile": "compare/hyphenation-old.pdf",
+    "newFile": "compare/hyphenation-new.pdf",
     "expectedChanges": 0
   }
 ]
