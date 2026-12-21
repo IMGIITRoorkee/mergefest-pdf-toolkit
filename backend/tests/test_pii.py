@@ -306,3 +306,203 @@ def test_migration_0007_marks_existing_documents_approved():
     finally:
         executor.loader.build_graph()
         executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class TestReviewerRegressionChecks:
+    def test_charbox_coordinates_are_tight_and_preview_highlights_exact_region(self):
+        from PIL import Image
+
+        from pdf_toolkit.pii import render_page_preview_png
+
+        pdf_bytes = _build_pdf_with_pages(
+            ["Academic Notice\nStudent Mobile: 9876543210\nRoom 12 Block A"]
+        )
+        findings = scan_pdf_pages(pdf_bytes, _extract(pdf_bytes).pages)
+        assert len(findings) == 1
+        assert len(findings[0].rects) == 1
+        x0, y0, x1, y1 = findings[0].rects[0]
+        assert x0 < x1 and y0 < y1
+        assert (x1 - x0) < 140
+        assert (y1 - y0) < 30
+
+        png = render_page_preview_png(pdf_bytes, 1, findings)
+        img = Image.open(io.BytesIO(png))
+        red_pixels = [
+            (px, py)
+            for py in range(img.height)
+            for px in range(img.width)
+            if img.getpixel((px, py)) == (220, 38, 38)
+        ]
+        assert red_pixels
+        xs = [p[0] for p in red_pixels]
+        ys = [p[1] for p in red_pixels]
+        assert (max(xs) - min(xs)) < 220
+        assert (max(ys) - min(ys)) < 50
+
+    def test_black_box_re_operator_and_scanned_page_visual_redaction(self):
+
+        from pdf_toolkit.pii import DetectedMatch
+
+        pdf_bytes = _build_pdf_with_pages(["Student Mobile: 9876543210"])
+        findings = scan_pdf_pages(pdf_bytes, _extract(pdf_bytes).pages)
+        redacted = redact_pdf_bytes(pdf_bytes, findings)
+
+        raw_stream = PdfReader(io.BytesIO(redacted)).pages[0].get_contents().get_data()
+        assert b"0 0 0 rg" in raw_stream
+        assert b" re" in raw_stream
+
+        # Verify scanned/image page gets solid black pixels painted over the redacted box
+        from tests.pdfs import ScanPage, build_pdf
+
+        scanned_bytes = build_pdf([ScanPage(["Mobile: 9876543210"])])
+        fake_rect = [70.0, 700.0, 220.0, 720.0]
+        scanned_findings = [
+            DetectedMatch(
+                page_number=1,
+                category=PiiFinding.Category.MOBILE,
+                matched_text="9876543210",
+                context="Mobile: 9876543210",
+                rects=[fake_rect],
+            )
+        ]
+        redacted_scan = redact_pdf_bytes(scanned_bytes, scanned_findings)
+        pdf = pdfium.PdfDocument(redacted_scan)
+        try:
+            page = pdf[0]
+            page_h = page.get_height()
+            bmp = page.render(scale=1.0)
+            pil = bmp.to_pil().convert("RGB")
+            bmp.close()
+            page.close()
+        finally:
+            pdf.close()
+
+        cx = int((fake_rect[0] + fake_rect[2]) / 2)
+        cy = int(page_h - (fake_rect[1] + fake_rect[3]) / 2)
+        assert pil.getpixel((cx, cy)) == (0, 0, 0)
+
+    def test_single_line_keeps_surrounding_text_across_pypdf_pdfium_and_pdfjs(self):
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        pdf_bytes = _build_pdf_with_pages(["Mobile: 9876543210 Room 12 Block A"])
+        findings = scan_pdf_pages(pdf_bytes, _extract(pdf_bytes).pages)
+        redacted = redact_pdf_bytes(pdf_bytes, findings)
+
+        pdfium_text = _extract_pdfium_text(redacted)
+        pypdf_text = PdfReader(io.BytesIO(redacted)).pages[0].extract_text() or ""
+
+        for extracted in (pdfium_text, pypdf_text):
+            assert "9876543210" not in extracted
+            assert "Mobile:" in extracted
+            assert "Room 12 Block A" in extracted
+
+        pdfjs_module = (
+            Path(__file__).resolve().parents[2]
+            / "viewer"
+            / "node_modules"
+            / "pdfjs-dist"
+            / "legacy"
+            / "build"
+            / "pdf.mjs"
+        )
+        node_bin = shutil.which("node")
+        if node_bin and pdfjs_module.exists():
+            script = (
+                "import fs from 'node:fs';"
+                "import { getDocument } from '" + pdfjs_module.as_uri() + "';"
+                "const data = new Uint8Array(fs.readFileSync(0));"
+                "const doc = await getDocument({ data, disableWorker: true }).promise;"
+                "const page = await doc.getPage(1);"
+                "const content = await page.getTextContent();"
+                "console.log(content.items.map((i) => i.str).join(' '));"
+            )
+            proc = subprocess.run(
+                [node_bin, "--input-type=module", "-e", script],
+                input=redacted,
+                capture_output=True,
+                check=True,
+            )
+            pdfjs_text = proc.stdout.decode("utf-8")
+            assert "9876543210" not in pdfjs_text
+            assert "Mobile:" in pdfjs_text
+            assert "Room 12 Block A" in pdfjs_text
+
+    def test_benchmark_36_made_up_pages_caught_missed_false_alarms(self):
+        dirty_pages: list[tuple[str, list[str]]] = [
+            ("Student Mobile: 9876543210 Room 12 Block A", ["9876543210"]),
+            ("Call +91 9811122233 for mess refund", ["+91 9811122233"]),
+            ("Emergency phone: 09123456789", ["09123456789"]),
+            ("Enrolment No: 23115042 (ECE)", ["23115042"]),
+            ("Roll No. 22114009 B.Tech CSE", ["22114009"]),
+            ("Student ID: 21116015", ["21116015"]),
+            ("Email: ananya.verma@cs.iitr.ac.in", ["ananya.verma@cs.iitr.ac.in"]),
+            ("Personal email: dev.patel@gmail.com", ["dev.patel@gmail.com"]),
+            (f"Aadhaar Number: {VALID_AADHAAR}", [VALID_AADHAAR]),
+            (
+                f"UID: {VALID_AADHAAR[:4]} {VALID_AADHAAR[4:8]} {VALID_AADHAAR[8:]}",
+                [f"{VALID_AADHAAR[:4]} {VALID_AADHAAR[4:8]} {VALID_AADHAAR[8:]}"],
+            ),
+            ("Account No: 30987654321012 IFSC: SBIN0001069", ["30987654321012", "SBIN0001069"]),
+            ("Beneficiary A/C: 123456789012 IFSC: HDFC0000240", ["123456789012", "HDFC0000240"]),
+            (
+                "Name | Enrolment | Mobile\n"
+                "Aarav | 23115001 | 9876500001\n"
+                "Diya | 23115002 | 9876500002\n"
+                "Kabir | 23115003 | 9876500003",
+                ["23115001", "9876500001", "23115002", "9876500002", "23115003", "9876500003"],
+            ),
+            ("Hostel Warden Student Rep: 9988776655", ["9988776655"]),
+            ("Thesis submission by Roll 23115033", ["23115033"]),
+            (
+                "Scholarship form for Enrolment 23118011 (mobile 9123456780)",
+                ["23118011", "9123456780"],
+            ),
+            ("Contact candidate: rohan_k@me.iitr.ac.in", ["rohan_k@me.iitr.ac.in"]),
+            ("Selected student mobile: 8899776655", ["8899776655"]),
+            ("Registration No: 24111007", ["24111007"]),
+            ("Bank Account No: 50100234567890", ["50100234567890"]),
+        ]
+        clean_pages = [
+            "Semester fee Rs. 9876543210/- payable online.",
+            "Total grant sanctioned: INR 8765432100.00.",
+            "Notice Ref: Acad/2026/23115042 dated 01.12.2026.",
+            "Date of Exam: 20261215 at LHC.",
+            "Campus Pin Code: 247667, Roorkee.",
+            "Office Tel: 01332-285311, Extn 5311.",
+            "Registrar Office Ext: 01332-285001.",
+            "Official query: registrar@iitr.ac.in and dean.acad@iitr.ac.in.",
+            "Academic office: academics@iitr.ac.in and dosw@iitr.ac.in.",
+            f"Invalid Verhoeff checksum {INVALID_AADHAAR} must be ignored.",
+            f"Fee UTR No: {VALID_AADHAAR} paid via SBI collect.",
+            "Library receipt number: 123456 for fine payment.",
+            "Circular No. 23115042 issued by Dean Office.",
+            "Random 8-digit number 23115042 in prose without label.",
+            "Course codes CSN-201, ECN-302, and MAN-101.",
+            "Convocation Hall seating capacity 1500.",
+        ]
+        assert len(dirty_pages) + len(clean_pages) == 36
+
+        caught = 0
+        missed = 0
+        false_alarm_items: list[str] = []
+
+        for text, expected in dirty_pages:
+            found = [m.matched_text for m in detect_pii_in_text(text)]
+            for item in expected:
+                if item in found:
+                    caught += 1
+                else:
+                    missed += 1
+            for item in found:
+                if item not in expected:
+                    false_alarm_items.append(f"{text!r} -> {item!r}")
+
+        for text in clean_pages:
+            for m in detect_pii_in_text(text):
+                false_alarm_items.append(f"{text!r} -> {m.matched_text!r}")
+
+        assert caught == 28
+        assert missed == 0
+        assert len(false_alarm_items) == 0, f"Unexpected false alarms: {false_alarm_items}"

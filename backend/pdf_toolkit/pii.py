@@ -129,9 +129,10 @@ _OFFICE_PHONE_BEFORE_RE = re.compile(
     re.I,
 )  # noqa: E501
 _ENROL_LABEL_RE = re.compile(
-    r"(?:enrol(?:l)?(?:ment)?|roll|reg(?:istration)?|student)\s*(?:no\.?|number|id|code)?\s*[:.\-#]?\s*$",
-    re.I,
-)  # noqa: E501
+    r"\b(?:enrol(?:l)?(?:ment)?|roll|reg(?:istration)?|student)"
+    r"(?:\s*(?:no\.?|number|id|code))?\s*[:.\-#]?\s*$",
+    re.IGNORECASE,
+)
 _NOTICE_REF_BEFORE_RE = re.compile(
     r"(?:ref|memo|notice|circular|letter|order|acad|dosw|dean|file)\s*(?:no\.?|number)?\s*[:.\-/]?\s*[A-Za-z0-9/\-]*$",
     re.I,
@@ -287,8 +288,8 @@ def _char_boxes_from_pdfium(
             for idx in range(min(total_chars, len(pdfium_text))):
                 try:
                     box = textpage.get_charbox(idx)
-                    # pypdfium2 get_char_box returns (left, right, bottom, top)
-                    x0, x1, y0, y1 = float(box[0]), float(box[1]), float(box[2]), float(box[3])
+                    # pypdfium2 get_char_box returns (left, bottom, right, top)
+                    x0, y0, x1, y1 = float(box[0]), float(box[1]), float(box[2]), float(box[3])
                     if x1 < x0:
                         x0, x1 = x1, x0
                     if y1 < y0:
@@ -411,44 +412,100 @@ def _rects_overlap(a: list[float], b: list[float], tol: float = 0.5) -> bool:
     return not (a[2] < b[0] - tol or a[0] > b[2] + tol or a[3] < b[1] - tol or a[1] > b[3] + tol)
 
 
+def _build_token_patterns(sensitive_tokens: list[str]) -> list[re.Pattern[str]]:
+    patterns: list[re.Pattern[str]] = []
+    seen: set[str] = set()
+    for tok in sorted(sensitive_tokens, key=len, reverse=True):
+        stripped = tok.strip()
+        if not stripped or stripped in seen:
+            continue
+        seen.add(stripped)
+        parts = [re.escape(ch) for ch in stripped if not ch.isspace()]
+        if not parts:
+            continue
+        patterns.append(re.compile(r"\s*".join(parts)))
+    return patterns
+
+
+def _scrub_sensitive_text(text_val: str, patterns: list[re.Pattern[str]]) -> str:
+    cleaned = text_val
+    for pat in patterns:
+        cleaned = pat.sub("", cleaned)
+    return cleaned
+
+
 def _strip_redacted_text_from_page(
-    writer: PdfWriter, page, rects: list[list[float]], sensitive_tokens: list[str]
+    writer: PdfWriter,
+    out_page,
+    rects: list[list[float]],
+    sensitive_tokens: list[str],
+    source_page=None,
 ) -> None:  # noqa: E501
-    content = page.get_contents()
-    if content is not None:
-        stream = ContentStream(content, writer)
-        new_ops = []
-        tokens_compact = [re.sub(r"\s+", "", t) for t in sensitive_tokens if t.strip()]
+    from pypdf.generic import TextStringObject
 
-        def contains_sensitive(text_val: str) -> bool:
-            compact = re.sub(r"\s+", "", text_val)
-            return any(
-                tok and (tok in compact or (compact in tok and len(compact) >= 4))
-                for tok in tokens_compact
-            )  # noqa: E501
+    content = out_page.get_contents() or (source_page.get_contents() if source_page else None)
+    if content is None:
+        return
+    stream = ContentStream(content, writer)
+    new_ops = []
+    patterns = _build_token_patterns(sensitive_tokens)
+    tokens_compact = [re.sub(r"\s+", "", t) for t in sensitive_tokens if t.strip()]
 
-        for operands, operator in stream.operations:
-            if operator == b"Tj" and operands:
-                if contains_sensitive(str(operands[0])):
+    def scrub_piece(text_val: str) -> str:
+        scrubbed = _scrub_sensitive_text(text_val, patterns)
+        compact = re.sub(r"\s+", "", scrubbed)
+        if compact and any(tok and len(compact) >= 4 and compact in tok for tok in tokens_compact):
+            return ""
+        return scrubbed
+
+    for operands, operator in stream.operations:
+        if operator == b"Tj" and operands:
+            orig = str(operands[0])
+            scrubbed = scrub_piece(orig)
+            if scrubbed != orig:
+                if not scrubbed:
                     continue
-            elif operator == b"TJ" and operands and isinstance(operands[0], list):
-                joined = "".join(str(x) for x in operands[0] if isinstance(x, str))
-                if contains_sensitive(joined):
-                    filtered = [
-                        x for x in operands[0] if not (isinstance(x, str) and contains_sensitive(x))
-                    ]  # noqa: E501
-                    if not any(isinstance(x, str) and x.strip() for x in filtered):
-                        continue
-                    operands = [filtered]
-            elif operator in {b"'", b'"'} and operands:
-                if contains_sensitive(str(operands[-1])):
+                operands = [TextStringObject(scrubbed)]
+        elif operator == b"TJ" and operands and isinstance(operands[0], list):
+            joined = "".join(str(x) for x in operands[0] if isinstance(x, str))
+            remove_mask = [False] * len(joined)
+            for pat in patterns:
+                for m in pat.finditer(joined):
+                    for idx_ch in range(m.start(), m.end()):
+                        remove_mask[idx_ch] = True
+            if any(remove_mask):
+                rebuilt = []
+                cursor = 0
+                for item in operands[0]:
+                    if isinstance(item, str):
+                        s_item = str(item)
+                        kept_chars = [
+                            ch
+                            for offset, ch in enumerate(s_item)
+                            if not remove_mask[cursor + offset]
+                        ]
+                        cursor += len(s_item)
+                        piece = "".join(kept_chars)
+                        if piece:
+                            rebuilt.append(TextStringObject(piece))
+                    else:
+                        rebuilt.append(item)
+                if not any(isinstance(x, str) for x in rebuilt):
                     continue
-            new_ops.append((operands, operator))
-        for x0, y0, x1, y1 in rects:
-            w = max(1.0, x1 - x0)
-            h = max(1.0, y1 - y0)
-            new_ops.append(([], b"q"))
-            new_ops.append(([NumberObject(0), NumberObject(0), NumberObject(0)], b"rg"))
+                operands = [rebuilt]
+        elif operator in (b"'", b'"') and operands:
+            orig = str(operands[-1])
+            scrubbed = scrub_piece(orig)
+            if scrubbed != orig:
+                operands = [*operands[:-1], TextStringObject(scrubbed)]
+        new_ops.append((operands, operator))
+
+    for x0, y0, x1, y1 in rects:
+        w = max(1.0, x1 - x0)
+        h = max(1.0, y1 - y0)
+        new_ops.append(([], b"q"))
+        new_ops.append(([NumberObject(0), NumberObject(0), NumberObject(0)], b"rg"))
+        new_ops.append(
             (
                 [
                     NumberObject(round(x0, 2)),
@@ -456,11 +513,13 @@ def _strip_redacted_text_from_page(
                     NumberObject(round(w, 2)),
                     NumberObject(round(h, 2)),
                 ],
+                b"re",
             )
-            new_ops.append(([], b"f"))
-            new_ops.append(([], b"Q"))
-        stream.operations = new_ops
-        page[NameObject("/Contents")] = writer._add_object(stream)
+        )
+        new_ops.append(([], b"f"))
+        new_ops.append(([], b"Q"))
+    stream.operations = new_ops
+    out_page[NameObject("/Contents")] = writer._add_object(stream)
 
 
 def redact_pdf_bytes(pdf_bytes: bytes, findings: list) -> bytes:
@@ -470,55 +529,8 @@ def redact_pdf_bytes(pdf_bytes: bytes, findings: list) -> bytes:
     by_page: dict[int, list] = {}
     for f in active:
         by_page.setdefault(f.page_number, []).append(f)
-    working_bytes = pdf_bytes
-    try:
-        import pypdfium2 as pdfium
-        import pypdfium2.raw as pdfium_c
 
-        pdf = pdfium.PdfDocument(working_bytes)
-        try:
-            modified = False
-            for page_num, page_findings in by_page.items():
-                if page_num < 1 or page_num > len(pdf):
-                    continue
-                rects = [r for f in page_findings for r in (getattr(f, "rects", None) or [])]
-                tokens = [f.matched_text for f in page_findings]
-                page = pdf[page_num - 1]
-                to_remove = []
-                for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_TEXT]):
-                    get_bounds = getattr(obj, "get_bounds", None) or obj.get_pos
-                    bounds = list(get_bounds())
-                    obj_text = ""
-                    try:
-                        obj_text = obj.get_text()
-                    except Exception:
-                        pass
-                    compact_obj = re.sub(r"\s+", "", obj_text)
-                    token_hit = any(
-                        re.sub(r"\s+", "", t) in compact_obj
-                        for t in tokens
-                        if len(re.sub(r"\s+", "", t)) >= 4
-                    )
-                    rect_hit = any(_rects_overlap(bounds, r) for r in rects)
-                    if token_hit or (rect_hit and compact_obj):
-                        to_remove.append(obj)
-                for obj in to_remove:
-                    page.remove_obj(obj)
-                    modified = True
-                if to_remove:
-                    page.gen_content()
-                page.close()
-            if modified:
-                buf = io.BytesIO()
-                pdf.save(buf)
-                working_bytes = buf.getvalue()
-        finally:
-            pdf.close()
-    except Exception:
-        logger.debug(
-            "pypdfium2 object removal fallback to pypdf content stream filter", exc_info=True
-        )
-    reader = PdfReader(io.BytesIO(working_bytes))
+    reader = PdfReader(io.BytesIO(pdf_bytes))
     writer = PdfWriter()
     for idx, page in enumerate(reader.pages):
         page_num = idx + 1
@@ -528,7 +540,7 @@ def redact_pdf_bytes(pdf_bytes: bytes, findings: list) -> bytes:
             page_findings = by_page[page_num]
             rects = [r for f in page_findings for r in (getattr(f, "rects", None) or [])]
             tokens = [f.matched_text for f in page_findings]
-            _strip_redacted_text_from_page(writer, out_page, rects, tokens)
+            _strip_redacted_text_from_page(writer, out_page, rects, tokens, source_page=page)
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()

@@ -74,45 +74,18 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         end = datetime.combine(date_to, time.max, tzinfo=IST)
         pages = pages.filter(sort_date__lte=end)
 
-    from django.db import OperationalError
-
-    has_status = True
-    try:
-        pages = list(
-            pages.select_related("document", "indexed_file__content_type").order_by(
-                "-sort_date", "-document_id", "-indexed_file_id", "number"
-            )[:limit]
-        )
-    except OperationalError as exc:
-        if "publish_status" not in str(exc):
-            raise
-        has_status = False
-        base = Page.objects.annotate(
-            kept=_joined("text", KEEP_HYPHEN),
-            dropped=_joined("text", DROP_HYPHEN),
-            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
-        ).filter(_visible_to(user, include_status=False))
-        base = base.filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
-        if date_from:
-            base = base.filter(sort_date__gte=datetime.combine(date_from, time.min, tzinfo=IST))
-        if date_to:
-            base = base.filter(sort_date__lte=datetime.combine(date_to, time.max, tzinfo=IST))
-        pages = list(
-            base.order_by("-sort_date", "-document_id", "-indexed_file_id", "number")[:limit]
-        )
+    pages = list(
+        pages.select_related("document", "indexed_file__content_type").order_by(
+            "-sort_date", "-document_id", "-indexed_file_id", "number"
+        )[:limit]
+    )
 
     objects = _objects_for(pages)
-
     hits = []
     for page in pages:
         snippet = make_snippet(page.text, query)
         if page.document_id:
-            doc = (
-                page.document
-                if has_status
-                else Document.objects.defer("publish_status").get(pk=page.document_id)
-            )
-            hits.append(Hit(doc, page.number, snippet))
+            hits.append(Hit(page.document, page.number, snippet))
             continue
         indexed = page.indexed_file
         obj = objects.get((indexed.content_type_id, indexed.object_id))
@@ -122,22 +95,14 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     return hits
 
 
-def _visible_to(user, *, include_status=True):
-    """Pages the user may find: published Documents, and registered models' where allowed."""
-    allowed = (
-        Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
-        if include_status
-        else Q(document__isnull=False)
-    )
+def _visible_to(user):
+    # Pages the user may find: published Documents, and registered models where allowed.
+    allowed = Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
     for registration in registry.registrations():
         content_type = ContentType.objects.get_for_model(registration.model)
-        condition = (
-            Q(
-                indexed_file__content_type=content_type,
-                indexed_file__publish_status__in=PUBLISHED_STATUSES,
-            )
-            if include_status
-            else Q(indexed_file__content_type=content_type)
+        condition = Q(
+            indexed_file__content_type=content_type,
+            indexed_file__publish_status__in=PUBLISHED_STATUSES,
         )
         if registration.visible_to:
             visible = registration.visible_to(user, registration.model._default_manager.all())
