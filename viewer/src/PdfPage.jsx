@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
@@ -44,6 +44,10 @@ function PdfPage({
   width,
   height,
   scale,
+  // The scale width and height are laid out at. While a pinch or Ctrl+wheel
+  // zoom is previewed, the pages are stretched with a CSS transform and
+  // `scale` is already the one being previewed (see PdfViewer).
+  layoutScale = scale,
   visible,
   // The text layer is kept for more pages than the canvas (see PdfViewer), so
   // a screen reader can read on past the pages on screen.
@@ -59,6 +63,9 @@ function PdfPage({
   onError,
   onNavigate,
   decorative = false,
+  // With a fillable viewer: the form, which shows the page's fields and the
+  // text and ticks added to it (see forms/PageLayer.jsx).
+  form,
 }) {
   const pageRef = useRef(null);
   const buttonFocused = useRef(false);
@@ -74,6 +81,20 @@ function PdfPage({
   const [hasText, setHasText] = useState(null);
   const [annotations, setAnnotations] = useState([]);
 
+  // With a fillable form: the check box and radio button drawings the page
+  // canvas hands to the form's fields, and how to tell the fields to take them.
+  const [fieldCanvases] = useState(() => new Map());
+  const refreshFields = useRef(null);
+  const setRefreshFields = useCallback((refresh) => {
+    refreshFields.current = refresh;
+  }, []);
+  // The form asks for the page to be drawn again when it makes new fields
+  // (after Clear), so they get their own check box drawings.
+  const [redraws, setRedraws] = useState(0);
+  const redrawFields = useCallback(() => {
+    drawnAt.current = null;
+    setRedraws((count) => count + 1);
+  }, []);
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
   const overCap = baseRatio < ratio;
@@ -83,6 +104,7 @@ function PdfPage({
     if (!visible) {
       releaseCanvas(canvasRef.current);
       drawnAt.current = null;
+      fieldCanvases.clear();
       return undefined;
     }
 
@@ -103,11 +125,12 @@ function PdfPage({
         drawnAt.current = null;
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
-
-        task = page.render({ canvas, viewport });
-
+        task = page.render(
+          form ? { canvas, viewport, ...form.drawOptions(fieldCanvases) } : { canvas, viewport },
+        );
         return task.promise.then(() => {
           drawnAt.current = drawKey;
+          refreshFields.current?.();
           if (!cancelled) onDrawn?.();
         });
       })
@@ -122,7 +145,7 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError]);
+  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError, form, fieldCanvases, redraws]);
 
   // Render the high-resolution tile when the page exceeds the pixel cap.
   useEffect(() => {
@@ -157,9 +180,13 @@ function PdfPage({
         canvas.height = Math.floor(tile.height * tileRatio);
 
         const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
-
-        task = page.render({ canvas, viewport, transform });
-
+        // The tile's own check box drawings are thrown away: the fields
+        // show the ones from the page canvas.
+        task = page.render(
+          form
+            ? { canvas, viewport, transform, ...form.drawOptions(new Map()) }
+            : { canvas, viewport, transform },
+        );
         return task.promise.then(() => {
           tileDrawnAt.current = tileKey;
           if (!cancelled) canvas.style.visibility = "visible";
@@ -175,7 +202,7 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, overCap, ratio, tile]);
+  }, [pdf, number, scale, visible, overCap, ratio, tile, form]);
 
   // Build the selectable text layer.
   useEffect(() => {
@@ -422,7 +449,6 @@ function PdfPage({
           ))}
         </div>
       )}
-
       {visible &&
         !decorative &&
         annotations.map((annotation, index) => {
@@ -455,6 +481,23 @@ function PdfPage({
           );
         })}
 
+      {/* After the text, so fields and added text are read and reached with
+          Tab after the page's own words. Kept as long as the text is, so a
+          screen reader reading on finds them too. */}
+      {/* At the page's laid-out scale, so the transform that previews a pinch
+          or Ctrl+wheel zoom stretches the fields and added items with the
+          page, and they don't move on the page or get drawn again. */}
+      {form && (
+        <form.PageLayer
+          pdf={pdf}
+          number={number}
+          scale={layoutScale}
+          visible={textVisible}
+          canvasMap={fieldCanvases}
+          setRefresh={setRefreshFields}
+          redraw={redrawFields}
+        />
+      )}
       {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
     </div>
   );
