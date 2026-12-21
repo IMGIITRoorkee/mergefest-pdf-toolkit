@@ -34,6 +34,21 @@ function saveZoomPreference(value) {
   }
 }
 
+import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
+
+function count(number, thing) {
+  return `${number} ${thing}${number === 1 ? "" : "s"}`;
+}
+
+// "1 table row and 2 pages found", leaving out what wasn't found.
+function foundMessage({ pages, tableRows }, query) {
+  const found = [];
+  if (tableRows.length > 0) found.push(count(tableRows.length, "table row"));
+  if (pages.length > 0) found.push(count(pages.length, "page"));
+  return found.length > 0 ? `${found.join(" and ")} found` : `Nothing found for "${query}".`;
+}
+}
+
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -251,13 +266,15 @@ export default function App() {
             <button type="button" className="demo-link" onClick={clearSearch}>
               ← All notices
             </button>
-            <p className="demo-note">
-              {results.length === 0
-                ? `Nothing found for "${query}".`
-                : `${results.length} page${results.length === 1 ? "" : "s"} found`}
-            </p>
+            <p className="demo-note">{foundMessage(results, query)}</p>
+            {results.tableRows.map((row, index) => (
+              <RowCard key={index} columns={row.columns} cells={row.cells} query={searchedQuery}>
+                <span className="demo-meta">{row.document.title}</span>
+                <PageLink page={row.page} onOpen={(page) => openNotice(row.document, page)} />
+              </RowCard>
+            ))}
             <ul className="demo-list">
-              {results.map((result) => (
+              {results.pages.map((result) => (
                 <li key={`${result.document.id}-${result.page}`}>
                   <button
                     type="button"
@@ -292,6 +309,7 @@ export default function App() {
                       url={notice.fileUrl}
                       thumbnailUrl={notice.thumbnailUrl}
                       width={56}
+                      decorative
                     />
                     <span>
                       <strong>{notice.title}</strong>
@@ -395,20 +413,35 @@ export default function App() {
             newUrl={`/${compare.newFile}`}
             oldTitle={`${compare.label} — Old`}
             newTitle={`${compare.label} — New`}
-          />
-        ) : open ? (
-          <PdfViewer
-            key={open.navigation}
-            url={open.notice.fileUrl}
-            title={open.notice.title}
-            fileName={open.notice.title}
-            initialPage={open.page}
-            onPageChange={(page) => rememberPage(open, page)}
-            initialZoom={savedZoom}
-            onZoomChange={handleZoomChange}
+className="demo-viewer"
           />
         ) : (
-          <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
+          <>
+            {searchable && open && (
+              <NoticeTables
+                key={open.notice.id}
+                notice={open.notice}
+                onOpenPage={(page) => openNotice(open.notice, page)}
+              />
+            )}
+            <div className="demo-viewer">
+              {open ? (
+                <PdfViewer
+                  key={open.navigation}
+                  url={open.notice.fileUrl}
+                  title={open.notice.title}
+                  fileName={open.notice.title}
+                  initialPage={open.page}
+                  onPageChange={(page) => rememberPage(open, page)}
+                  fillable={Boolean(open.notice.fillable)}
+                />
+              ) : (
+                <p className="demo-empty">
+                  {notices?.length === 0 ? "No notices yet." : "Loading…"}
+                </p>
+              )}
+            </div>
+          </>
         )}
       </main>
     </div>
