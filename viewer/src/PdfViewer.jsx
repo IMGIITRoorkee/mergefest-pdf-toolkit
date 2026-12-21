@@ -319,20 +319,17 @@ function Viewer({
     scrollToPage(number);
     setFocusedPage(number);
   }
-    async function navigateToDestination(destination, action) {
+  async function navigateToDestination(destination, action) {
     const target = destination || (action?.type === "GoTo" ? action.dest : null);
     if (!target) return;
 
     try {
-      const resolved =
-        typeof target === "string" ? await pdf.getDestination(target) : target;
+      const resolved = typeof target === "string" ? await pdf.getDestination(target) : target;
 
       if (!Array.isArray(resolved) || resolved[0] == null) return;
 
       const pageIndex =
-        typeof resolved[0] === "number"
-          ? resolved[0]
-          : await pdf.getPageIndex(resolved[0]);
+        typeof resolved[0] === "number" ? resolved[0] : await pdf.getPageIndex(resolved[0]);
 
       const targetPage = pageIndex + 1;
       const pageLayout = layout[pageIndex];
@@ -352,10 +349,7 @@ function Viewer({
       const left = resolved[2];
       const top = resolved[3];
 
-      const [viewportX, viewportY] = viewport.convertToViewportPoint(
-        left ?? 0,
-        top ?? 0,
-      );
+      const [viewportX, viewportY] = viewport.convertToViewportPoint(left ?? 0, top ?? 0);
 
       alignInitialPage.current = false;
 
@@ -365,9 +359,7 @@ function Viewer({
       el.scrollTop = pageLayout.top + viewportY - PAGE_GAP;
 
       if (left != null) {
-        el.scrollLeft = Math.floor(
-          (contentWidth - pageLayout.width) / 2 + viewportX,
-        );
+        el.scrollLeft = Math.floor((contentWidth - pageLayout.width) / 2 + viewportX);
       }
 
       if (committed.current) {

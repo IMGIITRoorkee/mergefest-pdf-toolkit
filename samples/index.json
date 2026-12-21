@@ -49,13 +49,6 @@
     "id": 7
   },
   {
-    "file": "link-annotations.pdf",
-    "title": "PDF link annotation test",
-    "date": "2026-12-18",
-    "pageCount": 2,
-    "id": 10
-  },
-  {
     "file": "sports-kit-loan-form.pdf",
     "title": "Sports kit loan form",
     "date": "2026-12-08",
@@ -70,6 +63,12 @@
     "pageCount": 3,
     "fillable": true,
     "id": 9
-  }
+  },
+  {
+    "file": "link-annotations.pdf",
+    "title": "PDF link annotation test",
+    "date": "2026-12-18",
+    "pageCount": 2,
+    "id": 10
   }
 ]
