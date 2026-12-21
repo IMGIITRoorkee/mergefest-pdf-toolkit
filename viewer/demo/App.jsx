@@ -47,7 +47,6 @@ function foundMessage({ pages, tableRows }, query) {
   if (pages.length > 0) found.push(count(pages.length, "page"));
   return found.length > 0 ? `${found.join(" and ")} found` : `Nothing found for "${query}".`;
 }
-}
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
@@ -413,7 +412,6 @@ export default function App() {
             newUrl={`/${compare.newFile}`}
             oldTitle={`${compare.label} — Old`}
             newTitle={`${compare.label} — New`}
-className="demo-viewer"
           />
         ) : (
           <>
@@ -433,6 +431,8 @@ className="demo-viewer"
                   fileName={open.notice.title}
                   initialPage={open.page}
                   onPageChange={(page) => rememberPage(open, page)}
+                  initialZoom={savedZoom}
+                  onZoomChange={handleZoomChange}
                   fillable={Boolean(open.notice.fillable)}
                 />
               ) : (

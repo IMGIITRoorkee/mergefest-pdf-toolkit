@@ -1068,6 +1068,21 @@ describe("PdfViewer", () => {
       expect(onZoomChange).toHaveBeenLastCalledWith(1);
     });
 
+    it("round-trips 137% zoom across zoom-in and zoom-out while reporting applied scale", async () => {
+      const user = userEvent.setup();
+      const onZoomChange = vi.fn();
+      render(<PdfViewer url="/notice.pdf" initialZoom={1.37} onZoomChange={onZoomChange} />);
+      expect(await screen.findByText("137%")).toBeInTheDocument();
+      expect(onZoomChange).not.toHaveBeenCalled();
+
+      await user.click(screen.getByLabelText("Zoom in"));
+      expect(onZoomChange).toHaveBeenLastCalledWith(expect.closeTo(1.5, 2));
+
+      await user.click(screen.getByLabelText("Zoom out"));
+      expect(await screen.findByText("137%")).toBeInTheDocument();
+      expect(onZoomChange).toHaveBeenLastCalledWith(expect.closeTo(1.37, 2));
+    });
+
     it("persists zoom in the demo app via localStorage and falls back safely when storage errors or has invalid data", async () => {
       const fetchMock = vi.fn(
         async () =>
