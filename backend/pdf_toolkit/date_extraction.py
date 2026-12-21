@@ -175,7 +175,7 @@ def _parse_time(text):
 def _times_from_sentence(sentence):
     matches = list(
         re.finditer(
-            r"(?<!\d)(\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM))?)",
+            r"(?<![\d./-])(\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM))?)(?![./-]\d{2,4})",
             sentence,
             re.I,
         )
@@ -206,15 +206,22 @@ def classify(context, primary_sentence=None):
             return "deadline"
 
         if re.search(
-            r"\b(exam|examination|test|quiz|assessment|semester)\b",
+            r"\b(exam(?:ination)?s?|test|quiz|assessment|semester)\b",
             text,
         ):
             return "examination"
 
         if re.search(
-            r"\b(pre-placement talk|event|programme|program|meeting|"
-            r"workshop|competition|conference|seminar|orientation|"
-            r"fest|sports)\b",
+            r"\b(?:institute|institutional|university|college)\s+"
+            r"[\w-]+\s+day\b|\bfoundation day\b",
+            text,
+        ):
+            return "event"
+
+        if re.search(
+            r"\b(pre-placement talk|commencement|classes|convocation|event|"
+            r"programme|program|meeting|workshop|competition|"
+            r"conference|seminar|orientation|fest|sports)\b",
             text,
         ):
             return "event"
@@ -243,7 +250,7 @@ def _sentences(text):
 
     for line in lines:
         # A new numbered or bulleted item starts a separate block.
-        if re.match(r"^(?:\d+[.)]|[•●▪*-])\s+", line):
+        if re.match(r"^(?:\d+(?:[.)])?\s+|[•●▪*-]\s+)", line):
             combined.append(line)
         elif combined:
             # A wrapped PDF line continues the previous line.
@@ -257,10 +264,16 @@ def _sentences(text):
         # Protect numbered-list prefixes such as "1." from sentence splitting.
         block = re.sub(r"^(\d+)\.\s+", r"\1<LIST_DOT> ", block)
 
+        # Protect common academic abbreviations from sentence splitting.
+        block = re.sub(r"\bPh\.D\.", "Ph<ABBR_DOT>D<ABBR_DOT>", block, flags=re.I)
+
         parts = re.split(r"(?<=[.!?])\s+", block)
 
-        sentences.extend(part.replace("<LIST_DOT>", ".").strip() for part in parts if part.strip())
-
+        for part in parts:
+            part = part.replace("<LIST_DOT>", ".")
+            part = part.replace("<ABBR_DOT>", ".")
+            if part.strip():
+                sentences.append(part.strip())
     return sentences
 
 
@@ -315,7 +328,12 @@ def extract_important_dates(pages, upload_date=None):
             if _irrelevant(sentence):
                 continue
 
-            context = sentences[max(0, index - 1) : min(len(sentences), index + 2)]
+            # Numbered table/list rows are independent entries.
+            # Do not borrow classification keywords from neighbouring rows.
+            if re.match(r"^\d+(?:[.)])?\s+", sentence):
+                context = [sentence]
+            else:
+                context = sentences[max(0, index - 1) : min(len(sentences), index + 2)]
             start_time, end_time = _times_from_sentence(sentence)
             consumed = []
 
@@ -427,6 +445,54 @@ def extract_important_dates(pages, upload_date=None):
                             )
                         )
 
+            # Adjacent full numeric dates in a table row:
+            # 14.07.2026 15.07.2026
+            numeric_space_range = re.compile(
+                r"(?<!\d)(" + NUMERIC_TOKEN + r")\s+(" + NUMERIC_TOKEN + r")(?!\d)"
+            )
+
+            numeric_space_matches = list(numeric_space_range.finditer(sentence))
+            numeric_date_matches = list(re.finditer(NUMERIC, sentence))
+
+            # Combine only when exactly two numeric dates exist
+            # and they form one whitespace-separated pair.
+            if (
+                re.match(r"^\d+(?:[.)])?\s+", sentence)
+                and len(numeric_date_matches) == 2
+                and len(numeric_space_matches) == 1
+                and numeric_space_matches[0].group(1) == numeric_date_matches[0].group(0)
+                and numeric_space_matches[0].group(2) == numeric_date_matches[1].group(0)
+            ):
+                match = numeric_space_matches[0]
+
+                first = parse_explicit_or_missing(match.group(1), issue_date)
+                second = parse_explicit_or_missing(match.group(2), first or issue_date)
+
+                if first and second:
+                    if second < first:
+                        second = _valid_date(
+                            first.year + 1,
+                            second.month,
+                            second.day,
+                        )
+
+                    if second:
+                        consumed.append((match.start(), match.end()))
+
+                        found.append(
+                            ExtractedDate(
+                                first,
+                                second,
+                                start_time,
+                                end_time,
+                                start_time is not None,
+                                sentence.strip(),
+                                page_number,
+                                sentence.strip(),
+                                classify(context, sentence),
+                            )
+                        )
+
             date_matches = []
 
             issue_date_span = _issue_date_span(sentence)
@@ -457,7 +523,7 @@ def extract_important_dates(pages, upload_date=None):
 
             time_matches = list(
                 re.finditer(
-                    r"(?<!\d)(\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM))?)",
+                    r"(?<![\d./-])(\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM))?)(?![./-]\d{2,4})",
                     sentence,
                     re.I,
                 )
@@ -539,6 +605,7 @@ def extract_important_dates(pages, upload_date=None):
             item.end_time,
             item.page_number,
             item.date_type,
+            item.source_text,
         )
         if key not in unique:
             unique[key] = item

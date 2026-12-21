@@ -155,6 +155,35 @@ def test_numbered_list_items_remain_separate():
     assert items[1].date_type == "event"
 
 
+def test_numbered_table_rows_remain_separate():
+    items = extract_important_dates(
+        [
+            "1 Admission cum Academic Registration for new students "
+            "14.07.2026 Tuesday\n"
+            "2 Academic Registration for existing students in physical mode "
+            "14.07.2026 15.07.2026 Tuesday - Wednesday\n"
+            "3 Orientation Program for new students 15.07.2026 Wednesday"
+        ]
+    )
+
+    assert len(items) == 3
+
+    # Row 1: Single registration date.
+    assert items[0].start_date == date(2026, 7, 14)
+    assert items[0].end_date is None
+    assert items[0].date_type == "registration"
+
+    # Row 2: One registration period covering two dates.
+    assert items[1].start_date == date(2026, 7, 14)
+    assert items[1].end_date == date(2026, 7, 15)
+    assert items[1].date_type == "registration"
+
+    # Row 3: Single orientation date.
+    assert items[2].start_date == date(2026, 7, 15)
+    assert items[2].end_date is None
+    assert items[2].date_type == "event"
+
+
 def test_start_and_end_times_for_single_date():
     [item] = extract_important_dates(["Examination on 5 January 2027 from 9:00 AM to 11:00 AM."])
 
@@ -197,3 +226,39 @@ def test_notice_issue_date_is_not_extracted_as_important_date():
     assert len(items) == 1
     assert items[0].start_date == date(2026, 12, 8)
     assert items[0].date_type == "registration"
+
+
+def test_foundation_day_is_classified_as_event():
+    [item] = extract_important_dates(["Institute Foundation Day 25.11.2026 Wednesday"])
+
+    assert item.date_type == "event"
+
+
+def test_unknown_named_events_are_not_assumed_to_be_events():
+    items = extract_important_dates(
+        [
+            "1 Sangram 2026 03.10.2026 - 04.10.2026",
+            "2 Thomso 2026 09.10.2026 - 11.10.2026",
+        ]
+    )
+
+    assert len(items) == 2
+    assert all(item.date_type == "other" for item in items)
+
+
+def test_submission_period_is_not_automatically_a_deadline():
+    [item] = extract_important_dates(
+        ["Submission of the feedback/response form 05.11.2026 - 11.11.2026"]
+    )
+
+    assert item.date_type == "other"
+
+
+def test_adjacent_dates_in_ordinary_sentence_are_not_combined_as_range():
+    items = extract_important_dates(["The events are scheduled on 14.07.2026 15.07.2026."])
+
+    assert len(items) == 2
+    assert items[0].start_date == date(2026, 7, 14)
+    assert items[0].end_date is None
+    assert items[1].start_date == date(2026, 7, 15)
+    assert items[1].end_date is None

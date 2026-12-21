@@ -46,6 +46,13 @@ class TextPage:
 
 
 @dataclass
+class PositionedTextPage:
+    """A page with text fragments at specific PDF coordinates."""
+
+    fragments: list
+
+
+@dataclass
 class ScanPage:
     """A scanned page: a picture of `lines`, plus any `overlay` text typed on top.
 
@@ -108,6 +115,8 @@ def _add_page(writer, font, spec):
         top = min([y - 20 for _x, y, _w, _h in spec.images if y > 500] + [770])
         placed = [(72, top - 18 * i, 12, line) for i, line in enumerate(spec.lines)]
         streams.append(_text_ops(placed))
+    elif isinstance(spec, PositionedTextPage):
+        streams.append(_text_ops(spec.fragments))
     elif isinstance(spec, ScanPage):
         box = (0, 0, WIDTH, HEIGHT)
         streams.extend(_draw_images(writer, resources, [_scan_image(spec.lines)], [box]))

@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import logging
+import re
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -11,7 +12,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .date_extraction import extract_important_dates
+from .date_extraction import ExtractedDate, extract_important_dates
 from .models import Document, ImportantDate, IndexedFile, Page
 from .thumbnails import make_thumbnail
 
@@ -43,6 +44,7 @@ class PageText:
     text: str
     source: str  # a Page.Source value
     error: str = ""
+    layout_text: str = ""
 
 
 @dataclass
@@ -169,6 +171,231 @@ def _normalise(line):
     return " ".join(line.casefold().split())
 
 
+def _positioned_text(pdf_page):
+    """Return PDF text fragments with their X and Y positions."""
+
+    fragments = []
+
+    def to_matrix(values):
+        a, b, c, d, e, f = values
+        return (
+            (a, c, e),
+            (b, d, f),
+            (0, 0, 1),
+        )
+
+    def multiply_matrices(first, second):
+        return tuple(
+            tuple(sum(first[row][k] * second[k][column] for k in range(3)) for column in range(3))
+            for row in range(3)
+        )
+
+    def visitor(text, cm, tm, font_dict, font_size):
+        text = text.strip()
+
+        if not text:
+            return
+
+        combined = multiply_matrices(to_matrix(cm), to_matrix(tm))
+
+        x = combined[0][2]
+        y = combined[1][2]
+
+        fragments.append((x, y, text))
+
+    try:
+        pdf_page.extract_text(visitor_text=visitor)
+    except Exception:
+        logger.exception("Could not extract positioned text from PDF page.")
+        return []
+
+    return fragments
+
+
+def _group_positioned_lines(fragments, y_tolerance=3.0):
+    """Group positioned text fragments into horizontal lines."""
+
+    lines = []
+
+    for fragment in sorted(fragments, key=lambda item: -item[1]):
+        x, y, text = fragment
+
+        matching_line = next(
+            (
+                line
+                for line in lines
+                if abs(y - sum(item[1] for item in line) / len(line)) <= y_tolerance
+            ),
+            None,
+        )
+
+        if matching_line is None:
+            lines.append([fragment])
+        else:
+            matching_line.append(fragment)
+
+    for line in lines:
+        line.sort(key=lambda item: item[0])
+
+    return lines
+
+
+def _reconstruct_column_text(
+    row,
+    x_min,
+    x_max,
+    y_tolerance=3.0,
+    separator="",
+):
+    """Reconstruct text from one column of a positioned table row."""
+
+    fragments = [fragment for line in row for fragment in line if x_min <= fragment[0] < x_max]
+
+    lines = _group_positioned_lines(
+        fragments,
+        y_tolerance=y_tolerance,
+    )
+
+    return [separator.join(text for _, _, text in line).strip() for line in lines]
+
+
+def _extract_numbered_table_rows(fragments, page_number, upload_date=None):
+    """Extract dates independently from each numbered table row and date column."""
+
+    rows = _reconstruct_numbered_table_rows(fragments)
+    extracted_dates = []
+
+    for row in rows:
+        description = " ".join(_reconstruct_column_text(row, 85, 318, separator=" ")).strip()
+
+        if not description:
+            continue
+
+        date_columns = [
+            _reconstruct_column_text(row, 318, 380),
+            _reconstruct_column_text(row, 440, 512),
+        ]
+
+        for column in date_columns:
+            column_text = " ".join(column).strip()
+
+            if not column_text or not re.search(r"\d", column_text):
+                continue
+
+            sentence = f"{description} {column_text}"
+
+            items = extract_important_dates(
+                [sentence],
+                upload_date=upload_date,
+            )
+
+            for item in items:
+                extracted_dates.append(
+                    ExtractedDate(
+                        item.start_date,
+                        item.end_date,
+                        item.start_time,
+                        item.end_time,
+                        item.has_time,
+                        item.label,
+                        page_number,
+                        item.source_text,
+                        item.date_type,
+                    )
+                )
+
+    return extracted_dates
+
+
+def _reconstruct_table_rows(fragments, y_tolerance=3.0):
+    """Reconstruct candidate table rows from positioned PDF text fragments.
+
+    Fragments on the same horizontal line are grouped first. Nearby lines
+    are then grouped into candidate rows, allowing descriptions to wrap.
+
+    The original X positions are retained so separate columns are not
+    accidentally joined into one continuous string.
+    """
+    lines = _group_positioned_lines(fragments, y_tolerance=y_tolerance)
+
+    if not lines:
+        return []
+
+    # Calculate the vertical distance between consecutive lines.
+    gaps = [lines[index - 1][0][1] - lines[index][0][1] for index in range(1, len(lines))]
+
+    # Estimate ordinary line spacing from the smaller vertical gaps.
+    positive_gaps = sorted(gap for gap in gaps if gap > 0)
+
+    if not positive_gaps:
+        return [[lines[0]]]
+
+    lower_gaps = positive_gaps[: max(1, (len(positive_gaps) + 1) // 2)]
+    typical_gap = lower_gaps[len(lower_gaps) // 2]
+
+    # A larger gap usually indicates a new table row.
+    row_gap_threshold = typical_gap * 1.8
+
+    rows = [[lines[0]]]
+
+    for index in range(1, len(lines)):
+        previous_y = sum(item[1] for item in lines[index - 1]) / len(lines[index - 1])
+        current_y = sum(item[1] for item in lines[index]) / len(lines[index])
+
+        vertical_gap = previous_y - current_y
+
+        if vertical_gap > row_gap_threshold:
+            rows.append([lines[index]])
+        else:
+            rows[-1].append(lines[index])
+
+    return rows
+
+
+def _reconstruct_numbered_table_rows(fragments, serial_x_max=75):
+    """Group positioned PDF fragments using numbered row anchors."""
+
+    anchors = []
+
+    for fragment in fragments:
+        x, y, text = fragment
+
+        if x <= serial_x_max and re.fullmatch(r"\d{1,2}\.", text.strip()):
+            anchors.append((y, fragment))
+
+    anchors.sort(key=lambda item: -item[0])
+
+    if not anchors:
+        return []
+
+    rows = []
+
+    for index, (anchor_y, _) in enumerate(anchors):
+        # The first row starts at the highest fragment on the page.
+        if index == 0:
+            next_y = anchors[index + 1][0]
+            row_spacing = anchor_y - next_y
+            upper_bound = anchor_y + (row_spacing * 0.6)
+        else:
+            previous_y = anchors[index - 1][0]
+            upper_bound = (previous_y + anchor_y) / 2
+
+        # The last row ends at the lowest fragment on the page.
+        if index == len(anchors) - 1:
+            lower_bound = min(item[1] for item in fragments) - 1
+        else:
+            next_y = anchors[index + 1][0]
+            lower_bound = (anchor_y + next_y) / 2
+
+        row_fragments = [
+            fragment for fragment in fragments if lower_bound < fragment[1] <= upper_bound
+        ]
+
+        rows.append(_group_positioned_lines(row_fragments))
+
+    return rows
+
+
 def _extract(pdf_bytes):
     """Read each page's text on its own, falling back to OCR page by page.
 
@@ -184,16 +411,40 @@ def _extract(pdf_bytes):
     pages = []
     for index in range(len(reader.pages)):
         try:
-            text = clean_text(reader.pages[index].extract_text() or "")
+            pdf_page = reader.pages[index]
+            text = clean_text(pdf_page.extract_text() or "")
         except Exception as exc:
             logger.warning("Could not read the text of page %s: %s", index + 1, exc)
             reason = str(exc) or exc.__class__.__name__
             pages.append(PageText("", Page.Source.MISSING, f"Couldn't read the page ({reason})"))
         else:
+            try:
+                layout_text = clean_text(pdf_page.extract_text(extraction_mode="layout") or "")
+            except Exception as exc:
+                logger.warning(
+                    "Could not extract layout text from page %s: %s",
+                    index + 1,
+                    exc,
+                )
+                layout_text = ""
+
             if text:
-                pages.append(PageText(text, Page.Source.PDF))
+                pages.append(
+                    PageText(
+                        text,
+                        Page.Source.PDF,
+                        layout_text=layout_text,
+                    )
+                )
             else:
-                pages.append(PageText("", Page.Source.MISSING, "No text in the PDF"))
+                pages.append(
+                    PageText(
+                        "",
+                        Page.Source.MISSING,
+                        "No text in the PDF",
+                        layout_text,
+                    )
+                )
 
     result = Extraction(pages)
     missing = [i for i, page in enumerate(pages) if page.source == Page.Source.MISSING]
@@ -424,6 +675,47 @@ def index_document(document, expected_version=None):
             [page.text for page in result.pages],
             upload_date=locked.uploaded_at,
         )
+
+        # Supplement normal text extraction with reconstructed numbered tables.
+        try:
+            reader = PdfReader(io.BytesIO(pdf_bytes))
+
+            for page_index, pdf_page in enumerate(reader.pages):
+                fragments = _positioned_text(pdf_page)
+
+                if not fragments:
+                    continue
+
+                table_dates = _extract_numbered_table_rows(
+                    fragments,
+                    page_number=page_index + 1,
+                    upload_date=locked.uploaded_at,
+                )
+
+                for table_item in table_dates:
+                    duplicate = any(
+                        existing.start_date == table_item.start_date
+                        and existing.end_date == table_item.end_date
+                        and existing.start_time == table_item.start_time
+                        and existing.end_time == table_item.end_time
+                        and existing.page_number == table_item.page_number
+                        and difflib.SequenceMatcher(
+                            None,
+                            existing.label.lower(),
+                            table_item.label.lower(),
+                        ).ratio()
+                        >= 0.75
+                        for existing in extracted_dates
+                    )
+
+                    if not duplicate:
+                        extracted_dates.append(table_item)
+
+        except Exception:
+            logger.exception(
+                "Could not extract dates from numbered tables for document %s.",
+                locked.pk,
+            )
         ImportantDate.objects.bulk_create(
             ImportantDate(
                 document=locked,

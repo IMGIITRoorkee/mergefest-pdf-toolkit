@@ -344,9 +344,21 @@ export default function App() {
       </aside>
 
       <main className="demo-main">
-        <button type="button" className="demo-link demo-back" onClick={backToList}>
-          ← Back
-        </button>
+        <div className="demo-toolbar">
+          <button type="button" className="demo-link demo-back" onClick={backToList}>
+            ← Back
+          </button>
+
+          {searchable && open && !compare && (
+            <a
+              className="demo-calendar-button"
+              href={`/api/pdf/documents/${encodeURIComponent(open.notice.id)}/calendar/`}
+              download
+            >
+              Add to calendar
+            </a>
+          )}
+        </div>
         {compare ? (
           <PdfCompare
             key={compare.id}
@@ -356,16 +368,20 @@ export default function App() {
             newTitle={`${compare.label} — New`}
           />
         ) : open ? (
-          <PdfViewer
-            key={open.navigation}
-            url={open.notice.fileUrl}
-            title={open.notice.title}
-            fileName={open.notice.title}
-            initialPage={open.page}
-            onPageChange={(page) => rememberPage(open, page)}
-          />
+          <>
+            <PdfViewer
+              key={open.navigation}
+              url={open.notice.fileUrl}
+              title={open.notice.title}
+              fileName={open.notice.title}
+              initialPage={open.page}
+              onPageChange={(page) => rememberPage(open, page)}
+            />
+          </>
         ) : (
-          <p className="demo-empty">{notices?.length === 0 ? "No notices yet." : "Loading…"}</p>
+          <p className="demo-empty">
+            {notices?.length === 0 ? "No notices yet." : "Loading…"}
+          </p>
         )}
       </main>
     </div>
