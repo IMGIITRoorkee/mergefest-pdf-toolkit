@@ -2,10 +2,13 @@ from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Exists, OuterRef, Q
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.timesince import timesince
 
-from .extraction import schedule_extraction, use_celery
+from .extraction import SKIPPED, schedule_extraction, use_celery
 from .models import Document, IndexedFile, Page
+from .recovery import timeout_seconds
 from .validators import validate_pdf_upload
 from .views import thumbnail_url
 
@@ -97,6 +100,7 @@ class DocumentAdmin(admin.ModelAdmin):
         "thumbnail_small",
         "title",
         "extraction_status",
+        "reading_time",
         "page_count",
         "pages_missing",
         "uploaded_at",
@@ -113,6 +117,8 @@ class DocumentAdmin(admin.ModelAdmin):
         "thumbnail_large",
         "extraction_status",
         "extraction_version",
+        "extraction_started_at",
+        "reading_time",
         "page_count",
         "uploaded_at",
         "indexed_at",
@@ -121,6 +127,18 @@ class DocumentAdmin(admin.ModelAdmin):
     ]
     inlines = [PageInline]
     actions = ["reindex"]
+
+    @admin.display(description="Reading time", ordering="extraction_started_at")
+    def reading_time(self, obj):
+        start = obj.extraction_started_at
+        if obj.extraction_status != Document.ExtractionStatus.BEING_READ or not start:
+            return None
+        now = timezone.now()
+        last_seen = obj.extraction_heartbeat_at or start
+        elapsed = timesince(start, now)
+        if (now - last_seen).total_seconds() > timeout_seconds():
+            return f"{elapsed} (stuck)"
+        return elapsed
 
     def get_queryset(self, request):
         missing = Count("pages", filter=Q(pages__source=Page.Source.MISSING))
@@ -164,7 +182,7 @@ class DocumentAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if "file" in form.changed_data:
-            result = schedule_extraction(obj)
+            result = schedule_extraction(obj, replacement=change)
             if result is None:
                 self.message_user(
                     request,
@@ -197,31 +215,40 @@ class DocumentAdmin(admin.ModelAdmin):
 
     @admin.action(description="Extract the text again")
     def reindex(self, request, queryset):
-        if use_celery():
-            count = 0
-            for doc in queryset:
-                schedule_extraction(doc)
+        count = skipped = 0
+        failed = []
+        for doc in queryset:
+            result = schedule_extraction(doc)
+            if result is SKIPPED:
+                skipped += 1
+            elif result is False:
+                failed.append(doc.title)
+            else:
                 count += 1
-            self.message_user(
-                request,
-                f"Queued text extraction for {count} document(s).",
-                messages.INFO,
-            )
-            return
-
+@admin.action(description="Extract the text again")
+    def reindex(self, request, queryset):
+        count = skipped = 0
         failed = []
         ocr_warnings = []
         for doc in queryset:
-            if not schedule_extraction(doc):
+            result = schedule_extraction(doc)
+            if result is SKIPPED:
+                skipped += 1
+            elif result is False:
                 failed.append(doc.title)
-                continue
-            note = _missing_ocr_note(doc)
-            if note and note not in ocr_warnings:
-                ocr_warnings.append(note)
+            else:
+                count += 1
+                if result is True:
+                    note = _missing_ocr_note(doc)
+                    if note and note not in ocr_warnings:
+                        ocr_warnings.append(note)
+        if skipped:
+            self.message_user(request, f"Skipped {skipped} active or changed document(s).")
         if failed:
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
-        else:
-            self.message_user(request, f"Extracted text from {queryset.count()} document(s).")
+        elif count:
+            action = "Queued text extraction for" if use_celery() else "Extracted text from"
+            self.message_user(request, f"{action} {count} document(s).")
         for note in ocr_warnings:
             self.message_user(request, f"OCR couldn't run: {note}", messages.WARNING)
 
