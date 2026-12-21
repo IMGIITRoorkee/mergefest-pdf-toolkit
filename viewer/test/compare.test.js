@@ -231,3 +231,65 @@ describe("diffTokens on real PDFs in samples/compare/", () => {
     });
   }
 });
+describe("hyphenated line breaks", () => {
+  // y comes from the line index, so different lines are different rows.
+  const tok = (text, line, i, page = 1) => ({
+    text,
+    page,
+    pageHeight: 842,
+    x: 72 + i * 60,
+    y: 100 + line * 20,
+    width: text.length * 6,
+    height: 12,
+  });
+  // lines: array of word arrays, or { page, words }
+  const doc = (lines) =>
+    lines.flatMap((l, line) => {
+      const { page = 1, words } = Array.isArray(l) ? { words: l } : l;
+      return words.map((w, i) => tok(w, line, i, page));
+    });
+
+  const LEAD = "Students must submit the sample report before the announced deadline".split(" ");
+  const TAIL = "Queries go to the sample office during working hours".split(" ");
+
+  it("ignores a split word vs the whole word, both ways", () => {
+    const split = doc([LEAD, ["The", "final", "examina-"], ["tion", ...TAIL]]);
+    const whole = doc([LEAD, ["The", "final", "examination"], TAIL]);
+    expect(diffTokens(split, whole).changes).toHaveLength(0);
+    expect(diffTokens(whole, split).changes).toHaveLength(0);
+  });
+
+  it("matches make-/up against make-up and makeup", () => {
+    const split = doc([LEAD, ["A", "quick", "make-"], ["up", ...TAIL]]);
+    const hyphen = doc([LEAD, ["A", "quick", "make-up"], TAIL]);
+    const joined = doc([LEAD, ["A", "quick", "makeup"], TAIL]);
+    expect(diffTokens(split, hyphen).changes).toHaveLength(0);
+    expect(diffTokens(split, joined).changes).toHaveLength(0);
+  });
+
+  it("still flags whole make-up vs whole makeup", () => {
+    const a = doc([LEAD, ["A", "quick", "make-up"], TAIL]);
+    const b = doc([LEAD, ["A", "quick", "makeup"], TAIL]);
+    expect(diffTokens(a, b).changes).toHaveLength(1);
+  });
+
+  it("handles a split across a page break", () => {
+    const split = doc([LEAD, ["The", "final", "exami-"], { page: 2, words: ["nation", ...TAIL] }]);
+    const whole = doc([LEAD, ["The", "final", "examination"], TAIL]);
+    expect(diffTokens(split, whole).changes).toHaveLength(0);
+  });
+
+  it("does not merge a hyphen in the middle of a line", () => {
+    const a = doc([LEAD, ["A", "well-", "known", "fact"], TAIL]);
+    const b = doc([LEAD, ["A", "well-known", "fact"], TAIL]);
+    expect(diffTokens(a, b).changes).toHaveLength(1);
+  });
+
+  it("highlights both parts when a split word really changed", () => {
+    const split = doc([LEAD, ["The", "final", "examina-"], ["tion", ...TAIL]]);
+    const changed = doc([LEAD, ["The", "final", "examinations"], TAIL]);
+    const { changes } = diffTokens(split, changed);
+    expect(changes).toHaveLength(1);
+    expect(changes[0].oldBoxes).toHaveLength(2);
+  });
+});
