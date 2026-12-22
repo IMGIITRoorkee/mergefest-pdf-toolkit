@@ -351,12 +351,8 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
     ...collectRepeatedMarginLines(rawOldTokens),
     ...collectRepeatedMarginLines(rawNewTokens),
   ]);
-  const oldTokens = normalizeHyphenatedTokens(
-    filterRepeatedHeadersFooters(rawOldTokens, repeated),
-  );
-  const newTokens = normalizeHyphenatedTokens(
-    filterRepeatedHeadersFooters(rawNewTokens, repeated),
-  );
+  const oldTokens = normalizeHyphenatedTokens(filterRepeatedHeadersFooters(rawOldTokens, repeated));
+  const newTokens = normalizeHyphenatedTokens(filterRepeatedHeadersFooters(rawNewTokens, repeated));
   if (oldTokens.length === 0 || newTokens.length === 0) {
     return {
       status: "scanned",

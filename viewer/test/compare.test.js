@@ -299,10 +299,10 @@ describe("hyphenated line breaks", () => {
     expect(changes[0].oldBoxes).toHaveLength(2);
   });
   const footer = (page) =>
-  ["Sample", "Institute", "Notice"].map((w, i) => ({
-    ...tok(w, 0, i, page),
-    y: 800, // inside the bottom margin
-  }));
+    ["Sample", "Institute", "Notice"].map((w, i) => ({
+      ...tok(w, 0, i, page),
+      y: 800, // inside the bottom margin
+    }));
 
   it("handles a page-break split when each page has a repeated footer", () => {
     const split = [
