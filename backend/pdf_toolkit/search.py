@@ -10,7 +10,13 @@ from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
-from .models import Document, IndexedFile, Page, TableRow
+from .models import Document, IndexedFile, Page, PublishStatus, TableRow
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
 
 MIN_QUERY_LENGTH = 2
 # Each different word adds work for the database. Past a few dozen, SQLite gives
@@ -93,9 +99,9 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     pages = list(
         pages.select_related("document", "indexed_file__content_type").order_by(*order)[:limit]
     )
+
     objects = _objects_for(pages)
     words = _matched_words(pages, query) if postgres and pages else {}
-
     hits = []
     for page in pages:
         # Add the words PostgreSQL matched, so a snippet for "applications"
@@ -121,15 +127,14 @@ def _different_words(query):
 
 
 def _visible_to(user):
-    """Pages the user may find: every Document's, and registered models' where allowed.
-
-    visible_to becomes a subquery, so it's applied in the database before the
-    limit, not afterwards to whatever happened to come back.
-    """
-    allowed = Q(document__isnull=False)
+    # Pages the user may find: published Documents, and registered models where allowed.
+    allowed = Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
     for registration in registry.registrations():
         content_type = ContentType.objects.get_for_model(registration.model)
-        condition = Q(indexed_file__content_type=content_type)
+        condition = Q(
+            indexed_file__content_type=content_type,
+            indexed_file__publish_status__in=PUBLISHED_STATUSES,
+        )
         if registration.visible_to:
             visible = registration.visible_to(user, registration.model._default_manager.all())
             condition &= Q(indexed_file__object_id__in=visible.values("pk"))
@@ -177,7 +182,12 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
     # one, so a match is always inside one cell.
     rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
     return list(
-        rows.filter(table__certain=True, text__icontains=query)
+        rows.exclude(table__document__publish_status=PublishStatus.PENDING)
+        .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)
+        .filter(
+            table__certain=True,
+            text__icontains=query,
+        )
         .select_related("table__document")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"

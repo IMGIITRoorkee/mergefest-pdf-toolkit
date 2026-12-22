@@ -23,6 +23,6 @@ def run_on_postgres(statements):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("pdf_toolkit", "0009_search_gin_indexes")]
+    dependencies = [("pdf_toolkit", "0010_search_gin_indexes")]
 
     operations = [migrations.RunPython(run_on_postgres(FORWARD), run_on_postgres(REVERSE))]
