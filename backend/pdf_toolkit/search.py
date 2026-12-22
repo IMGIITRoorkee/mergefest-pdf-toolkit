@@ -1,6 +1,8 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from itertools import islice
 from zoneinfo import ZoneInfo
 
 from django.contrib.contenttypes.models import ContentType
@@ -23,6 +25,8 @@ MIN_QUERY_LENGTH = 2
 # up ("Expression tree is too large") and PostgreSQL takes minutes.
 MAX_QUERY_WORDS = 10
 SNIPPET_RADIUS = 80
+# A snippet needs only the first matches of each word; a page full of "a" has thousands.
+MAX_SNIPPET_MATCHES = 200
 WORD_RE = re.compile(r"[A-Za-z]+")
 # Dates in a search are days in Roorkee, whatever TIME_ZONE the host app uses.
 IST = ZoneInfo("Asia/Kolkata")
@@ -70,8 +74,8 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
+    query = unicodedata.normalize("NFC", " ".join(query.split()))
     words = _different_words(query)
-    query = " ".join(words)
     if len(query) < MIN_QUERY_LENGTH:
         return []
     if len(words) > MAX_QUERY_WORDS:
@@ -347,25 +351,16 @@ def _join_lines(text, hyphen):
 
 def make_snippet(text, query, radius=SNIPPET_RADIUS):
     """Show a compact region around the densest cluster of matching words."""
-    terms = query.split()
     best = None
     for hyphen in (KEEP_HYPHEN, DROP_HYPHEN):
         joined = _join_lines(text, hyphen)
         matches = []
-        for term in terms:
-            for match in re.finditer(re.escape(term), joined, re.IGNORECASE):
+        for term in _different_words(query):
+            found = re.finditer(re.escape(term), joined, re.IGNORECASE)
+            for match in islice(found, MAX_SNIPPET_MATCHES):
                 matches.append((match.start(), match.end(), term.lower()))
         matches.sort()
-        if not matches:
-            continue
-
-        window = radius * 2
-        for start, _end, _term in matches:
-            in_window = [item for item in matches if start <= item[0] < start + window]
-            distinct_terms = {item[2] for item in in_window}
-            candidate = (len(distinct_terms), -start, max(item[1] for item in in_window), joined)
-            if best is None or candidate[:2] > best[:2]:
-                best = candidate
+        best = _densest_window(matches, radius * 2, joined, best)
 
     if best is None:
         return " ".join(text[: radius * 2].split())
@@ -380,3 +375,26 @@ def make_snippet(text, query, radius=SNIPPET_RADIUS):
     if end < len(joined):
         snippet += "…"
     return snippet
+
+
+def _densest_window(matches, width, joined, best):
+    """The window of `width` characters with the most different words.
+
+    `matches` are (start, end, word) sorted by start. Slides a window over them
+    once, keeping count of the words inside it. A window beats the best so far
+    only with more different words, so on a tie the earliest one stays.
+    """
+    inside = {}
+    right = 0
+    for left, (start, _end, word) in enumerate(matches):
+        while right < len(matches) and matches[right][0] < start + width:
+            inside[matches[right][2]] = inside.get(matches[right][2], 0) + 1
+            right += 1
+        candidate = (len(inside), -start)
+        if best is None or candidate > best[:2]:
+            match_end = max(end for _start, end, _word in matches[left:right])
+            best = (*candidate, match_end, joined)
+        inside[word] -= 1
+        if not inside[word]:
+            del inside[word]
+    return best

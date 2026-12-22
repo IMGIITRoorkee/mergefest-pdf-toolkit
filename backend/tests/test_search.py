@@ -1,3 +1,4 @@
+import time
 from datetime import date, datetime, timezone
 
 import pytest
@@ -437,3 +438,24 @@ def test_too_many_different_words_are_refused(db):
     with pytest.raises(TooManyWords):
         search_pages(words)
     assert search_pages(" ".join(words.split()[:MAX_QUERY_WORDS])) == []
+
+
+def test_exact_phrase_is_checked_with_repeated_words(db):
+    # Dropping the repeated "day" would turn the phrase into "day to work", which
+    # the newer page has. The older page has the phrase that was typed.
+    make_page("Exact", "Day to day work is paid on Friday.")
+    make_page("Newer", "Day to work every week, on any day.")
+
+    hits = search_pages("day to day work")
+
+    assert [hit.document.title for hit in hits] == ["Exact", "Newer"]
+
+
+def test_snippet_of_a_page_full_of_matches_is_quick():
+    text = "a b " * 2500
+    started = time.perf_counter()
+
+    snippet = make_snippet(text, "a b c d e f g h i j")
+
+    assert time.perf_counter() - started < 1
+    assert "a b" in snippet
