@@ -298,4 +298,25 @@ describe("hyphenated line breaks", () => {
     expect(changes).toHaveLength(1);
     expect(changes[0].oldBoxes).toHaveLength(2);
   });
+  const footer = (page) =>
+  ["Sample", "Institute", "Notice"].map((w, i) => ({
+    ...tok(w, 0, i, page),
+    y: 800, // inside the bottom margin
+  }));
+
+  it("handles a page-break split when each page has a repeated footer", () => {
+    const split = [
+      ...doc([LEAD, ["The", "final", "exami-"]]),
+      ...footer(1),
+      ...doc([{ page: 2, words: ["nation", ...TAIL] }]),
+      ...footer(2),
+    ];
+    const whole = [
+      ...doc([LEAD, ["The", "final", "examination"], TAIL]),
+      ...footer(1),
+      ...footer(2),
+    ];
+    expect(diffTokens(split, whole).changes).toHaveLength(0);
+    expect(diffTokens(whole, split).changes).toHaveLength(0);
+  });
 });
