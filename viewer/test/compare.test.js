@@ -326,3 +326,15 @@ describe("hyphenated line breaks", () => {
     expect(diffTokens(whole, split).changes).toHaveLength(0);
   });
 });
+
+it.each([30, 400, 800])("keeps changes to page references at y=%i", (y) => {
+  const notice = (n) =>
+    makeTokens(`Please sign Page ${n} before submission`).map((t) => ({ ...t, y }));
+  expect(diffTokens(notice(2), notice(3))).toMatchObject({ status: "ok", summary: { changed: 1 } });
+});
+it("still removes standalone page counters", () => {
+  for (const text of ["Page 2", "Page 3 of 5"])
+    expect(filterRepeatedHeadersFooters(makeTokens(text).map((t) => ({ ...t, y: 800 })))).toEqual(
+      [],
+    );
+});

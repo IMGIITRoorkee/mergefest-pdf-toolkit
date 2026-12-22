@@ -134,31 +134,13 @@ function normalizeHyphenatedTokens(tokens) {
 
   return normalized;
 }
-const INLINE_PAGE_NUM_RE = /\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi;
-
 function normalizeMarginLine(text) {
-  return text.replace(INLINE_PAGE_NUM_RE, "").replace(/\s+/g, " ").trim();
+  const line = text.replace(/\s+/g, " ").trim();
+  // A page reference within an instruction is part of the document.
+  return line.replace(/(^|[.!?।|] )page \d+(?: of \d+)?$/i, "$1").trim();
 }
 
-function dropInlinePageNumberTokens(lineTokens, dropSet) {
-  const words = lineTokens.map((t) => t.text);
-  for (let i = 0; i < words.length; i += 1) {
-    if (!/^page$/i.test(words[i])) continue;
-    if (i + 1 < words.length && /^\d+$/.test(words[i + 1])) {
-      dropSet.add(lineTokens[i]);
-      dropSet.add(lineTokens[i + 1]);
-      if (i + 3 < words.length && /^of$/i.test(words[i + 2]) && /^\d+$/.test(words[i + 3])) {
-        dropSet.add(lineTokens[i + 2]);
-        dropSet.add(lineTokens[i + 3]);
-        i += 3;
-      } else {
-        i += 1;
-      }
-    }
-  }
-}
-
-// Remove repeated top/bottom margin headers/footers and inline "Page X of Y" counters.
+// Remove repeated margin lines and standalone page counters.
 // Passing extraRepeatedLines lets a 1-page document drop headers/footers that repeat
 // in the 2-page version of the same notice.
 export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) {
@@ -187,19 +169,19 @@ export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) 
       pages.add(lineTokens[0].page);
       textPageCount.set(normText, pages);
     }
-    lines.push({ normText, lineTokens });
+    lines.push({ normText, lineTokens, rawText });
   }
 
   const dropSet = new Set();
-  for (const { normText, lineTokens } of lines) {
+  for (const { normText, lineTokens, rawText } of lines) {
     const isPageNumberOnly = normText === "";
     const repeatsAcrossPages = normText ? (textPageCount.get(normText)?.size || 0) >= 2 : false;
     const repeatsInOther =
       normText && extraRepeatedLines ? extraRepeatedLines.has(normText) : false;
     if (isPageNumberOnly || repeatsAcrossPages || repeatsInOther) {
       for (const t of lineTokens) dropSet.add(t);
-    } else {
-      dropInlinePageNumberTokens(lineTokens, dropSet);
+    } else if (normText !== rawText) {
+      for (const t of lineTokens.slice(normText.split(" ").length)) dropSet.add(t);
     }
   }
 
