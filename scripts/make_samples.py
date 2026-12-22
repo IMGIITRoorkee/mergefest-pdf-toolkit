@@ -519,33 +519,39 @@ def scanned_timings():
     )
 
 
-DEVANAGARI_FONTS = [
-    Path(r"C:\Windows\Fonts\Nirmala.ttf"),
-    Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"),
-    Path("/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf"),
-    Path("/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf"),
-    Path("/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc"),
-]
-
-
-def _find_devanagari_font():
-    for path in DEVANAGARI_FONTS:
-        if path.exists():
-            return path
-    raise FileNotFoundError(
-        "No Devanagari TTF font found. Install Noto Sans Devanagari or update DEVANAGARI_FONTS."
-    )
+DEVANAGARI_FONT = ROOT / "viewer" / "assets" / "hindi" / "NotoSansDevanagari-Regular.ttf"
 
 
 def scanned_bilingual_notice():
     """An image-only bilingual (Hindi + English) scanned notice."""
-    font_path = _find_devanagari_font()
     draft = FPDF(format="A4")
     draft.set_margins(20, 18, 20)
     draft.set_auto_page_break(False)
-    draft.add_font("Deva", "", str(font_path))
+    draft.add_font("Deva", "", str(DEVANAGARI_FONT))
     draft.set_text_shaping(True)
     draft.add_page()
+
+    def bilingual_line(hi, en, size, h, align="C"):
+        draft.set_font("Deva", "", size)
+        w_hi = draft.get_string_width(hi)
+        draft.set_font("Helvetica", "", size)
+        w_en = draft.get_string_width(en)
+        if align == "C":
+            x = draft.l_margin + (draft.epw - w_hi - w_en) / 2
+        elif align == "R":
+            x = draft.w - draft.r_margin - w_hi - w_en
+        else:
+            x = draft.l_margin
+        old_margin = draft.c_margin
+        draft.c_margin = 0
+        try:
+            draft.set_x(x)
+            draft.set_font("Deva", "", size)
+            draft.cell(w_hi, h, hi, new_x="RIGHT", new_y="TOP")
+            draft.set_font("Helvetica", "", size)
+            draft.cell(w_en, h, en, new_x="LMARGIN", new_y="NEXT")
+        finally:
+            draft.c_margin = old_margin
 
     draft.set_font("Deva", "", 15)
     draft.cell(0, 8, "भारतीय प्रौद्योगिकी संस्थान रुड़की", align="C", new_x="LMARGIN", new_y="NEXT")
@@ -553,15 +559,7 @@ def scanned_bilingual_notice():
     draft.cell(
         0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
     )
-    draft.set_font("Deva", "", 11)
-    draft.cell(
-        0,
-        7,
-        "मुख्य वार्डन कार्यालय / Office of the Chief Warden",
-        align="C",
-        new_x="LMARGIN",
-        new_y="NEXT",
-    )
+    bilingual_line("मुख्य वार्डन कार्यालय", " / Office of the Chief Warden", 11, 7)
     draft.line(20, draft.get_y() + 2, 190, draft.get_y() + 2)
     draft.ln(7)
 
@@ -570,8 +568,7 @@ def scanned_bilingual_notice():
     draft.cell(0, 6, "Dated: 8 December 2026", align="R", new_x="LMARGIN", new_y="NEXT")
     draft.ln(5)
 
-    draft.set_font("Deva", "", 13)
-    draft.cell(0, 8, "सूचना / NOTICE", align="C", new_x="LMARGIN", new_y="NEXT")
+    bilingual_line("सूचना", " / NOTICE", 13, 8)
     draft.ln(2)
 
     draft.set_font("Deva", "", 11)
@@ -601,8 +598,7 @@ def scanned_bilingual_notice():
         draft.ln(2)
 
     draft.ln(8)
-    draft.set_font("Deva", "", 11)
-    draft.cell(0, 7, "मुख्य वार्डन / Chief Warden", align="R", new_x="LMARGIN", new_y="NEXT")
+    bilingual_line("मुख्य वार्डन", " / Chief Warden", 11, 7, align="R")
     draft.set_y(-18)
     draft.set_font("Helvetica", "I", 8)
     draft.set_text_color(110)
