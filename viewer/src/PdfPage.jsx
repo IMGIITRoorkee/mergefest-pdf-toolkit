@@ -119,9 +119,13 @@ function PdfPage({
       .then((page) => {
         if (cancelled) return undefined;
 
+        // Draw at the screen's real pixel density (capped so mobile browsers
+        // don't drop huge canvases). CSS then scales it to width x height.
         const viewport = page.getViewport({ scale: scale * baseRatio });
         const canvas = canvasRef.current;
 
+        // Resizing clears the canvas, so invalidate drawnAt immediately in
+        // case this render is cancelled before it finishes (e.g. zoom back).
         drawnAt.current = null;
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
@@ -165,6 +169,8 @@ function PdfPage({
     let cancelled = false;
     let task = null;
 
+    // Hide the stale overlay while redrawing so the base canvas shows cleanly
+    // underneath, and invalidate tileDrawnAt so scrolling back redraws it.
     tileDrawnAt.current = null;
     if (tileCanvas) tileCanvas.style.visibility = "hidden";
 
@@ -352,6 +358,8 @@ function PdfPage({
     };
   }, [pdf, number, scale, visible, decorative]);
 
+  // Focusing "Go to page" scrolls the page into view, which loads it and
+  // removes the button. Keep the reader's place by moving focus to the page.
   useEffect(() => {
     if (textVisible && buttonFocused.current && pageRef.current) {
       buttonFocused.current = false;
@@ -372,6 +380,8 @@ function PdfPage({
   const total = pageCount ? ` of ${pageCount}` : "";
   const label = textVisible ? `Page ${number}${total}` : `Page ${number}${total}, not loaded`;
 
+  // The canvas is only a picture of the text in the text layer. Screen readers
+  // only hear about it when it's all there is: a scanned page.
   const canvasLabel =
     hasText === false
       ? {
