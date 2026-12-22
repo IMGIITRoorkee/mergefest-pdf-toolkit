@@ -171,3 +171,81 @@ test.describe("Dim pages keeps colours", () => {
     before.forEach((box, i) => expect(meanDifference(printed[i], box)).toBeLessThan(1));
   });
 });
+
+// Presses Tab until target has focus.
+async function tabTo(page, target) {
+  for (let i = 0; i < 30; i += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+// WCAG contrast of two "rgb(r, g, b)" colours.
+function contrast(a, b) {
+  const luminance = (color) => {
+    const [r, g, b] = color
+      .match(/\d+(\.\d+)?/g)
+      .slice(0, 3)
+      .map((c) => {
+        const s = Number(c) / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+test("text and ticks added in Fill in mode show up on a dimmed page, and the copy is the same", async ({
+  page,
+}) => {
+  const samples = JSON.parse(readFileSync(new URL("../../samples/index.json", import.meta.url)));
+  const form = samples.find((notice) => notice.file === "tour-application-flat.pdf");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/#notice=${form.id}&page=1`);
+  const viewer = page.locator(".ptk-viewer");
+  const first = viewer.locator('.ptk-page[data-page="1"]');
+  await expect(first.locator(".textLayer .ptk-block").first()).toBeAttached();
+
+  // Text after "Name of the student", and a tick before "Train".
+  await viewer.getByRole("button", { name: "Fill in" }).click();
+  const beside = async (words, dx) => {
+    const box = await first.locator(".textLayer span", { hasText: words }).first().boundingBox();
+    return [dx > 0 ? box.x + box.width + dx : box.x + dx, box.y + box.height / 2];
+  };
+  await page.mouse.click(...(await beside("Name of the student", 12)));
+  const text = first.getByRole("textbox", { name: "Text on page 1" });
+  await page.keyboard.type("Ravi Kumar");
+  await viewer.getByRole("button", { name: "Tick" }).click();
+  await page.mouse.click(...(await beside("Train", -10)));
+  const tick = first.getByRole("button", { name: /^Tick\. / });
+  await expect(tick).toBeFocused();
+
+  const download = async () => {
+    const [saved] = await Promise.all([
+      page.waitForEvent("download"),
+      viewer.getByRole("button", { name: "Download" }).click(),
+    ]);
+    return readFileSync(await saved.path());
+  };
+  const undimmed = await download();
+
+  await page.getByRole("button", { name: "Dim pages" }).click();
+  await expect(viewer).toHaveAttribute("data-dim-pages", "true");
+  // The dimmed page's paper (see dimColors.js).
+  const paper = "rgb(24, 24, 24)";
+  const style = (locator, property) =>
+    locator.evaluate((element, name) => getComputedStyle(element)[name], property);
+  // As easy to read as the page's own text.
+  expect(contrast(await style(text, "color"), paper)).toBeGreaterThanOrEqual(7);
+  expect(contrast(await style(tick.locator("path"), "stroke"), paper)).toBeGreaterThanOrEqual(7);
+  // And the focus outlines stand out, reached from the keyboard.
+  await text.focus();
+  expect(contrast(await style(text, "outlineColor"), paper)).toBeGreaterThanOrEqual(3);
+  await tabTo(page, tick);
+  expect(contrast(await style(tick, "outlineColor"), paper)).toBeGreaterThanOrEqual(3);
+
+  // The copy is drawn the same, in black, whether the pages are dimmed or not.
+  expect(Buffer.compare(await download(), undimmed)).toBe(0);
+});

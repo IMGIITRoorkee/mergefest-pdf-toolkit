@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import DimFilter from "./DimFilter.jsx";
 import { cappedPixelRatio } from "./layout.js";
@@ -50,6 +50,7 @@ function PdfPage({
   width,
   height,
   scale,
+  layoutScale = scale,
   visible,
   // The text layer is kept for more pages than the canvas (see PdfViewer), so
   // a screen reader can read on past the pages on screen.
@@ -70,6 +71,7 @@ function PdfPage({
   // again: the canvas and the PDF stay as they are.
   dimmed = false,
   filterId = "ptk-dim-pages",
+  form,
 }) {
   const pageRef = useRef(null);
   const buttonFocused = useRef(false);
@@ -88,6 +90,16 @@ function PdfPage({
   const pictures = found && found.pdf === pdf ? found.pictures : null;
   // Whether the page has any text: null until its text layer has been built.
   const [hasText, setHasText] = useState(null);
+  const [fieldCanvases] = useState(() => new Map());
+  const refreshFields = useRef(null);
+  const setRefreshFields = useCallback((refresh) => {
+    refreshFields.current = refresh;
+  }, []);
+  const [redraws, setRedraws] = useState(0);
+  const redrawFields = useCallback(() => {
+    drawnAt.current = null;
+    setRedraws((n) => n + 1);
+  }, []);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
@@ -119,12 +131,15 @@ function PdfPage({
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
         // PDF.js notes where images go, the first time only, for "Dim pages".
-        task = render(
-          page,
-          decorative ? { canvas, viewport } : { canvas, viewport, recordImages: true },
-        );
+        task = render(page, {
+          canvas,
+          viewport,
+          ...(form ? form.drawOptions(fieldCanvases) : {}),
+          ...(!decorative ? { recordImages: true } : {}),
+        });
         return task.promise.then(() => {
           drawnAt.current = drawKey;
+          refreshFields.current?.();
           if (!cancelled) {
             if (!decorative) setDrawnFrom(pdf);
             onDrawn?.();
@@ -142,7 +157,19 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, baseRatio, decorative, onDrawn, onError]);
+  }, [
+    pdf,
+    number,
+    scale,
+    visible,
+    baseRatio,
+    decorative,
+    onDrawn,
+    onError,
+    form,
+    fieldCanvases,
+    redraws,
+  ]);
 
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
@@ -172,7 +199,12 @@ function PdfPage({
         canvas.width = Math.floor(tile.width * tileRatio);
         canvas.height = Math.floor(tile.height * tileRatio);
         const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
-        task = render(page, { canvas, viewport, transform });
+        task = render(page, {
+          canvas,
+          viewport,
+          transform,
+          ...(form ? form.drawOptions(new Map()) : {}),
+        });
         return task.promise.then(() => {
           tileDrawnAt.current = tileKey;
           if (!cancelled) canvas.style.visibility = "visible";
@@ -188,7 +220,7 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, overCap, ratio, tile]);
+  }, [pdf, number, scale, visible, overCap, ratio, tile, form]);
 
   // Once the page is drawn and dimmed, find its photos, logos and highlights.
   const wantPictures = dimmed && !decorative && drawnFrom === pdf && pictures === null;
@@ -342,6 +374,17 @@ function PdfPage({
       {ownFilter && <DimFilter id={pageFilterId} pictures={pictures} />}
       {tilePictures.length > 0 && <DimFilter id={`${pageFilterId}-tile`} pictures={tilePictures} />}
       <div ref={textLayerRef} className="textLayer" />
+      {form && (
+        <form.PageLayer
+          pdf={pdf}
+          number={number}
+          scale={layoutScale}
+          visible={textVisible}
+          canvasMap={fieldCanvases}
+          setRefresh={setRefreshFields}
+          redraw={redrawFields}
+        />
+      )}
       {!textVisible && placeholder === "button" && (
         <button
           type="button"

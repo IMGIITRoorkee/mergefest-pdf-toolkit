@@ -7,6 +7,6 @@ import { resetDimPagesForTests } from "../src/dimPages.js";
 afterEach(() => {
   cleanup();
   // The reader's "Dim pages" choice is kept in storage and in memory.
-  window.localStorage.clear();
+  if (typeof window !== "undefined") window.localStorage.clear();
   resetDimPagesForTests();
 });
