@@ -105,8 +105,8 @@ function isNextLine(current, next) {
 const SUSPENDED_HYPHEN_WORDS = new Set(["and", "or"]);
 function isHyphenatedLineBreak(current, next) {
   return (
-    /\p{L}-$/u.test(current.text) &&
-    /^\p{L}/u.test(next.text) &&
+    /[\p{L}\p{N}]-$/u.test(current.text) &&
+    /^[\p{L}\p{N}]/u.test(next.text)  &&
     !SUSPENDED_HYPHEN_WORDS.has(next.text.toLowerCase()) &&
     isNextLine(current, next)
   );

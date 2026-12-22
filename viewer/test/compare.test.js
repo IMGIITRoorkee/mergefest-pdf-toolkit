@@ -319,4 +319,10 @@ describe("hyphenated line breaks", () => {
     expect(diffTokens(split, whole).changes).toHaveLength(0);
     expect(diffTokens(whole, split).changes).toHaveLength(0);
   });
+  it("matches a number range split across lines", () => {
+    const split = doc([LEAD, ["Session", "2026-"], ["27", ...TAIL]]);
+    const whole = doc([LEAD, ["Session", "2026-27"], TAIL]);
+    expect(diffTokens(split, whole).changes).toHaveLength(0);
+    expect(diffTokens(whole, split).changes).toHaveLength(0);
+  });
 });
