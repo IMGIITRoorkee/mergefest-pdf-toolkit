@@ -6,7 +6,13 @@ from django.db import connection
 
 from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document, Page
-from pdf_toolkit.search import SNIPPET_RADIUS, make_snippet, search_pages
+from pdf_toolkit.search import (
+    MAX_QUERY_WORDS,
+    SNIPPET_RADIUS,
+    TooManyWords,
+    make_snippet,
+    search_pages,
+)
 
 requires_postgres = pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PostgreSQL")
 
@@ -28,10 +34,11 @@ def test_finds_the_right_page(notices):
 
 @requires_postgres
 def test_ignores_case_and_extra_spaces(notices):
-    # "late" is a substring of "later" (library page) but not the same word.
+    # The library page only has "later", which contains "late": a part of a word
+    # matches, but ranks below the notice with the whole word.
     hits = search_pages("  LATE   fine ")
 
-    assert [hit.document for hit in hits] == [notices["fee"]]
+    assert [hit.document for hit in hits] == [notices["fee"], notices["library"]]
 
 
 def test_extra_spaces_and_case_are_ignored(notices):
@@ -80,12 +87,12 @@ def test_exact_phrase_match_ranks_first(db):
         number=1,
         text="A late fine will be charged.",
     )
-    seperate = Document.objects.create(
+    separate = Document.objects.create(
         title="New notice",
         file=SimpleUploadedFile("new.pdf", b"PDF"),
     )
     Page.objects.create(
-        document=seperate,
+        document=separate,
         number=1,
         text="Late applications are accepted. A fine may apply.",
     )
@@ -102,7 +109,7 @@ def test_title_match_ranks_above_page_text_match(db):
     Page.objects.create(
         document=title_match,
         number=1,
-        text="This notice contians general information.",
+        text="This notice contains general information.",
     )
     content_match = Document.objects.create(
         title="General Notice",
@@ -129,7 +136,7 @@ def test_snippet_handles_separated_query_terms():
     text = (
         "The late application deadline is approaching. "
         + "Some unrelated information. " * 30
-        + "A fine ay be charged for late submissions."
+        + "A fine may be charged for late submissions."
     )
     snippet = make_snippet(text, "late fine", radius=40)
     assert "late" in snippet.lower()
@@ -166,7 +173,7 @@ def test_query_requires_all_terms(db):
 
 @pytest.mark.skipif(
     connection.vendor != "postgresql",
-    reason="PostgreSQL full-text seach only ",
+    reason="PostgreSQL full-text search only ",
 )
 def test_postgres_search_matches_stemmed_words(db):
     document = Document.objects.create(
@@ -390,3 +397,43 @@ def test_limit_applies_after_date_filter(db):
     hits = search_pages("exam", limit=2, date_to=date(2025, 12, 31))
 
     assert [hit.document.title for hit in hits] == ["old"]
+
+
+@pytest.mark.parametrize(
+    ("text", "query"),
+    [
+        ("Internship schedule for the winter break", "intern"),
+        ("Bring your identity card to the library", "identity ca"),
+        ("A late fine is charged for the hostel", "late fin"),
+        ("A late fine is charged for the hostel", "ate ine"),
+    ],
+)
+def test_part_of_a_word_matches_on_every_database(db, text, query):
+    make_page("Notice", text)
+
+    assert len(search_pages(query)) == 1
+
+
+@requires_postgres
+def test_whole_words_rank_above_parts_of_words(db):
+    make_page("Later notice", "Pay later, there is a fine.")
+    make_page("Late notice", "A late fine is charged.")
+
+    hits = search_pages("late fine")
+
+    assert [hit.document.title for hit in hits] == ["Late notice", "Later notice"]
+
+
+def test_repeated_words_count_once(db):
+    make_page("Notice", "A late fine is charged.")
+
+    assert len(search_pages("fine " * MAX_QUERY_WORDS * 5)) == 1
+    assert len(search_pages("Fine FINE fine")) == 1
+
+
+def test_too_many_different_words_are_refused(db):
+    words = " ".join(f"word{number}" for number in range(MAX_QUERY_WORDS + 1))
+
+    with pytest.raises(TooManyWords):
+        search_pages(words)
+    assert search_pages(" ".join(words.split()[:MAX_QUERY_WORDS])) == []

@@ -63,7 +63,9 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages with all the words in any order, exact phrases first, then best matches (newest first on SQLite), and up to 20 table rows with a cell containing the whole query: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), and up to 20 table rows with a cell containing the whole query: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+
+A search with more than 10 different words returns `400` with an `error`; a word typed twice counts once.
 
 ### Uploading and deleting through the API
 

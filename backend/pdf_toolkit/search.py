@@ -13,6 +13,9 @@ from . import registry
 from .models import Document, IndexedFile, Page, TableRow
 
 MIN_QUERY_LENGTH = 2
+# Each different word adds work for the database. Past a few dozen, SQLite gives
+# up ("Expression tree is too large") and PostgreSQL takes minutes.
+MAX_QUERY_WORDS = 10
 SNIPPET_RADIUS = 80
 WORD_RE = re.compile(r"[A-Za-z]+")
 # Dates in a search are days in Roorkee, whatever TIME_ZONE the host app uses.
@@ -24,6 +27,10 @@ IST = ZoneInfo("Asia/Kolkata")
 # and the stored text is never changed.
 KEEP_HYPHEN = "-"
 DROP_HYPHEN = ""
+
+
+class TooManyWords(ValueError):
+    """The query has more different words than search can handle."""
 
 
 @dataclass
@@ -39,7 +46,10 @@ class Hit:
 def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     """Find pages that have every word of the query, best matches first.
 
-    Words can be in any order. Pages with the exact phrase come first. On
+    Words can be in any order, and a word also matches inside a longer word
+    ("intern" finds "internship"). A word repeated in the query, in any case,
+    counts once, and more than MAX_QUERY_WORDS different words raise
+    TooManyWords. Pages with the exact phrase come first. On
     PostgreSQL the rest are ranked by full-text relevance, with a match in the
     title counting for more than one in the text; on SQLite they come newest
     first. Ties go to the newest.
@@ -54,12 +64,15 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
-    query = " ".join(query.split())
+    words = _different_words(query)
+    query = " ".join(words)
     if len(query) < MIN_QUERY_LENGTH:
         return []
+    if len(words) > MAX_QUERY_WORDS:
+        raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
 
     postgres = connection.vendor == "postgresql"
-    pages = _match_every_word_postgres(query) if postgres else _match_every_word_other(query)
+    pages = _match_every_word_postgres(words) if postgres else _match_every_word_other(words)
     pages = pages.annotate(
         sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
         phrase_boost=_phrase_boost(query),
@@ -97,6 +110,14 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         if obj is not None:
             hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
     return hits
+
+
+def _different_words(query):
+    """The words of the query, each once, in the order they were typed."""
+    first_spelling = {}
+    for word in query.split():
+        first_spelling.setdefault(word.lower(), word)
+    return list(first_spelling.values())
 
 
 def _visible_to(user):
@@ -164,43 +185,54 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
     )
 
 
-def _match_every_word_postgres(query):
-    """Pages with every word: full-text for English words, trigram substrings for the rest."""
-    from django.contrib.postgres.search import SearchQuery, SearchVector
+def _match_every_word_postgres(words):
+    """Pages with every word, or with every word inside longer words.
 
-    # This generated column is maintained by PostgreSQL on every page update.
-    stored = _stored_vector()
+    Like SQLite, a word matches anywhere in the text or title, so "intern"
+    finds "internship". Trigram indexes make that fast. English words also
+    match by full-text search, which finds other forms of them.
+    """
     pages = Page.objects.annotate(
         kept=_joined("text", KEEP_HYPHEN),
         dropped=_joined("text", DROP_HYPHEN),
     )
-    for term in query.split():
-        if WORD_RE.fullmatch(term) and not _is_stop_word(term):
-            # English stemming lets "application" match "applications".
-            match = SearchQuery(term, config="english")
-            text_ids = Page.objects.alias(search=stored).filter(search=match)
-            titles = Document.objects.alias(search=SearchVector("title", config="english"))
-            documents = titles.filter(search=match).values("pk")
-            title_ids = Page.objects.filter(document__in=documents)
-            # The expression matches words split across a line (examina-\ntion).
-            # Keep the indexed full-text and title paths in the same UNION.
-            wrapped_ids = _wrapped_word_ids(term, whole_word=True)
-            ids = (
-                text_ids.order_by()
-                .values("pk")
-                .union(title_ids.order_by().values("pk"), wrapped_ids)
-            )
-            pages = pages.filter(pk__in=ids)
-        elif len(term) >= 3:
-            # Codes, Hindi and English stop words use trigram-backed substrings.
-            ids = _page_ids(Q(text__icontains=term), Q(title__icontains=term))
-            # Also check normalized text for words/codes split at PDF line ends.
-            ids = ids.union(_wrapped_word_ids(term, whole_word=False))
-            pages = pages.filter(pk__in=ids)
-        else:
+    for term in words:
+        if len(term) < 3:
             # Too short for a trigram index; only filters what else matched.
             pages = pages.filter(Q(text__icontains=term) | Q(document__title__icontains=term))
+            continue
+        matches = _substring_ids(term)
+        if WORD_RE.fullmatch(term) and not _is_stop_word(term):
+            # English stemming lets "applications" match "application".
+            matches += _stemmed_ids(term)
+        pages = pages.filter(pk__in=matches[0].union(*matches[1:]))
     return pages
+
+
+def _substring_ids(term):
+    """Pages with the term in their text, their title or across a line break.
+
+    Codes, Hindi, stop words and parts of words match this way. Each query is
+    kept separate so that both trigram indexes stay usable in the UNION.
+    """
+    in_text = Page.objects.filter(text__icontains=term).order_by().values("pk")
+    documents = Document.objects.filter(title__icontains=term).values("pk")
+    in_title = Page.objects.filter(document__in=documents).order_by().values("pk")
+    # Normalized text catches words and codes split at the end of a PDF line.
+    return [in_text, in_title, _wrapped_word_ids(term)]
+
+
+def _stemmed_ids(term):
+    """Pages with a form of the English word, from the full-text indexes."""
+    from django.contrib.postgres.search import SearchQuery, SearchVector
+
+    match = SearchQuery(term, config="english")
+    # This generated column is maintained by PostgreSQL on every page update.
+    in_text = Page.objects.alias(search=_stored_vector()).filter(search=match)
+    titles = Document.objects.alias(search=SearchVector("title", config="english"))
+    documents = titles.filter(search=match).values("pk")
+    in_title = Page.objects.filter(document__in=documents)
+    return [in_text.order_by().values("pk"), in_title.order_by().values("pk")]
 
 
 def _stored_vector():
@@ -228,13 +260,13 @@ def _rank_postgres(query):
     return SearchRank(vector, SearchQuery(query, config="english"))
 
 
-def _match_every_word_other(query):
+def _match_every_word_other(words):
     """Pages with every word as a substring, on SQLite and anything else."""
     pages = Page.objects.annotate(
         kept=_joined("text", KEEP_HYPHEN),
         dropped=_joined("text", DROP_HYPHEN),
     )
-    for term in query.split():
+    for term in words:
         pages = pages.filter(
             Q(kept__icontains=term)
             | Q(dropped__icontains=term)
@@ -261,29 +293,15 @@ def _is_stop_word(term):
         return cursor.fetchone()[0] == 0
 
 
-def _page_ids(text_match, title_match):
-    """Find pages matching their text or title, keeping both indexes usable."""
-    in_text = Page.objects.filter(text_match).order_by().values("pk")
-    documents = Document.objects.filter(title_match).values("pk")
-    in_title = Page.objects.filter(document__in=documents).order_by().values("pk")
-    return in_text.union(in_title)
-
-
-def _wrapped_word_ids(term, whole_word):
-    """Find text matches across line breaks without broad substring false hits."""
+def _wrapped_word_ids(term):
+    """Pages with the term once their line breaks are joined, with or without a split hyphen."""
     pages = Page.objects.annotate(
         kept=_joined("text", KEEP_HYPHEN),
         dropped=_joined("text", DROP_HYPHEN),
     )
-    if whole_word:
-        # PostgreSQL's word-boundary operators avoid matching e.g. "late" in "later".
-        pattern = rf"\m{re.escape(term)}\M"
-        matches = (Q(kept__icontains=term) & Q(kept__iregex=pattern)) | (
-            Q(dropped__icontains=term) & Q(dropped__iregex=pattern)
-        )
-    else:
-        matches = Q(kept__icontains=term) | Q(dropped__icontains=term)
-    return pages.filter(matches).order_by().values("pk")
+    return (
+        pages.filter(Q(kept__icontains=term) | Q(dropped__icontains=term)).order_by().values("pk")
+    )
 
 
 def _matched_words(pages, query):
