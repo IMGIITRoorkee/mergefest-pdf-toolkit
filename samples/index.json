@@ -65,10 +65,18 @@
     "id": 9
   },
   {
+  {
     "file": "link-annotations.pdf",
     "title": "PDF link annotation test",
     "date": "2026-12-18",
-    "pageCount": 2,
+    "pageCount": 2
+  },
+  {
+    "file": "hostel-mess-bilingual-scan.pdf",
+    "title": "Mess rebate and winter schedule (bilingual notice)",
+    "date": "2026-12-08",
+    "pageCount": 1
+  }
     "id": 10
   }
 ]
