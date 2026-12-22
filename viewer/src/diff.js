@@ -102,8 +102,14 @@ function isNextLine(current, next) {
 
   return verticalDifference > lineThreshold;
 }
+const SUSPENDED_HYPHEN_WORDS = new Set(["and", "or"]);
 function isHyphenatedLineBreak(current, next) {
-  return /\p{L}-$/u.test(current.text) && /^\p{L}/u.test(next.text) && isNextLine(current, next);
+  return (
+    /\p{L}-$/u.test(current.text) &&
+    /^\p{L}/u.test(next.text) &&
+    !SUSPENDED_HYPHEN_WORDS.has(next.text.toLowerCase()) &&
+    isNextLine(current, next)
+  );
 }
 function normalizeHyphenatedTokens(tokens) {
   const normalized = [];

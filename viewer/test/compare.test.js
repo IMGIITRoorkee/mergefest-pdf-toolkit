@@ -233,6 +233,12 @@ describe("diffTokens on real PDFs in samples/compare/", () => {
 });
 describe("hyphenated line breaks", () => {
   // y comes from the line index, so different lines are different rows.
+  it("does not merge a suspended hyphen before a conjunction", () => {
+    const wrapped = doc([LEAD, ["The", "pre-"], ["and", "post-exam", ...TAIL]]);
+    const flat = doc([LEAD, ["The", "pre-", "and", "post-exam"], TAIL]);
+    expect(diffTokens(wrapped, flat).changes).toHaveLength(0);
+    expect(diffTokens(flat, wrapped).changes).toHaveLength(0);
+  });
   const tok = (text, line, i, page = 1) => ({
     text,
     page,
