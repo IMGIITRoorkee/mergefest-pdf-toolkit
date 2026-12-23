@@ -2,6 +2,7 @@ import difflib
 import hashlib
 import importlib.util
 import io
+import re
 import json
 import logging
 import unicodedata
@@ -288,12 +289,34 @@ def clean_text(text):
 
 
 def read_title(fileobj):
-    """The title stored in the PDF's metadata, or None."""
+    """Return a cleaned title stored in the PDF's metadata, or None."""
     try:
         metadata = PdfReader(fileobj).metadata
     except Exception:
         return None
+
     title = (metadata.title or "").strip() if metadata else ""
+
+    # Remove application prefixes.
+    title = re.sub(
+        r"^(Microsoft Word|Microsoft PowerPoint|Microsoft Excel)\s*-\s*",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    )
+
+    # Remove common document file extensions.
+    title = re.sub(
+        r"\.(docx?|docm|pptx?|pptm|xlsx?|xlsm|odt|ods|odp|rtf)$",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    # Ignore placeholder titles.
+    if title.casefold() in {"untitled", "document1"}:
+        return None
+
     return title or None
 
 
