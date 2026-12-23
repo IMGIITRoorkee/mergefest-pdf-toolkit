@@ -4,18 +4,60 @@ from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.core.validators import FileExtensionValidator
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from django.utils.module_loading import import_string
 from django.utils.text import slugify
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 
 from . import registry
-from .models import Document
-from .search import search_pages
+from .extraction import schedule_extraction
+from .models import Document, PublishStatus
+from .pdf_response import pdf_response
+from .search import TooManyWords, search_pages, search_table_rows
+from .validators import validate_pdf_upload
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
+
+
+def published_documents():
+    return Document.objects.exclude(publish_status=PublishStatus.PENDING).exclude(
+        publish_status=PublishStatus.NEEDS_REVIEW
+    )
+
 
 PAGE_SIZE = 50
+PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
+
+
+def default_can_manage(request):
+    return request.user.is_staff
+
+
+def _can_manage(request):
+    check = getattr(settings, "PDF_TOOLKIT_CAN_MANAGE", None)
+    if check is None:
+        return default_can_manage(request)
+    if isinstance(check, str):
+        check = import_string(check)
+    return bool(check(request))
+
+
+def _check_manage_permission(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Log in to manage documents."}, status=401)
+    if not _can_manage(request):
+        return JsonResponse({"error": "You don't have permission to manage documents."}, status=403)
+    return None
 
 
 def thumbnail_version(document):
@@ -73,12 +115,11 @@ def important_date_json(item):
     }
 
 
-@require_GET
 @login_required_if_set
-def document_list(request):
+def _document_list_get(request):
     page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
     paginator = Paginator(
-        Document.objects.all().prefetch_related("important_dates"),
+        published_documents().prefetch_related("important_dates"),
         page_size,
     )
 
@@ -103,26 +144,104 @@ def document_list(request):
     )
 
 
-@require_GET
+def _document_create(request):
+    denied = _check_manage_permission(request)
+    if denied is not None:
+        return denied
+
+    errors = {}
+    title = request.POST.get("title", "").strip()
+    max_length = Document._meta.get_field("title").max_length
+    if not title:
+        errors["title"] = "This field is required."
+    elif len(title) > max_length:
+        errors["title"] = f"Ensure this value has at most {max_length} characters."
+
+    uploaded = request.FILES.get("file")
+    if uploaded is None:
+        errors["file"] = "This field is required."
+    else:
+        try:
+            PDF_EXTENSION_VALIDATOR(uploaded)
+            validate_pdf_upload(uploaded)
+        except ValidationError as error:
+            errors["file"] = " ".join(error.messages)
+
+    if errors:
+        return JsonResponse({"errors": errors}, status=400)
+
+    document = Document(title=title, file=uploaded)
+    document.save()
+    schedule_extraction(document)
+    document.refresh_from_db()
+
+    payload = {
+        **document_json(document),
+        "extractionStatus": document.extraction_status,
+    }
+    return JsonResponse(payload, status=201)
+
+
+@require_http_methods(["GET", "POST"])
+def document_list(request):
+    if request.method == "POST":
+        return _document_create(request)
+    return _document_list_get(request)
+
+
 @login_required_if_set
-def document_detail(request, pk):
+def _document_detail_get(request, pk):
     document = get_object_or_404(
-        Document.objects.prefetch_related("important_dates"),
+        published_documents().prefetch_related("important_dates"),
         pk=pk,
     )
     return JsonResponse(document_json(document))
 
 
+def _document_delete(request, pk):
+    denied = _check_manage_permission(request)
+    if denied is not None:
+        return denied
+    document = get_object_or_404(Document, pk=pk)
+    document.delete()
+    return HttpResponse(status=204)
+
+
+@require_http_methods(["GET", "DELETE"])
+def document_detail(request, pk):
+    if request.method == "DELETE":
+        return _document_delete(request, pk)
+    return _document_detail_get(request, pk)
+
+
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     try:
-        f = document.file.open("rb")
+        return pdf_response(request, document)
     except FileNotFoundError:
         raise Http404("The file for this document is missing.") from None
-    filename = f"{slugify(document.title) or 'document'}.pdf"
-    return FileResponse(f, content_type="application/pdf", filename=filename)
+
+
+def table_json(table):
+    data = {
+        "firstPage": table.first_page,
+        "lastPage": table.last_page,
+        "certain": table.certain,
+    }
+    if not table.certain:
+        return {**data, "reasons": table.reasons}
+    rows = [{"page": row.page, "cells": row.cells} for row in table.rows.all()]
+    return {**data, "columns": table.columns, "rows": rows}
+
+
+@require_GET
+@login_required_if_set
+def document_tables(request, pk):
+    document = get_object_or_404(published_documents(), pk=pk)
+    tables = document.tables.prefetch_related("rows")
+    return JsonResponse({"results": [table_json(table) for table in tables]})
 
 
 def _escape_ical_text(value):
@@ -178,7 +297,7 @@ def _stable_uid(document, item):
 @login_required_if_set
 def document_calendar(request, pk):
     document = get_object_or_404(
-        Document.objects.prefetch_related("important_dates"),
+        published_documents().prefetch_related("important_dates"),
         pk=pk,
     )
     lines = [
@@ -285,7 +404,7 @@ def parse_date(request, name):
 @require_GET
 @login_required_if_set
 def document_thumbnail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     if not document.thumbnail:
         raise Http404("This document has no thumbnail.")
     try:
@@ -316,5 +435,23 @@ def search(request):
             raise ValueError("'from' must not be later than 'to'.")
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
-    hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
-    return JsonResponse({"query": query, "results": [hit_json(hit) for hit in hits]})
+    try:
+        hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
+    except TooManyWords as error:
+        return JsonResponse({"error": str(error)}, status=400)
+    rows = search_table_rows(query, date_from=date_from, date_to=date_to)
+    return JsonResponse(
+        {
+            "query": query,
+            "results": [hit_json(hit) for hit in hits],
+            "tableRows": [
+                {
+                    "document": document_json(row.table.document),
+                    "page": row.page,
+                    "columns": row.table.columns,
+                    "cells": row.cells,
+                }
+                for row in rows
+            ],
+        }
+    )

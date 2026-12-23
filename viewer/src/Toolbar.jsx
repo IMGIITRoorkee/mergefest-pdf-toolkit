@@ -13,6 +13,14 @@ function sanitizeFileName(name) {
   return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
 }
 
+function DownloadIcon() {
+  return (
+    <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
+    </svg>
+  );
+}
+
 // Buttons that can't be used right now get aria-disabled instead of disabled.
 // A disabled button drops focus, so a keyboard user pressing Next on the last
 // page, or Zoom in at 400%, would suddenly be nowhere.
@@ -54,6 +62,9 @@ function PageBox({ page, pageCount, onGoToPage }) {
         aria-label="Page"
         aria-describedby={labelId}
         size={String(pageCount).length}
+        // viewer.css sizes the box from this, in digit widths, because the
+        // width `size` gives depends on the font's widest character.
+        style={{ "--ptk-page-digits": String(pageCount).length }}
         value={draft ?? String(page)}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setDraft(event.target.value)}
@@ -76,6 +87,9 @@ export default function Toolbar({
   pageCount,
   scale,
   downloadUrl,
+  // With a fillable viewer, the form's Fill in and Download buttons, which
+  // take the place of the plain download link.
+  formButtons,
   fullscreen,
   canFullscreen,
   fileName,
@@ -84,6 +98,7 @@ export default function Toolbar({
   onGoToPage,
   onZoomIn,
   onZoomOut,
+  onFitPage,
   onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
@@ -91,7 +106,13 @@ export default function Toolbar({
 
   return (
     <div
-      className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}
+      className={[
+        "ptk-toolbar",
+        compact && "ptk-toolbar-compact",
+        formButtons && "ptk-toolbar-fillable",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       role="toolbar"
       aria-label="PDF controls"
     >
@@ -159,6 +180,17 @@ export default function Toolbar({
             <path d="M12 5v14M5 12h14" />
           </svg>
         </button>
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready, onFitPage)}
+          aria-label="Fit page"
+          title="Fit page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M4 3h16v18H4zM9 8H7v2M15 8h2v2M7 14v2h2M17 14v2h-2" />
+          </svg>
+        </button>
       </div>
 
       {canFullscreen && (
@@ -179,27 +211,29 @@ export default function Toolbar({
         </button>
       )}
 
-      {downloadUrl &&
-        (compact ? (
-          <a
-            className="ptk-button ptk-download"
-            href={downloadUrl}
-            download={downloadName ?? true}
-            aria-label="Download"
-            title="Download"
-          >
-            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
-            </svg>
-          </a>
-        ) : (
-          <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
-            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
-            </svg>
-            Download
-          </a>
-        ))}
+      {formButtons
+        ? formButtons({ compact, ready, downloadName, downloadIcon: <DownloadIcon /> })
+        : downloadUrl &&
+          (compact ? (
+            <a
+              className="ptk-button ptk-download"
+              href={downloadUrl}
+              download={downloadName ?? true}
+              aria-label="Download"
+              title="Download"
+            >
+              <DownloadIcon />
+            </a>
+          ) : (
+            <a
+              className="ptk-button ptk-download"
+              href={downloadUrl}
+              download={downloadName ?? true}
+            >
+              <DownloadIcon />
+              Download
+            </a>
+          ))}
     </div>
   );
 }
