@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('pdf_toolkit', '0011_search_line_break_indexes'),
+        ('pdf_toolkit', '0012_document_versions'),
     ]
 
     operations = [

@@ -1,4 +1,3 @@
-
 """Protect important-date extraction precision and recall.
 
 Run with: pytest tests/test_date_evaluation.py -v
@@ -39,19 +38,11 @@ def test_date_extraction_precision_and_recall_do_not_drop():
     total_annotations = sum(item["annotations"] for item in results)
     total_matched = sum(item["matched"] for item in results)
 
-    precision = (
-        total_matched / total_predictions if total_predictions else 0.0
-    )
-    recall = (
-        total_matched / total_annotations if total_annotations else 0.0
-    )
+    precision = total_matched / total_predictions if total_predictions else 0.0
+    recall = total_matched / total_annotations if total_annotations else 0.0
 
     assert precision >= MIN_PRECISION, (
-        f"Precision dropped: {precision:.2%}; "
-        f"minimum expected: {MIN_PRECISION:.2%}"
+        f"Precision dropped: {precision:.2%}; minimum expected: {MIN_PRECISION:.2%}"
     )
 
-    assert recall >= MIN_RECALL, (
-        f"Recall dropped: {recall:.2%}; "
-        f"minimum expected: {MIN_RECALL:.2%}"
-    )
+    assert recall >= MIN_RECALL, f"Recall dropped: {recall:.2%}; minimum expected: {MIN_RECALL:.2%}"

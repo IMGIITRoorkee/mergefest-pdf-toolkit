@@ -168,6 +168,7 @@ def _different_words(query):
         first_spelling.setdefault(word.lower(), word)
     return list(first_spelling.values())
 
+
 def _visible_to(user):
     # Pages the user may find: published Documents, and registered models where allowed.
     allowed = Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
