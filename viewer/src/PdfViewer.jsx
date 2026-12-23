@@ -99,6 +99,7 @@ function Viewer({
   className,
   style,
   regionLabel = "Pages",
+  leadingAction,
   fillable = false,
 }) {
   // A document handed in, as PdfCompare does, was opened for viewing only.
@@ -714,6 +715,7 @@ function Viewer({
         pageCount={layout.length}
         scale={displayScale}
         downloadUrl={url}
+        leadingAction={leadingAction}
         formButtons={
           fillableForm && ((props) => <fillableForm.ToolbarButtons url={url} {...props} />)
         }

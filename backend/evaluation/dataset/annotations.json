@@ -1,4 +1,5 @@
-{
+[
+  {
   "notice_id": "notice_001",
   "dates": [
     {
@@ -959,4 +960,135 @@
       "date_type": "other"
     }
   ]
+},
+
+{
+  "notice_id": "notice_002",
+  "dates": []
+},
+
+{
+  "notice_id": "notice_003",
+  "dates": []
+},
+{
+  "notice_id": "notice_004",
+  "dates": []
+},
+{
+  "notice_id": "notice_005",
+  "dates": []
+},
+{
+  "notice_id": "notice_006",
+  "dates": []
+},
+{
+  "notice_id": "notice_007",
+  "dates": []
+},
+{
+  "notice_id": "notice_008",
+  "dates": []
+},
+{
+  "notice_id": "notice_009",
+  "dates": []
+},
+{
+  "notice_id": "notice_010",
+  "dates": []
+},
+{
+  "notice_id": "notice_011",
+  "dates": []
+},
+{
+  "notice_id": "notice_012",
+  "dates": []
+},
+{
+  "notice_id": "notice_013",
+  "dates": []
+},
+{
+  "notice_id": "notice_014",
+  "dates": []
+},
+{
+  "notice_id": "notice_015",
+  "dates": []
+},
+{
+  "notice_id": "notice_016",
+  "dates": []
+},
+{
+  "notice_id": "notice_017",
+  "dates": []
+},
+{
+  "notice_id": "notice_018",
+  "dates": []
+},
+{
+  "notice_id": "notice_019",
+  "dates": []
+},
+{
+  "notice_id": "notice_020",
+  "dates": []
+},
+{
+  "notice_id": "notice_021",
+  "dates": [
+    {
+      "start_date": "2021-07-01",
+      "end_date": null,
+      "start_time": null,
+      "end_time": null,
+      "has_time": false,
+      "label": "Effective date of the revised fellowship and assistantship continuation notification",
+      "page_number": 1,
+      "source_text": "The above notification will be effective from 1st July, 2021.",
+      "date_type": "other"
+    }
+  ]
+},
+{
+  "notice_id": "notice_022",
+  "dates": []
+},
+{
+  "notice_id": "notice_023",
+  "dates": []
+},
+{
+  "notice_id": "notice_024",
+  "dates": []
+},
+{
+  "notice_id": "notice_025",
+  "dates": []
+},
+{
+  "notice_id": "notice_026",
+  "dates": []
+},
+{
+  "notice_id": "notice_027",
+  "dates": []
+},
+{
+  "notice_id": "notice_028",
+  "dates": []
+},
+{
+  "notice_id": "notice_029",
+  "dates": []
+},
+{
+  "notice_id": "notice_030",
+  "dates": []
 }
+]

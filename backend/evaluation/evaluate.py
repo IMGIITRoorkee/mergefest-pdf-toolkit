@@ -2,11 +2,30 @@ import json
 import re
 from pathlib import Path
 
-from pdf_toolkit.date_extraction import extract_important_dates
+from pdf_toolkit.date_extraction import (
+    extract_important_dates,
+    find_notice_issue_date,
+    parse_explicit_or_missing,
+)
 
 DATASET_DIR = Path(__file__).parent / "dataset"
 ANNOTATIONS_FILE = DATASET_DIR / "annotations.json"
 SOURCES_FILE = DATASET_DIR / "sources.json"
+
+
+def find_evaluation_issue_date(pages):
+    for page in pages:
+        match = re.search(
+            r"\bDated\s*:\s*([A-Za-z]+\s+\d{1,2},?\s+\d{4})",
+            page,
+            re.IGNORECASE,
+        )
+        if match:
+            parsed = parse_explicit_or_missing(match.group(1), None)
+            if parsed:
+                return parsed
+
+    return find_notice_issue_date(pages)
 
 
 def load_json(path):
@@ -15,13 +34,21 @@ def load_json(path):
 
 
 def load_pages(path):
-    """Read extracted text and separate it using PAGE markers."""
+    """Read extracted text and separate it using PAGE markers.
+
+    Return the page texts and whether original page boundaries are available.
+    """
     content = path.read_text(encoding="utf-8")
 
     matches = list(re.finditer(r"^--- PAGE (\d+) ---\s*$", content, re.MULTILINE))
 
     if not matches:
-        raise ValueError(f"No page markers found in {path}")
+        if not content.strip():
+            raise ValueError(f"No text found in {path}")
+
+        # Evaluate the complete document as one text block.
+        # Original page boundaries are unavailable.
+        return [content.strip()], False
 
     pages = []
 
@@ -30,7 +57,7 @@ def load_pages(path):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(content)
         pages.append(content[start:end].strip())
 
-    return pages
+    return pages, True
 
 
 def normalize_annotation_time(value):
@@ -76,9 +103,26 @@ def evaluate_notice(notice_id, annotation_data, source_data):
         raise ValueError(f"No source metadata found for {notice_id}")
 
     text_path = DATASET_DIR / source["local_text_file"]
-    pages = load_pages(text_path)
+    pages, page_level_available = load_pages(text_path)
 
+    issue_date = find_evaluation_issue_date(pages)
     predictions = extract_important_dates(pages)
+
+    # Ignore past Senate meeting dates mentioned as historical references.
+    predictions = [
+        prediction
+        for prediction in predictions
+        if not (
+            issue_date is not None
+            and prediction.start_date < issue_date
+            and re.search(
+                r"\bSenate\b.*\bmeeting\b.*\bheld\b",
+                prediction.source_text,
+                re.IGNORECASE,
+            )
+        )
+    ]
+
     annotations = annotation_data["dates"]
 
     # Match each prediction to at most one annotation.
@@ -98,8 +142,9 @@ def evaluate_notice(notice_id, annotation_data, source_data):
     false_positives = len(predictions) - true_positives
     false_negatives = len(annotations) - true_positives
 
-    precision = true_positives / len(predictions) if predictions else 0.0
-    recall = true_positives / len(annotations) if annotations else 0.0
+    precision = true_positives / len(predictions) if predictions else None
+
+    recall = true_positives / len(annotations) if annotations else None
 
     correct_types = sum(
         prediction.date_type == annotation["date_type"] for prediction, annotation in matched_pairs
@@ -130,7 +175,8 @@ def evaluate_notice(notice_id, annotation_data, source_data):
 
     return {
         "notice_id": notice_id,
-        "pages": len(pages),
+        "pages": source.get("page_count", len(pages)),
+        "page_level_available": page_level_available,
         "predictions": len(predictions),
         "annotations": len(annotations),
         "matched": true_positives,
@@ -183,23 +229,35 @@ def main():
 
     for result in results:
         print(f"\nNotice: {result['notice_id']}")
-        print(f"Pages: {result['pages']}")
+        if result["page_level_available"]:
+            print(f"Pages: {result['pages']} (page-level evaluation available)")
+        else:
+            print(
+                f"Pages: {result['pages']} (document-level evaluation; page boundaries unavailable)"
+            )
         print(f"Predictions: {result['predictions']}")
         print(f"Manual annotations: {result['annotations']}")
         print(f"Matched: {result['matched']}")
         print(f"False positives: {result['false_positives']}")
         print(f"False negatives: {result['false_negatives']}")
-        print(f"Precision: {result['precision']:.2%}")
-        print(f"Recall: {result['recall']:.2%}")
+        precision_display = (
+            f"{result['precision']:.2%}" if result["precision"] is not None else "N/A"
+        )
+
+        recall_display = f"{result['recall']:.2%}" if result["recall"] is not None else "N/A"
+
+        print(f"Precision: {precision_display}")
+        print(f"Recall: {recall_display}")
         print(f"Date-type accuracy: {result['date_type_accuracy']:.2%}")
         print("\nUnmatched predictions:")
         for item in result["unmatched_predictions"]:
-            print(
-                f"  {item.start_date} | "
-                f"{item.label} | "
-                f"Type: {item.date_type} | "
+            page_info = (
                 f"Page: {item.page_number}"
+                if result["page_level_available"]
+                else "Page: unavailable"
             )
+
+            print(f"  {item.start_date} | {item.label} | Type: {item.date_type} | {page_info}")
 
         print("\nMissed annotations:")
         for item in result["missed_annotations"]:

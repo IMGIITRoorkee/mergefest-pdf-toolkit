@@ -1,0 +1,101 @@
+ACADEMIC AFFAIRS OFFICE
+INDIAN INSTITUTE OF TECHNOLOGY ROORKEE
+Roorkee - 247667
+
+No. Acad./8180/Senate-104
+Dated: May 19, 2025
+
+Head of all Departments/Centres/School
+
+**Subject: Policy for awarding the grades to students (Item No. 104.3)**
+
+The Senate, in its 104th meeting held on 26.03.2025, has approved the report of the Committee constituted for formulation of policy for awarding the grades to students along with the recommendation of IAPC.
+
+The approved policy for awarding the grades to the students is attached as Appendix-A.
+
+Assistant Registrar
+(Evaluation)
+
+**Copy to (through e-mail):**
+
+1. Chairman, Senate & Director
+2. All faculty
+3. Dean, Academic Affairs
+4. ADoAA (IT Systems & Admission)/(Curriculum)/(Evaluation)
+5. Deputy Registrar, Academic Affairs Office
+6. Assistant Registrar (IT Systems & Admission)/(Curriculum)
+7. Meeting Section
+8. Channel i/Academic webpage of iitr.ac.in
+
+---
+
+**APPENDIX-A**
+
+**Item No. Senate / 104.3**
+
+# Policy for awarding the grades to students
+
+1. Normally 'A+' grade should be awarded to less than or equal to 10 per cent students of the course. However, the grade moderation committee by consensus may allow it up to 15 per cent in exceptional cases. Approval of DAA is required to award more than 15 per cent 'A+' grade in a course.
+
+2. The statistical system of grading is preferred for a class size of more than 30 students (Table-2). Absolute grading system is preferred for a class size of less than 30 students (Table-3). However, a faculty member has a choice of employing the more suitable of the two judiciously. The ranges suggested in Tables 2-3 can be adjusted depending on the natural gaps.
+
+3. In the case a course is being offered to multiple batches, a committee consisting of all the faculty members teaching the course will finalize the grades before submission. The committee will be chaired by the Course Coordinator. If evaluation is not done uniformly across all batches, then normalization is required.
+
+4. The awarded grades should follow the Normal Gaussian distribution with minimum skewness in a course. Further, percentage of 'A+' grade will be as per point No. 1.
+
+5. The grade moderation is mandatory if the awarded grades deviate the Normal Gaussian distribution with minimum skewness in a course. The committee will consist of HoD, DAPC Chairperson and Course Coordinator. If needed, HoD may nominate a few additional faculty members for this committee. For institute level courses, having large number of students (more than 200), Grade Moderation Committee will be formed by the Dean Academics in consultation with Course Coordinator(s) and concerned HoD.
+
+6. No student having 35% or more marks should be awarded the failing grade "F". However, for a student to get a grade D or above in any course, he/she would have to appear in the ETE.
+
+7. In case there is no consensus in Grade Moderation Committee of particular course, the case may be referred to a committee constituted by Dean Academics.
+
+8. To arrive at the fair distribution of grades, it is advised that while setting the question paper, 33% questions should be of such level which may be attempted by most of the students; 33% by regular students and 34% by only top-level students.
+
+---
+
+**TABLE 1: STRUCTURE FOR GRADING OF ACADEMIC PERFORMANCE (No Change)**
+
+| Grade | Grade Point |
+|---|---:|
+| A+ | 10 |
+| A | 9 |
+| B+ | 8 |
+| B | 7 |
+| C+ | 6 |
+| C | 5 |
+| D | 4 |
+| F | 0 |
+| AP (Audit Pass) | - |
+| AF (Audit Fail) | - |
+| I (Incomplete) | - |
+| X (Continued Project) | - |
+| S (Satisfactory) | - |
+| U (Unsatisfactory) | - |
+
+**TABLE 2: SUGGESTED RANGES FOR GRADES USING STATISTICAL METHOD (No Change)**
+
+| Grade | Suggested range |
+|---|---|
+| A+ | Greater than X̄ + 1.5σ |
+| A | X̄ + 1.0σ to X̄ + 1.5σ |
+| B+ | X̄ + 0.5σ to X̄ + 1.0σ |
+| B | X̄ to X̄ + 0.5σ |
+| C+ | X̄ - 0.5σ to X̄ |
+| C | X̄ - 1.0σ to X̄ - 0.5σ |
+| D | X̄ - 1.5σ to X̄ - 1.0σ |
+| F | Less than or equal to X̄ - 1.5σ |
+
+**TABLE 3: SUGGESTED RANGES FOR GRADES BASED ON ABSOLUTE MARK SYSTEM (No Change)**
+
+The award of grades on absolute marks out of 100 may be made as follows:
+
+| Marks | Grade |
+|---:|---|
+| 91–100 | A+ |
+| 82–90 | A |
+| 73–81 | B+ |
+| 64–72 | B |
+| 55–63 | C+ |
+| 46–54 | C |
+| 35–45 | D |
+| 0–34 | F |

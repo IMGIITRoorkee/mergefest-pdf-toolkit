@@ -129,7 +129,6 @@ def _different_words(query):
         first_spelling.setdefault(word.lower(), word)
     return list(first_spelling.values())
 
-
 def _visible_to(user):
     # Pages the user may find: published Documents, and registered models where allowed.
     allowed = Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
@@ -193,6 +192,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
             text__icontains=query,
         )
         .select_related("table__document")
+        .prefetch_related("table__document__important_dates")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
         )[:limit]
