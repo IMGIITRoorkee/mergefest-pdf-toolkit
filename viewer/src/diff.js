@@ -134,6 +134,14 @@ function normalizeHyphenatedTokens(tokens) {
 
   return normalized;
 }
+// Page numbers change from page to page, so they are ignored when looking for repeated lines.
+function repeatKey(text) {
+  return text
+    .replace(/\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function normalizeMarginLine(text) {
   const line = text.replace(/\s+/g, " ").trim();
   // A page reference within an instruction is part of the document.
@@ -164,20 +172,20 @@ export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) 
       .join(" ")
       .trim();
     const normText = normalizeMarginLine(rawText);
-    if (normText) {
-      const pages = textPageCount.get(normText) || new Set();
+    const key = repeatKey(rawText);
+    if (key) {
+      const pages = textPageCount.get(key) || new Set();
       pages.add(lineTokens[0].page);
-      textPageCount.set(normText, pages);
+      textPageCount.set(key, pages);
     }
-    lines.push({ normText, lineTokens, rawText });
+    lines.push({ key, normText, lineTokens, rawText });
   }
 
   const dropSet = new Set();
-  for (const { normText, lineTokens, rawText } of lines) {
+  for (const { key, normText, lineTokens, rawText } of lines) {
     const isPageNumberOnly = normText === "";
-    const repeatsAcrossPages = normText ? (textPageCount.get(normText)?.size || 0) >= 2 : false;
-    const repeatsInOther =
-      normText && extraRepeatedLines ? extraRepeatedLines.has(normText) : false;
+    const repeatsAcrossPages = key ? (textPageCount.get(key)?.size || 0) >= 2 : false;
+    const repeatsInOther = key && extraRepeatedLines ? extraRepeatedLines.has(key) : false;
     if (isPageNumberOnly || repeatsAcrossPages || repeatsInOther) {
       for (const t of lineTokens) dropSet.add(t);
     } else if (normText !== rawText) {
@@ -199,7 +207,7 @@ function collectRepeatedMarginLines(tokens) {
   }
   const textPages = new Map();
   for (const lineTokens of lineMap.values()) {
-    const text = normalizeMarginLine(lineTokens.map((t) => t.text).join(" "));
+    const text = repeatKey(lineTokens.map((t) => t.text).join(" "));
     if (!text) continue;
     const pages = textPages.get(text) || new Set();
     pages.add(lineTokens[0].page);

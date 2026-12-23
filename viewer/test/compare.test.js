@@ -338,3 +338,19 @@ it("still removes standalone page counters", () => {
       [],
     );
 });
+it.each([
+  (n, total) => `IIT Roorkee - Page ${n} of ${total}`,
+  (n, total) => `Page ${n} of ${total} | IIT Roorkee`,
+  (n, total) => `(Page ${n} of ${total})`,
+])("ignores repeated page number footers when the page count differs (%#)", (footer) => {
+  const words = "the final examination starts on Monday in the main lecture hall today".split(" ");
+  const notice = (total) => {
+    const size = words.length / total;
+    return Array.from({ length: total }, (_, i) => [
+      ...makeTokens(words.slice(i * size, (i + 1) * size).join(" "), i + 1),
+      ...makeTokens(footer(i + 1, total), i + 1).map((t) => ({ ...t, y: 800 })),
+    ]).flat();
+  };
+  expect(diffTokens(notice(1), notice(2)).changes).toEqual([]);
+  expect(diffTokens(notice(2), notice(3)).changes).toEqual([]);
+});
