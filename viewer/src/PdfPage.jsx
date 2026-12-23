@@ -3,6 +3,7 @@ import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
 import { applyReadingOrder, applyTaggedOrder, readingOrder, taggedStructure } from "./structure.js";
+import { safeLinkUrl, linkPosition, resolveDestination } from "./links.js";
 
 function releaseCanvas(canvas) {
   if (!canvas) return;
@@ -28,6 +29,7 @@ function PdfPage({
   // Pages without text get "button" (next to the loaded ones) or "plain".
   placeholder = null,
   onGoToPage,
+  onGoToDestination,
   onFocusPage,
   tile,
   highlights,
@@ -50,6 +52,16 @@ function PdfPage({
   const [failed, setFailed] = useState(false);
   // Whether the page has any text: null until its text layer has been built.
   const [hasText, setHasText] = useState(null);
+  const [linkData, setLinkData] = useState(null);
+
+  const links =
+    textVisible &&
+    !decorative &&
+    linkData?.pdf === pdf &&
+    linkData?.number === number &&
+    linkData?.scale === layoutScale
+      ? linkData.links
+      : [];
   // With a fillable form: the check box and radio button drawings the page
   // canvas hands to the form's fields, and how to tell the fields to take them.
   const [fieldCanvases] = useState(() => new Map());
@@ -168,7 +180,49 @@ function PdfPage({
       if (task) task.cancel();
     };
   }, [pdf, number, scale, visible, overCap, ratio, tile, form]);
+  function handlePageClick(event) {
+    if (event.defaultPrevented || event.button !== 0) return;
 
+    if (event.target.closest("a, button, input, textarea, select, [contenteditable]")) {
+      return;
+    }
+
+    const selection = window.getSelection();
+
+    if (selection && !selection.isCollapsed) return;
+
+    const anchors = pageRef.current.querySelectorAll(".ptk-pdf-link");
+
+    for (const anchor of anchors) {
+      const rect = anchor.getBoundingClientRect();
+
+      if (
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      ) {
+        anchor.click();
+        return;
+      }
+    }
+  }
+  function handlePageMouseMove(event) {
+    const anchors = pageRef.current.querySelectorAll(".ptk-pdf-link");
+
+    const overLink = Array.from(anchors).some((anchor) => {
+      const rect = anchor.getBoundingClientRect();
+
+      return (
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      );
+    });
+
+    pageRef.current.classList.toggle("ptk-over-link", overLink);
+  }
   useEffect(() => {
     if (decorative) return undefined;
     if (!textVisible) {
@@ -224,6 +278,54 @@ function PdfPage({
       pageRef.current.focus({ preventScroll: true });
     }
   }, [textVisible]);
+  useEffect(() => {
+    if (decorative || !textVisible) return;
+
+    let cancelled = false;
+
+    async function loadLinks() {
+      try {
+        const page = await pdf.getPage(number);
+        const annotations = await page.getAnnotations();
+        const validLinks = annotations.filter(
+          (annotation) =>
+            annotation.subtype === "Link" && (safeLinkUrl(annotation.url) || annotation.dest),
+        );
+
+        const viewport = page.getViewport({
+          scale: layoutScale,
+        });
+
+        const resolvedLinks = await Promise.all(
+          validLinks.map(async (link) => ({
+            ...link,
+            position: linkPosition(link.rect, viewport),
+            destination: link.dest
+              ? await resolveDestination(pdf, link.dest).catch(() => null)
+              : null,
+          })),
+        );
+
+        if (!cancelled) {
+          setLinkData({
+            pdf,
+            number,
+            scale: layoutScale,
+            links: resolvedLinks,
+          });
+        }
+      } catch (error) {
+        console.error("Link loading failed:", error);
+        if (!cancelled) setLinkData(null);
+      }
+    }
+
+    loadLinks();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, number, decorative, textVisible, layoutScale]);
 
   if (decorative) {
     return (
@@ -253,6 +355,11 @@ function PdfPage({
       role="group"
       aria-label={label}
       tabIndex={-1}
+      onClick={handlePageClick}
+      onMouseMove={handlePageMouseMove}
+      onMouseLeave={() => {
+        pageRef.current.classList.remove("ptk-over-link");
+      }}
       onFocus={(event) => {
         // Focus inside the page keeps its text loaded. Not for "Go to page"
         // itself: loading would remove the button before it could be clicked.
@@ -276,6 +383,45 @@ function PdfPage({
         />
       )}
       <div ref={textLayerRef} className="textLayer" />
+
+      <div className="ptk-link-layer">
+        {links.map((link) => {
+          const url = safeLinkUrl(link.url);
+
+          if (!url) {
+            if (!link.destination || !onGoToDestination) return null;
+
+            return (
+              <a
+                key={link.id}
+                className="ptk-pdf-link"
+                href="#"
+                aria-label={`Go to page ${link.destination.pageNumber}`}
+                style={link.position}
+                draggable={false}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onGoToDestination(link.dest);
+                }}
+              />
+            );
+          }
+
+          return (
+            <a
+              key={link.id}
+              className="ptk-pdf-link"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${url}`}
+              style={link.position}
+              draggable={false}
+            />
+          );
+        })}
+      </div>
+
       {!textVisible && placeholder === "button" && (
         <button
           type="button"
