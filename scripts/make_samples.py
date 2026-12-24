@@ -3,9 +3,9 @@
     pip install fpdf2 pillow pikepdf reportlab
     python scripts/make_samples.py
 
-pikepdf is only used here, to add the structure tags to the tagged sample and
-to finish the two forms. reportlab draws the form with fields, which fpdf2
-can't make.
+pikepdf is only used here, to add the structure tags to the tagged sample, to
+finish the two forms and to lock the locked one. reportlab draws the form with
+fields, which fpdf2 can't make.
 
 Everything in these notices and forms is invented. Real notices only go in the
 test set if they were already published to all students (see CONTRIBUTING.md).
@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pikepdf
+import pypdfium2 as pdfium
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -515,6 +516,126 @@ def scanned_timings():
         "sports-winter-timings-scan.pdf",
         "Winter timings of the swimming pool and gym",
         "2026-12-02",
+    )
+
+
+DEVANAGARI_FONT = ROOT / "viewer" / "assets" / "hindi" / "NotoSansDevanagari-Regular.ttf"
+
+
+def scanned_bilingual_notice():
+    """An image-only bilingual (Hindi + English) scanned notice."""
+    draft = FPDF(format="A4")
+    draft.set_margins(20, 18, 20)
+    draft.set_auto_page_break(False)
+    draft.add_font("Deva", "", str(DEVANAGARI_FONT))
+    draft.set_text_shaping(True)
+    draft.add_page()
+
+    def bilingual_line(hi, en, size, h, align="C"):
+        draft.set_font("Deva", "", size)
+        w_hi = draft.get_string_width(hi)
+        draft.set_font("Helvetica", "", size)
+        w_en = draft.get_string_width(en)
+        if align == "C":
+            x = draft.l_margin + (draft.epw - w_hi - w_en) / 2
+        elif align == "R":
+            x = draft.w - draft.r_margin - w_hi - w_en
+        else:
+            x = draft.l_margin
+        old_margin = draft.c_margin
+        draft.c_margin = 0
+        try:
+            draft.set_x(x)
+            draft.set_font("Deva", "", size)
+            draft.cell(w_hi, h, hi, new_x="RIGHT", new_y="TOP")
+            draft.set_font("Helvetica", "", size)
+            draft.cell(w_en, h, en, new_x="LMARGIN", new_y="NEXT")
+        finally:
+            draft.c_margin = old_margin
+
+    draft.set_font("Deva", "", 15)
+    draft.cell(0, 8, "भारतीय प्रौद्योगिकी संस्थान रुड़की", align="C", new_x="LMARGIN", new_y="NEXT")
+    draft.set_font("Helvetica", "B", 13)
+    draft.cell(
+        0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
+    )
+    bilingual_line("मुख्य वार्डन कार्यालय", " / Office of the Chief Warden", 11, 7)
+    draft.line(20, draft.get_y() + 2, 190, draft.get_y() + 2)
+    draft.ln(7)
+
+    draft.set_font("Helvetica", "", 10)
+    draft.cell(0, 6, "No. CW/MESS/2026/104", new_x="RIGHT")
+    draft.cell(0, 6, "Dated: 8 December 2026", align="R", new_x="LMARGIN", new_y="NEXT")
+    draft.ln(5)
+
+    bilingual_line("सूचना", " / NOTICE", 13, 8)
+    draft.ln(2)
+
+    draft.set_font("Deva", "", 11)
+    hindi_paras = [
+        "समस्त छात्रावास निवासियों को सूचित किया जाता है कि शीतकालीन अवकाश के दौरान "
+        "भोजनालय छूट के लिए आवेदन पोर्टल 10 दिसम्बर 2026 से खुला रहेगा।",
+        "जो विद्यार्थी पाँच दिन या उससे अधिक समय के लिए परिसर से बाहर जा रहे हैं, वे "
+        "प्रस्थान से कम से कम दो दिन पहले छात्रावास कार्यालय में आवेदन जमा करें।",
+        "शीतकालीन अवकाश के समय भोजनालय सुबह 08:00 से 09:30 तथा रात 19:30 से 21:00 बजे तक खुला रहेगा।",
+    ]
+    for para in hindi_paras:
+        draft.multi_cell(0, 7, para, new_x="LMARGIN", new_y="NEXT")
+        draft.ln(2)
+
+    draft.ln(4)
+    draft.set_font("Helvetica", "", 11)
+    english_paras = [
+        "All hostel residents are informed that the mess rebate portal for the winter "
+        "vacation will open on 10 December 2026.",
+        "Students leaving the campus for five days or more must submit their rebate "
+        "application at the bhawan office at least two days before departure.",
+        "During the winter break, the dining hall will serve meals from 08:00 to 09:30 "
+        "and from 19:30 to 21:00.",
+    ]
+    for para in english_paras:
+        draft.multi_cell(0, 6.5, para, new_x="LMARGIN", new_y="NEXT")
+        draft.ln(2)
+
+    draft.ln(8)
+    bilingual_line("मुख्य वार्डन", " / Chief Warden", 11, 7, align="R")
+    draft.set_y(-18)
+    draft.set_font("Helvetica", "I", 8)
+    draft.set_text_color(110)
+    draft.cell(0, 5, FOOTER, align="L")
+
+    # Rasterize the rendered page so the final sample is a genuine scan (image-only PDF).
+    raw_pdf = bytes(draft.output())
+    doc = pdfium.PdfDocument(raw_pdf)
+    try:
+        bitmap = doc[0].render(scale=200 / 72)
+        img = bitmap.to_pil().convert("L")
+        bitmap.close()
+    finally:
+        doc.close()
+
+    rng = random.Random(19)
+    width, height = img.size
+    for _ in range(2500):
+        x, y = rng.randrange(width), rng.randrange(height)
+        img.putpixel((x, y), rng.randrange(120, 200))
+    img = img.rotate(0.6, resample=Image.BICUBIC, fillcolor=255).filter(
+        ImageFilter.GaussianBlur(0.5)
+    )
+
+    scan = io.BytesIO()
+    img.save(scan, format="JPEG", quality=75)
+
+    pdf = FPDF(format="A4")
+    pdf.set_creation_date(CREATED)
+    pdf.set_creator("scripts/make_samples.py")
+    pdf.add_page()
+    pdf.image(scan, x=0, y=0, w=210, h=297)
+    return save(
+        pdf,
+        "hostel-mess-bilingual-scan.pdf",
+        "Mess rebate and winter schedule (bilingual notice)",
+        "2026-12-08",
     )
 
 
@@ -1191,6 +1312,59 @@ def store_sideways(path, page):
         pdf.save(path, deterministic_id=True)
 
 
+def locked_notice():
+    """A notice locked against editing, as "restrict editing" in Acrobat or
+    "Protect document" in Word saves it: an owner password, no password to
+    open, and AES-256 encryption. It should be read like any other notice.
+
+    The encryption uses a random key, so the file's bytes differ on every run.
+    """
+    pdf = Notice("Office of the Dean of Students' Welfare")
+    pdf.add_page()
+    pdf.ref_line("DOSW/MESS/2026/58", "7 December 2026")
+    pdf.heading("Mess timings during the end semester examinations")
+    pdf.para(
+        "All residents are informed that the bhawan messes will follow the timings below "
+        "from 12 December 2026 to 22 December 2026, so that students with a forenoon "
+        "paper can have breakfast before leaving for the examination hall."
+    )
+    pdf.grid(
+        [
+            ("Meal", "Timing"),
+            ("Breakfast", "07:00 to 09:00"),
+            ("Lunch", "12:30 to 14:15"),
+            ("Evening snacks", "17:30 to 18:15"),
+            ("Dinner", "19:30 to 21:30"),
+        ],
+        (80, 86),
+        label="mess-timings-locked",
+    )
+    pdf.para(
+        "Packed lunch will be given on request to students who have papers in both "
+        "sessions on the same day. The request must reach the mess manager by 20:00 on "
+        "the previous day."
+    )
+    pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
+    entry = save(
+        pdf,
+        "mess-timings-locked.pdf",
+        "Mess timings during the end semester examinations",
+        "2026-12-07",
+    )
+    path = OUT / entry["file"]
+    with pikepdf.open(path, allow_overwriting_input=True) as locked:
+        locked.save(
+            path,
+            encryption=pikepdf.Encryption(
+                owner="not-needed-to-read",
+                user="",
+                R=6,
+                allow=pikepdf.Permissions(modify_other=False, modify_annotation=False),
+            ),
+        )
+    return entry
+
+
 def save_to(pdf, directory, name, title):
     pdf.set_title(title)
     pdf.output(directory / name)
@@ -1331,6 +1505,8 @@ def main():
         tagged_notice(),
         fillable_form(),
         flat_form(),
+        scanned_bilingual_notice(),
+        locked_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

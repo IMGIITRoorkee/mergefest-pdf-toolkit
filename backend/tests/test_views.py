@@ -5,6 +5,7 @@ import pytest
 from django.urls import reverse
 
 from pdf_toolkit.models import Document
+from pdf_toolkit.search import MAX_QUERY_WORDS
 
 
 @pytest.fixture
@@ -178,7 +179,12 @@ def test_search(client, fee):
 
 def test_search_without_query(client, db):
     response = client.get(reverse("pdf_toolkit:search"))
-    assert response.json() == {"query": "", "results": [], "tableRows": []}
+    assert response.json() == {
+        "query": "",
+        "results": [],
+        "replacedMatches": 0,
+        "tableRows": [],
+    }
 
 
 def test_method_not_allowed(client, db):
@@ -372,3 +378,12 @@ def test_pdf_login_precedes_validation(settings, client, admin_client, fee):
     assert unchanged.status_code == 304
     for response in (first, unchanged):
         assert response["Cache-Control"] == "private, max-age=0, must-revalidate"
+
+
+def test_search_with_too_many_words_is_a_bad_request(client, db):
+    words = " ".join(f"word{number}" for number in range(MAX_QUERY_WORDS + 1))
+
+    response = client.get(reverse("pdf_toolkit:search"), {"q": words})
+
+    assert response.status_code == 400
+    assert str(MAX_QUERY_WORDS) in response.json()["error"]
