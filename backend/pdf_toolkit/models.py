@@ -17,12 +17,30 @@ def check_constraint(condition, name):
     return models.CheckConstraint(check=condition, name=name)
 
 
+class PublishStatus(models.TextChoices):
+    PENDING = "pending", "Pending scan"
+    CLEAN = "clean", "Clean"
+    NEEDS_REVIEW = "needs_review", "Needs review"
+    APPROVED = "approved", "Approved"
+    REDACTED = "redacted", "Redacted"
+
+
 class Document(models.Model):
     class ExtractionStatus(models.TextChoices):
         WAITING = "waiting", "Waiting"
         BEING_READ = "being_read", "Being read"
         DONE = "done", "Done"
         FAILED = "failed", "Failed"
+
+    class LinkKind(models.TextChoices):
+        DUPLICATE = "duplicate", "Duplicate"
+        REVISION = "revision", "Revision"
+
+    class LinkSource(models.TextChoices):
+        AUTO = "auto", "Found automatically"
+        # Re-pointed because the document in between was deleted.
+        INHERITED = "inherited", "Kept when a version was deleted"
+        ADMIN = "admin", "Set by an admin"
 
     title = models.CharField(max_length=255)
     file = models.FileField(
@@ -50,7 +68,29 @@ class Document(models.Model):
     extraction_heartbeat_at = models.DateTimeField(null=True, editable=False)
     # SHA-256 of the file the pages were extracted from, so a re-index can
     # tell an unchanged file from a replaced one. Blank if never read.
-    file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
+    file_sha256 = models.CharField(
+        "SHA-256 of the indexed file", max_length=64, blank=True, db_index=True
+    )
+    # For finding other versions of this notice; see versions.py. Both are
+    # blank if there's too little text to compare.
+    text_sha256 = models.CharField(max_length=64, blank=True, editable=False, db_index=True)
+    signature = models.BinaryField(default=bytes, blank=True, editable=False)
+    # The newer version of this notice. Search leaves a document out exactly
+    # when this is set. When that one is deleted, signals.py points this at the
+    # next one before the row goes, so the database has nothing left to do.
+    replaced_by = models.ForeignKey(
+        "self", on_delete=models.DO_NOTHING, null=True, blank=True, related_name="replaces"
+    )
+    link_kind = models.CharField(max_length=16, choices=LinkKind.choices, blank=True)
+    link_source = models.CharField(
+        max_length=16, choices=LinkSource.choices, blank=True, editable=False
+    )
+    publish_status = models.CharField(
+        max_length=16,
+        choices=PublishStatus.choices,
+        default=PublishStatus.CLEAN,
+        db_index=True,
+    )
 
     class Meta:
         ordering = ["-uploaded_at", "-id"]
@@ -59,8 +99,73 @@ class Document(models.Model):
         return self.title
 
     @property
+    def rects(self):
+        import json
+
+        return json.loads(self.rects_json or "[]")
+
+    @property
     def has_text(self):
         return self.pages.exclude(text="").exists()
+
+
+class DocumentBand(models.Model):
+    """One band of a document's MinHash signature. Documents with much the
+    same text share at least one, so an indexed lookup finds them."""
+
+    document = models.ForeignKey(
+        Document, on_delete=models.CASCADE, related_name="bands", db_index=False
+    )
+    key = models.BigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["document", "key"], name="pdf_toolkit_unique_band"),
+        ]
+        # Lets a lookup read the newest documents of a band straight from the index.
+        indexes = [models.Index(fields=["key", "-document"], name="pdf_toolkit_band_lookup")]
+
+    def __str__(self):
+        return f"{self.document_id}: {self.key}"
+
+
+class DocumentPair(models.Model):
+    """Two documents that aren't linked: a person should look at them, or a
+    person has said they are different notices."""
+
+    class Status(models.TextChoices):
+        POSSIBLE = "possible", "To check"
+        DIFFERENT = "different", "Not the same notice"
+
+    # Always in id order, so each pair is stored once.
+    first = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="+")
+    second = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="+")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.POSSIBLE)
+    # Which of the two looks newer, for linking them from the admin.
+    newer_is_second = models.BooleanField(default=True, editable=False)
+    link_kind = models.CharField(max_length=16, choices=Document.LinkKind.choices, blank=True)
+    similarity = models.FloatField(null=True, blank=True)
+    reason = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "possible duplicate"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["first", "second"], name="pdf_toolkit_unique_pair"),
+            check_constraint(Q(first__lt=models.F("second")), name="pdf_toolkit_pair_in_id_order"),
+        ]
+
+    def __str__(self):
+        return f"{self.first} / {self.second}"
+
+    @property
+    def older(self):
+        return self.first if self.newer_is_second else self.second
+
+    @property
+    def newer(self):
+        return self.second if self.newer_is_second else self.first
 
 
 class IndexedFile(models.Model):
@@ -87,6 +192,12 @@ class IndexedFile(models.Model):
     page_count = models.PositiveIntegerField(default=0)
     indexed_at = models.DateTimeField(null=True, blank=True)
     index_error = models.TextField(blank=True)
+    publish_status = models.CharField(
+        max_length=16,
+        choices=PublishStatus.choices,
+        default=PublishStatus.CLEAN,
+        db_index=True,
+    )
 
     class Meta:
         constraints = [
@@ -139,6 +250,54 @@ class Page(models.Model):
         return f"{owner}, page {self.number}"
 
 
+class PiiFinding(models.Model):
+    """A personal detail found on a page of a Document or IndexedFile."""
+
+    class Category(models.TextChoices):
+        MOBILE = "mobile", "Mobile number"
+        ENROLMENT = "enrolment", "Enrolment number"
+        EMAIL = "email", "Email address"
+        AADHAAR = "aadhaar", "Aadhaar number"
+        BANK_ACCOUNT = "bank_account", "Bank account number"
+        IFSC = "ifsc", "IFSC code"
+
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.CASCADE,
+        related_name="pii_findings",
+        null=True,
+        blank=True,
+    )
+    indexed_file = models.ForeignKey(
+        IndexedFile,
+        on_delete=models.CASCADE,
+        related_name="pii_findings",
+        null=True,
+        blank=True,
+    )
+    page_number = models.PositiveIntegerField()
+    category = models.CharField(max_length=20, choices=Category.choices)
+    matched_text = models.CharField(max_length=255)
+    context = models.TextField(blank=True)
+    # List of [x0, y0, x1, y1] boxes in PDF user-space points (bottom-left origin).
+    rects_json = models.TextField(default="[]", blank=True)
+    is_fine = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["page_number", "id"]
+        constraints = [
+            check_constraint(
+                Q(document__isnull=False, indexed_file__isnull=True)
+                | Q(document__isnull=True, indexed_file__isnull=False),
+                name="pdf_toolkit_pii_finding_exactly_one_parent",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Page {self.page_number}: {self.get_category_display()} ({self.matched_text})"
+
+
 class Table(models.Model):
     """A table in a document. If it isn't `certain`, only where it is and why
     it's uncertain are kept, never its cells."""
@@ -149,14 +308,10 @@ class Table(models.Model):
     last_page = models.PositiveIntegerField()
     certain = models.BooleanField()
     reasons = models.JSONField(default=list, blank=True)
-    # The heading's rows, each a list with one text for every column.
     heading = models.JSONField(default=list, blank=True)
-    # Merged cells, whose text is repeated in every cell they cover. Rows are
-    # counted from 0 at the top of the heading.
     spans = models.JSONField(default=list, blank=True)
 
     class Meta:
-        # Lets Django check the JSON fields without asking the database.
         required_db_features = {"supports_json_field"}
         ordering = ["document", "number"]
         constraints = [
@@ -178,12 +333,9 @@ class TableRow(models.Model):
     number = models.PositiveIntegerField()
     page = models.PositiveIntegerField()
     cells = models.JSONField()
-    # The cells for searching, one on each line, so that nothing matches
-    # across two cells.
     text = models.TextField()
 
     class Meta:
-        # Lets Django check the JSON fields without asking the database.
         required_db_features = {"supports_json_field"}
         ordering = ["table", "number"]
         constraints = [
