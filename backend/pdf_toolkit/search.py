@@ -110,7 +110,9 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
         order.insert(1, "-rank")
 
     pages = list(
-        pages.select_related("document", "indexed_file__content_type").order_by(*order)[:limit]
+        pages.select_related("document__signature_check", "indexed_file__content_type").order_by(
+            *order
+        )[:limit]
     )
 
     objects = _objects_for(pages)
@@ -234,7 +236,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
             table__certain=True,
             text__icontains=query,
         )
-        .select_related("table__document")
+        .select_related("table__document__signature_check")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
         )[:limit]

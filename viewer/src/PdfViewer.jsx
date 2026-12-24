@@ -22,6 +22,7 @@ import {
 import DimFilter from "./DimFilter.jsx";
 import { saveDimPages, useDimPagesChoice, useThemeIsDark } from "./dimPages.js";
 import PdfPage from "./PdfPage.jsx";
+import SignatureBadge from "./SignatureBadge.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
@@ -110,6 +111,8 @@ function Viewer({
   style,
   regionLabel = "Pages",
   fillable = false,
+  // The `signature` object of the document from the API.
+  signature,
 }) {
   // A document handed in, as PdfCompare does, was opened for viewing only.
   // Filling in needs the viewer to open the file itself, so that PDF.js never
@@ -751,6 +754,7 @@ function Viewer({
         dimmed={dimmed}
         onToggleDim={() => saveDimPages(!dimmed)}
       />
+      <SignatureBadge signature={signature} />
       {form && <form.Bar />}
       {formError && (
         <div className="ptk-notice" role="status">

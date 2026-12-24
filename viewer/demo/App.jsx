@@ -419,6 +419,7 @@ export default function App() {
                   initialPage={open.page}
                   onPageChange={(page) => rememberPage(open, page)}
                   fillable={Boolean(open.notice.fillable)}
+                  signature={open.notice.signature}
                 />
               ) : (
                 <p className="demo-empty">
