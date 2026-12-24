@@ -1119,6 +1119,20 @@ describe("PdfViewer", () => {
       getItemSpy.mockRestore();
       vi.unstubAllGlobals();
     });
+
+    it("calls onZoomChange with the fitted scale when Fit page is clicked", async () => {
+      const user = userEvent.setup();
+      const onZoomChange = vi.fn();
+      render(<PdfViewer url="/notice.pdf" initialZoom={1.5} onZoomChange={onZoomChange} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      onZoomChange.mockClear();
+
+      await user.click(screen.getByRole("button", { name: /fit page/i }));
+      expect(onZoomChange).toHaveBeenCalledTimes(1);
+      const fittedScale = onZoomChange.mock.calls[0][0];
+      expect(typeof fittedScale).toBe("number");
+      expect(screen.getByText(`${Math.round(fittedScale * 100)}%`)).toBeInTheDocument();
+    });
   });
 
   describe("Harshit-JR follow-up zoom & initialPage tests", () => {
@@ -1468,6 +1482,25 @@ describe("PdfViewer", () => {
         const gestureChange = new Event("gesturechange", { bubbles: true, cancelable: true });
         scroller.dispatchEvent(gestureChange);
         expect(gestureChange.defaultPrevented).toBe(true);
+      });
+
+      it("steps zoom cleanly when + is pressed after a Ctrl+wheel preview", async () => {
+        const user = userEvent.setup();
+        render(<PdfViewer url="/notice.pdf" initialZoom={1} />);
+        await screen.findByText("100%");
+
+        const scroller = document.querySelector(".ptk-scroll");
+        scroller.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -120,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+
+        await user.click(screen.getByLabelText("Zoom in"));
+        expect(screen.getByText("125%")).toBeInTheDocument();
       });
     });
   });

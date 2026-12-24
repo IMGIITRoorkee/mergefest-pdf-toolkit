@@ -428,6 +428,7 @@ export default function App() {
         </button>
         {compare ? (
           <PdfCompare
+            className="demo-viewer"
             key={compare.id}
             oldUrl={`/${compare.oldFile}`}
             newUrl={`/${compare.newFile}`}

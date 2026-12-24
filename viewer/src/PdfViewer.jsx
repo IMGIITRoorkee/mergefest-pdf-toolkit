@@ -245,6 +245,7 @@ function Viewer({
     }
     fitAlignPage.current = visible;
     setZoom({ origin: scale, scale });
+    onZoomChange?.(scale);
   }
 
   function recordScroll(el) {
