@@ -52,6 +52,8 @@ urlpatterns = [
 
 Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text and a small first-page thumbnail are generated when a PDF is added. After changing the extraction code, run `python manage.py reindex` to rebuild both.
 
+`add_pdfs` dates a notice with the time it's added. For old notices, give the day each was really put up (a day in Roorkee, not in the future), either for the whole run with `--uploaded-on 2025-07-14`, or with `--date-from-name`, which reads it from the start of each file name (`2025-07-14-hostel-fee.pdf`) and skips files without one. Only one of the two can be used at a time. `--dry-run` shows the date each file would get. The PDF's own creation date is never used, because scanner clocks are often wrong and a re-export changes it.
+
 A document's PDF is deleted from storage when the document is deleted, or when its file is replaced, once the database transaction commits and only if no other document uses the same file. Its thumbnail is deleted with it. `python manage.py unused_pdfs` lists PDFs under `pdf_toolkit/` that no document uses, such as ones left behind before this was added, and deletes them with `--delete`. Other files there, like thumbnails, are never listed or deleted. It leaves out files changed in the last hour, which may still be uploading; change that with `--min-age MINUTES`.
 
 | Endpoint | Returns |
@@ -251,11 +253,17 @@ setWorkerSrc(workerSrc);
 | Component | Props |
 | --- | --- |
 | `PdfThumbnail` | `url` (required PDF fallback), `thumbnailUrl` (optional first-page server preview), `page` (default 1), `width` in pixels (default 120), `className`, `label` (accessible label, defaults to `Page <n>`), `decorative` (default false; hides the thumbnail from screen readers) |
-| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1; rounded, and anything that isn't a number opens page 1), `onPageChange(page)`, `initialZoom` (default `"fit-width"`), `onZoomChange(zoom)`, `fillable` (default `false`, see [Filling in forms](#filling-in-forms)), `className`, `style` |
+
 
 `title` shows the notice's title in the toolbar and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
 
 `fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain.
+| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1; rounded, and anything that isn't a number opens page 1), `onPageChange(page)`, `initialZoom` (default `"fit-width"`), `onZoomChange(zoom)`, `theme` (`"auto"`, `"light"` or `"dark"`; default `"auto"`), `dimPages`, `fillable` (default `false`, see [Filling in forms](#filling-in-forms)), `className`, `style` |
+The toolbar's "Dim pages" button (a moon) shows the pages light on dark, for reading at night. It's on by default when the viewer's theme is dark, including `"auto"` on a phone or computer set to dark mode; `dimPages={true}` or `{false}` sets the default yourself. Once the reader presses the button, their choice is remembered in `localStorage` for every viewer on the site and wins over both.
+
+Dimming keeps colours. White paper becomes dark grey (#181818) and black text light grey, and every other colour keeps its hue and is made lighter or darker so it stands out from the page about as much as it did from white paper: red text stays red and readable, links stay blue, and light shading such as zebra rows and pale yellow headers stays visible as a darker tint. Photos and logos (images in the PDF) keep their real colours, and highlight annotations stay highlighted, a little darker so they aren't glaring. A page whose images cover three quarters of it or more is treated as a scan and dimmed like any other page. Logos drawn as shapes rather than images are dimmed like text, keeping their colours.
+
+The browser does the dimming as it paints the page (an SVG filter), so pressing the button never draws the page again, and nothing else changes: thumbnails, downloads, printing and the PDF itself stay as they are. It's tested in Chrome; check Safari and Firefox before relying on it there.
 
 `PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
 
