@@ -810,9 +810,10 @@
    fillable viewer's page box and edges are narrower too, so Download fits,
    with room to spare for a wider font than ours, instead of being scrolled
    out of sight. Where even that's too wide, Previous and Next are left out:
-   the page box still goes to any page. The title takes what's left and is
-   the first thing to shrink; on the narrowest phones there's no room for it
-   (it would show as one letter), so it's left out. */
+   the page box still goes to any page. Without Fill in they fit from 375px,
+   with it from 441px. The title takes what's left and is the first thing to
+   shrink; on the narrowest phones there's no room for it (it would show as
+   one letter), so it's left out. */
 @container ptk-viewer (max-width: 340px) {
   .ptk-toolbar-fillable .ptk-title {
     display: none;
@@ -833,9 +834,22 @@
   }
 }
 
-@container ptk-viewer (max-width: 400px) {
+@container ptk-viewer (max-width: 374px) {
   .ptk-page-controls > .ptk-button {
     display: none;
+  }
+}
+
+/* Just wide enough for Previous and Next without Fill in: the edges and the
+   gap before Download tighten as a fillable toolbar's do, which leaves room
+   for a wider font than ours. */
+@container ptk-viewer (min-width: 375px) and (max-width: 390px) {
+  .ptk-toolbar-compact:not(.ptk-toolbar-fillable) {
+    padding-inline: 2px;
+  }
+
+  .ptk-toolbar-compact:not(.ptk-toolbar-fillable) .ptk-download {
+    margin-left: 0;
   }
 }
 

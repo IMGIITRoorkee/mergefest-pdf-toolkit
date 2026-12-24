@@ -228,7 +228,6 @@ setWorkerSrc(workerSrc);
 
 | Component | Props |
 | --- | --- |
-| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `theme` (`"auto"`, `"light"` or `"dark"`; default `"auto"`), `dimPages`, `className`, `style` |
 | `PdfThumbnail` | `url` (required PDF fallback), `thumbnailUrl` (optional first-page server preview), `page` (default 1), `width` in pixels (default 120), `className`, `label` (accessible label, defaults to `Page <n>`), `decorative` (default false; hides the thumbnail from screen readers) |
 | `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `theme` (`"auto"`, `"light"` or `"dark"`; default `"auto"`), `dimPages`, `fillable` (default `false`, see [Filling in forms](#filling-in-forms)), `className`, `style` |
 

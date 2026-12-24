@@ -168,39 +168,40 @@ test("on a narrow screen the form footer is one short line that still says every
   await expect(clear).toBeFocused();
 });
 
+// Every control's middle is at the same height, none sticks out, and there's
+// room to spare for a font wider than the one used here: past the last
+// control, plus what the title can give up by shrinking.
+async function expectOneRow(page, width) {
+  const toolbar = page.locator(".ptk-viewer .ptk-toolbar");
+  await page.setViewportSize({ width, height: 640 });
+  const { middles, outside, overflow, room } = await toolbar.evaluate((bar) => {
+    const edges = bar.getBoundingClientRect();
+    const shown = [...bar.querySelectorAll("button, a, input")]
+      .map((control) => control.getBoundingClientRect())
+      .filter((box) => box.width > 0 && box.height > 0);
+    const title = bar.querySelector(".ptk-title");
+    const titleStyle = title && getComputedStyle(title);
+    const titleText = title
+      ? title.clientWidth - parseFloat(titleStyle.paddingLeft) - parseFloat(titleStyle.paddingRight)
+      : 0;
+    return {
+      middles: shown.map((box) => Math.round(box.top + box.height / 2)),
+      outside: shown.filter((box) => box.left < edges.left || box.right > edges.right).length,
+      overflow: bar.scrollWidth - bar.clientWidth,
+      room: edges.right - Math.max(...shown.map((box) => box.right)) + Math.max(0, titleText),
+    };
+  });
+  expect(Math.max(...middles) - Math.min(...middles), `${width}px`).toBeLessThanOrEqual(2);
+  expect(outside, `${width}px`).toBe(0);
+  expect(overflow, `${width}px`).toBeLessThanOrEqual(0);
+  expect(room, `${width}px`).toBeGreaterThanOrEqual(12);
+}
+
 test("on a narrow screen the toolbar, with the page box and Fill in, is one row", async ({
   page,
 }) => {
   const toolbar = page.locator(".ptk-viewer .ptk-toolbar");
-  // Every control's middle is at the same height, none sticks out, and there's
-  // room to spare for a font wider than the one used here: past the last
-  // control, plus what the title can give up by shrinking.
-  const oneRow = async (width) => {
-    await page.setViewportSize({ width, height: 640 });
-    const { middles, outside, overflow, room } = await toolbar.evaluate((bar) => {
-      const edges = bar.getBoundingClientRect();
-      const shown = [...bar.querySelectorAll("button, a, input")]
-        .map((control) => control.getBoundingClientRect())
-        .filter((box) => box.width > 0 && box.height > 0);
-      const title = bar.querySelector(".ptk-title");
-      const titleStyle = title && getComputedStyle(title);
-      const titleText = title
-        ? title.clientWidth -
-          parseFloat(titleStyle.paddingLeft) -
-          parseFloat(titleStyle.paddingRight)
-        : 0;
-      return {
-        middles: shown.map((box) => Math.round(box.top + box.height / 2)),
-        outside: shown.filter((box) => box.left < edges.left || box.right > edges.right).length,
-        overflow: bar.scrollWidth - bar.clientWidth,
-        room: edges.right - Math.max(...shown.map((box) => box.right)) + Math.max(0, titleText),
-      };
-    });
-    expect(Math.max(...middles) - Math.min(...middles), `${width}px`).toBeLessThanOrEqual(2);
-    expect(outside, `${width}px`).toBe(0);
-    expect(overflow, `${width}px`).toBeLessThanOrEqual(0);
-    expect(room, `${width}px`).toBeGreaterThanOrEqual(12);
-  };
+  const oneRow = (width) => expectOneRow(page, width);
   // The narrowest phone, and just past each width where the toolbar changes.
   const widths = [320, 341, 381];
 
@@ -228,6 +229,42 @@ test("on a narrow screen the toolbar, with the page box and Fill in, is one row"
       await fillIn.click();
       await expect(fillIn).toHaveAttribute("aria-pressed", "true");
       for (const width of widths) await oneRow(width);
+    }
+  }
+});
+
+test("from 375px an ordinary PDF's toolbar keeps Previous and Next, on one row", async ({
+  page,
+}) => {
+  const toolbar = page.locator(".ptk-viewer .ptk-toolbar");
+  const previous = toolbar.getByRole("button", { name: "Previous page" });
+  const next = toolbar.getByRole("button", { name: "Next page" });
+  // With the demo's own font, then the widest common sans-serif fonts.
+  for (const font of [null, 'Verdana, "DejaVu Sans", sans-serif']) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openNotice(
+      page,
+      samples.find((notice) => !notice.fillable),
+    );
+    const pageBox = toolbar.getByRole("textbox", { name: "Page" });
+    await expect(pageBox).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Fill in" })).toHaveCount(0);
+    if (font) {
+      await page.addStyleTag({
+        content: `.ptk-toolbar, .ptk-toolbar * { font-family: ${font} !important; }`,
+      });
+      await expect(pageBox).toHaveCSS("font-family", font);
+    }
+    // Narrower than that, they're left out: the page box still goes to any page.
+    await page.setViewportSize({ width: 374, height: 640 });
+    await expect(previous).toBeHidden();
+    await expect(next).toBeHidden();
+    // The narrowest width with them, just past 380px (where the toolbar's
+    // gaps widen again), and a common phone.
+    for (const width of [375, 381, 390]) {
+      await expectOneRow(page, width);
+      await expect(previous, `${width}px`).toBeVisible();
+      await expect(next, `${width}px`).toBeVisible();
     }
   }
 });
