@@ -310,6 +310,9 @@ function Viewer({
   );
 
   function handleZoom(next) {
+    clearWheelSession();
+    pinchSession.current = null;
+    setGesturePreview(null);
     if (!activeScale || next === activeScale) return;
     applyZoomAt(next, { stepToOrigin: true, say: true });
   }
