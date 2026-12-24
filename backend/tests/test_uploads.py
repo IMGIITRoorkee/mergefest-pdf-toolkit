@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -6,6 +7,7 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.urls import reverse
+from pypdf import PdfWriter
 
 from pdf_toolkit.models import Document
 
@@ -24,6 +26,21 @@ NO_PAGES = {
     "pages-MIN_NUM_FORMS": "0",
     "pages-MAX_NUM_FORMS": "0",
 }
+
+
+def make_encrypted_pdf(user_password, owner_password="owner"):
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+
+    writer.encrypt(
+        user_password=user_password,
+        owner_password=owner_password,
+        algorithm="RC4-40",
+    )
+
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
 
 
 @pytest.fixture(autouse=True)
@@ -76,6 +93,16 @@ def test_admin_refuses_a_file_that_isnt_a_pdf(admin_client, settings):
     assert media_files(settings) == []
 
 
+def test_admin_refuses_a_corrupted_pdf(admin_client, settings):
+    corrupted_pdf = b"%PDF-1.7\nThis is not a valid PDF document."
+
+    response = add_document(admin_client, "corrupted.pdf", corrupted_pdf)
+
+    assert response.status_code == 200
+    assert Document.objects.count() == 0
+    assert media_files(settings) == []
+
+
 def test_invalid_upload_does_not_schedule_celery_extraction(admin_client, settings, monkeypatch):
     settings.PDF_TOOLKIT_USE_CELERY = True
     schedule = Mock()
@@ -121,3 +148,22 @@ def test_changing_the_limit_needs_no_migration(db, settings):
     settings.PDF_TOOLKIT_MAX_UPLOAD_MB = 2
 
     call_command("makemigrations", "pdf_toolkit", "--check", "--dry-run")
+
+
+def test_admin_refuses_pdf_requiring_opening_password(admin_client, settings):
+    encrypted = make_encrypted_pdf(user_password="secret")
+
+    response = add_document(admin_client, "protected.pdf", encrypted)
+
+    assert response.status_code == 200
+    assert "needs a password to open" in file_errors(response)[0]
+    assert media_files(settings) == []
+
+
+def test_admin_accepts_pdf_with_owner_password_only(admin_client):
+    encrypted = make_encrypted_pdf(user_password="")
+
+    response = add_document(admin_client, "owner-protected.pdf", encrypted)
+
+    assert response.status_code == 302
+    assert Document.objects.count() == 1
