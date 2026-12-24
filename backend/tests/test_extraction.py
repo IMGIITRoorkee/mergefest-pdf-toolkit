@@ -24,7 +24,7 @@ from . import pdfs
 from .conftest import SAMPLES
 
 
-def _install_fake_ocr(monkeypatch, image_to_string):
+def _install_fake_ocr(monkeypatch, image_to_string, languages=("eng",)):
     """Register minimal fake pypdfium2, PIL.Image, and pytesseract modules."""
 
     class FakeTesseractNotFoundError(Exception):
@@ -62,10 +62,18 @@ def _install_fake_ocr(monkeypatch, image_to_string):
             pass
 
     fake_pdfium = SimpleNamespace(PdfDocument=FakePdfDocument)
+
+    def _image_to_string(img, lang=None):
+        try:
+            return image_to_string(img, lang=lang)
+        except TypeError:
+            return image_to_string(img)
+
     fake_pytesseract = SimpleNamespace(
         TesseractNotFoundError=FakeTesseractNotFoundError,
         TesseractError=FakeTesseractError,
-        image_to_string=image_to_string,
+        get_languages=lambda config="": list(languages),
+        image_to_string=_image_to_string,
     )
     fake_pil = SimpleNamespace(Image=FakeImage)
 
@@ -95,7 +103,7 @@ def test_scanned_page_has_no_text_when_ocr_unavailable(monkeypatch):
 def test_scanned_page_falls_back_when_tesseract_missing(monkeypatch):
     not_found_exc = _install_fake_ocr(monkeypatch, lambda _img: None)
 
-    def raise_missing(_img):
+    def raise_missing(_img, **_kw):
         raise not_found_exc("tesseract is not installed")
 
     monkeypatch.setattr(sys.modules["pytesseract"], "image_to_string", raise_missing)
@@ -203,6 +211,11 @@ def test_clean_text_squashes_spaces_and_blank_lines():
     assert clean_text("  Dated:   1 Dec \n\n\n  No.  12  \n") == "Dated: 1 Dec\nNo. 12"
 
 
+def test_clean_text_has_no_nul_characters():
+    """pypdf writes one for a glyph it can't map, and PostgreSQL can't store it."""
+    assert clean_text("संपक\x00 कर\x00।\nRoom\x0012") == "संपक कर ।\nRoom 12"
+
+
 def test_read_title_from_metadata():
     with (SAMPLES / "hostel-fee-spring-2027.pdf").open("rb") as f:
         assert read_title(f) == "Hostel and mess fee for the spring semester"
@@ -305,7 +318,7 @@ def test_page_without_text_records_why(db, monkeypatch):
 def test_tesseract_missing_is_recorded(db, monkeypatch):
     not_found = _install_fake_ocr(monkeypatch, lambda _img: None)
 
-    def raise_missing(_img):
+    def raise_missing(_img, **_kw):
         raise not_found("tesseract is not installed")
 
     monkeypatch.setattr(sys.modules["pytesseract"], "image_to_string", raise_missing)
@@ -402,7 +415,11 @@ def test_which_pages_go_through_ocr(monkeypatch, spec, ocr_runs):
     monkeypatch.setitem(
         sys.modules,
         "pytesseract",
-        SimpleNamespace(TesseractNotFoundError=OSError, image_to_string=lambda _img: "OCR text"),
+        SimpleNamespace(
+            TesseractNotFoundError=OSError,
+            get_languages=lambda config="": ["eng"],
+            image_to_string=lambda _img, **_kw: "OCR text",
+        ),
     )
 
     page = _extract(pdfs.build_pdf([spec])).pages[0]

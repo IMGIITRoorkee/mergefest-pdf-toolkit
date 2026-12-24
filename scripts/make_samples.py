@@ -1,12 +1,14 @@
-"""Regenerate the made-up notices in samples/.
+"""Regenerate the made-up notices and forms in samples/.
 
-    pip install fpdf2 pillow pikepdf
+    pip install fpdf2 pillow pikepdf reportlab
     python scripts/make_samples.py
 
-pikepdf is only used here, to add the structure tags to the tagged sample.
+pikepdf is only used here, to add the structure tags to the tagged sample, to
+finish the two forms and to lock the locked one. reportlab draws the form with
+fields, which fpdf2 can't make.
 
-Everything in these notices is invented. Real notices only go in the test set
-if they were already published to all students (see CONTRIBUTING.md).
+Everything in these notices and forms is invented. Real notices only go in the
+test set if they were already published to all students (see CONTRIBUTING.md).
 
 It also draws the notices described in backend/tests/tables/notices/*.json,
 which are only for measuring table extraction, into backend/tests/tables/pdfs/,
@@ -29,9 +31,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pikepdf
+import pypdfium2 as pdfium
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.rl_accel import fp_str
+from reportlab.pdfgen.canvas import Canvas
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "samples"
@@ -41,6 +47,7 @@ TABLE_PDFS = TABLES / "pdfs"
 WORD_LABELS = TABLES / "word" / "labels.json"
 CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
+FORM_FOOTER = "Sample form for pdf-toolkit. Made up for testing; not a real form."
 
 
 @dataclass
@@ -83,9 +90,10 @@ def expand(rows):
 
 
 class Notice(FPDF):
-    def __init__(self, office):
+    def __init__(self, office, footer_text=FOOTER):
         super().__init__(format="A4")
         self.office = office
+        self.footer_text = footer_text
         self.tables = []
         self.set_margins(22, 20, 22)
         self.set_auto_page_break(True, margin=24)
@@ -104,14 +112,17 @@ class Notice(FPDF):
         )
         self.set_font("Helvetica", "", 11)
         self.cell(0, 6, self.office, align="C", new_x="LMARGIN", new_y="NEXT")
-        self.line(22, self.get_y() + 2, 188, self.get_y() + 2)
+        # Rounded, so portrait pages keep the line they always had (A4 is a
+        # little over 210 mm wide).
+        right = round(self.w) - 22
+        self.line(22, self.get_y() + 2, right, self.get_y() + 2)
         self.ln(8)
 
     def footer(self):
         self.set_y(-16)
         self.set_font("Helvetica", "I", 8)
         self.set_text_color(110)
-        self.cell(0, 5, FOOTER, align="L")
+        self.cell(0, 5, self.footer_text, align="L")
         self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="R")
         self.set_text_color(0)
 
@@ -236,16 +247,19 @@ class Notice(FPDF):
 LABELS = []
 
 
-def save(pdf, name, title, dated, folder=OUT):
+def save(pdf, name, title, dated, folder=OUT, labelled=True):
+    """Writes the notice. It goes in labels.json unless labelled is False, as
+    for the forms, which are for filling in, not for measuring tables."""
     pdf.set_title(title)
     pdf.output(folder / name)
-    LABELS.append(
-        {
-            "file": (folder / name).relative_to(ROOT).as_posix(),
-            "pageCount": pdf.pages_count,
-            "tables": getattr(pdf, "tables", []),
-        }
-    )
+    if labelled:
+        LABELS.append(
+            {
+                "file": (folder / name).relative_to(ROOT).as_posix(),
+                "pageCount": pdf.pages_count,
+                "tables": getattr(pdf, "tables", []),
+            }
+        )
     return {"file": name, "title": title, "date": dated, "pageCount": pdf.pages_count}
 
 
@@ -514,6 +528,126 @@ def scanned_timings():
         "sports-winter-timings-scan.pdf",
         "Winter timings of the swimming pool and gym",
         "2026-12-02",
+    )
+
+
+DEVANAGARI_FONT = ROOT / "viewer" / "assets" / "hindi" / "NotoSansDevanagari-Regular.ttf"
+
+
+def scanned_bilingual_notice():
+    """An image-only bilingual (Hindi + English) scanned notice."""
+    draft = FPDF(format="A4")
+    draft.set_margins(20, 18, 20)
+    draft.set_auto_page_break(False)
+    draft.add_font("Deva", "", str(DEVANAGARI_FONT))
+    draft.set_text_shaping(True)
+    draft.add_page()
+
+    def bilingual_line(hi, en, size, h, align="C"):
+        draft.set_font("Deva", "", size)
+        w_hi = draft.get_string_width(hi)
+        draft.set_font("Helvetica", "", size)
+        w_en = draft.get_string_width(en)
+        if align == "C":
+            x = draft.l_margin + (draft.epw - w_hi - w_en) / 2
+        elif align == "R":
+            x = draft.w - draft.r_margin - w_hi - w_en
+        else:
+            x = draft.l_margin
+        old_margin = draft.c_margin
+        draft.c_margin = 0
+        try:
+            draft.set_x(x)
+            draft.set_font("Deva", "", size)
+            draft.cell(w_hi, h, hi, new_x="RIGHT", new_y="TOP")
+            draft.set_font("Helvetica", "", size)
+            draft.cell(w_en, h, en, new_x="LMARGIN", new_y="NEXT")
+        finally:
+            draft.c_margin = old_margin
+
+    draft.set_font("Deva", "", 15)
+    draft.cell(0, 8, "भारतीय प्रौद्योगिकी संस्थान रुड़की", align="C", new_x="LMARGIN", new_y="NEXT")
+    draft.set_font("Helvetica", "B", 13)
+    draft.cell(
+        0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
+    )
+    bilingual_line("मुख्य वार्डन कार्यालय", " / Office of the Chief Warden", 11, 7)
+    draft.line(20, draft.get_y() + 2, 190, draft.get_y() + 2)
+    draft.ln(7)
+
+    draft.set_font("Helvetica", "", 10)
+    draft.cell(0, 6, "No. CW/MESS/2026/104", new_x="RIGHT")
+    draft.cell(0, 6, "Dated: 8 December 2026", align="R", new_x="LMARGIN", new_y="NEXT")
+    draft.ln(5)
+
+    bilingual_line("सूचना", " / NOTICE", 13, 8)
+    draft.ln(2)
+
+    draft.set_font("Deva", "", 11)
+    hindi_paras = [
+        "समस्त छात्रावास निवासियों को सूचित किया जाता है कि शीतकालीन अवकाश के दौरान "
+        "भोजनालय छूट के लिए आवेदन पोर्टल 10 दिसम्बर 2026 से खुला रहेगा।",
+        "जो विद्यार्थी पाँच दिन या उससे अधिक समय के लिए परिसर से बाहर जा रहे हैं, वे "
+        "प्रस्थान से कम से कम दो दिन पहले छात्रावास कार्यालय में आवेदन जमा करें।",
+        "शीतकालीन अवकाश के समय भोजनालय सुबह 08:00 से 09:30 तथा रात 19:30 से 21:00 बजे तक खुला रहेगा।",
+    ]
+    for para in hindi_paras:
+        draft.multi_cell(0, 7, para, new_x="LMARGIN", new_y="NEXT")
+        draft.ln(2)
+
+    draft.ln(4)
+    draft.set_font("Helvetica", "", 11)
+    english_paras = [
+        "All hostel residents are informed that the mess rebate portal for the winter "
+        "vacation will open on 10 December 2026.",
+        "Students leaving the campus for five days or more must submit their rebate "
+        "application at the bhawan office at least two days before departure.",
+        "During the winter break, the dining hall will serve meals from 08:00 to 09:30 "
+        "and from 19:30 to 21:00.",
+    ]
+    for para in english_paras:
+        draft.multi_cell(0, 6.5, para, new_x="LMARGIN", new_y="NEXT")
+        draft.ln(2)
+
+    draft.ln(8)
+    bilingual_line("मुख्य वार्डन", " / Chief Warden", 11, 7, align="R")
+    draft.set_y(-18)
+    draft.set_font("Helvetica", "I", 8)
+    draft.set_text_color(110)
+    draft.cell(0, 5, FOOTER, align="L")
+
+    # Rasterize the rendered page so the final sample is a genuine scan (image-only PDF).
+    raw_pdf = bytes(draft.output())
+    doc = pdfium.PdfDocument(raw_pdf)
+    try:
+        bitmap = doc[0].render(scale=200 / 72)
+        img = bitmap.to_pil().convert("L")
+        bitmap.close()
+    finally:
+        doc.close()
+
+    rng = random.Random(19)
+    width, height = img.size
+    for _ in range(2500):
+        x, y = rng.randrange(width), rng.randrange(height)
+        img.putpixel((x, y), rng.randrange(120, 200))
+    img = img.rotate(0.6, resample=Image.BICUBIC, fillcolor=255).filter(
+        ImageFilter.GaussianBlur(0.5)
+    )
+
+    scan = io.BytesIO()
+    img.save(scan, format="JPEG", quality=75)
+
+    pdf = FPDF(format="A4")
+    pdf.set_creation_date(CREATED)
+    pdf.set_creator("scripts/make_samples.py")
+    pdf.add_page()
+    pdf.image(scan, x=0, y=0, w=210, h=297)
+    return save(
+        pdf,
+        "hostel-mess-bilingual-scan.pdf",
+        "Mess rebate and winter schedule (bilingual notice)",
+        "2026-12-08",
     )
 
 
@@ -878,6 +1012,376 @@ def tagged_notice():
     return entry
 
 
+# The radio buttons' export values, and the words printed beside them.
+PROGRAMMES = [("UG", "Undergraduate"), ("PG", "Postgraduate"), ("PHD", "PhD")]
+
+# A4 in points, and the notices' 22 mm margin.
+PAGE_W, PAGE_H = A4
+MARGIN = 62.4
+
+
+def form_page(c, page, pages, heading):
+    """The notices' header and footer, drawn with reportlab."""
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 70, "Indian Institute of Technology Roorkee")
+    c.setFont("Helvetica", 11)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 87, "Sports Office")
+    c.line(MARGIN, PAGE_H - 96, PAGE_W - MARGIN, PAGE_H - 96)
+    c.setFont("Helvetica-Bold", 12)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 130, heading.upper())
+    c.setFont("Helvetica-Oblique", 8)
+    c.setFillGray(0.43)
+    c.drawString(MARGIN, 34, FORM_FOOTER)
+    c.drawRightString(PAGE_W - MARGIN, 34, f"Page {page} of {pages}")
+    c.setFillGray(0)
+    c.setFont("Helvetica", 11)
+
+
+def circle_arcs(size, r, arcs=(0, 1, 2, 3), rotated=False):
+    """reportlab's AcroForm.circleArcStream, without its size / 20 scaling.
+
+    reportlab draws a radio button's circles scaled by size / 20, so they're
+    only right at its default size of 20. A 14pt button's come out at 70%, in
+    the lower-left corner, on top of the full-size circle forceBorder draws on
+    the page: readers that show both draw two circles that don't line up. This
+    draws them full size, around the button's centre.
+    """
+    centre = fp_str(size / 2)
+    k = fp_str(0.55231 * r)
+    r = fp_str(r)
+    # Each quarter circle: where it starts, then its Bézier curve.
+    quarters = [
+        (f"{r} 0", f"{r} {k} {k} {r} 0 {r}"),
+        (f"0 {r}", f"-{k} {r} -{r} {k} -{r} 0"),
+        (f"-{r} 0", f"-{r} -{k} -{k} -{r} 0 -{r}"),
+        (f"0 -{r}", f"{k} -{r} {r} -{k} {r} 0"),
+    ]
+    turn = "0.7071 0.7071 -0.7071 0.7071" if rotated else "1 0 0 1"
+    ops = [f"{turn} {centre} {centre} cm"]
+    for quarter, (start, curve) in enumerate(quarters):
+        if quarter in arcs:
+            if len(ops) == 1:
+                ops.append(f"{start} m")
+            ops.append(f"{curve} c")
+    return "\n".join(ops)
+
+
+def fillable_form():
+    """A form with fields, to fill in with the viewer's fillable prop.
+
+    It has text fields (one of several lines), a check box, radio buttons
+    whose export values (UG, PG, PHD) aren't the words beside them, a
+    dropdown, a name field with a widget on both pages, a total worked out by
+    a calculate script, and an /OpenAction script that fills in the date. The
+    viewer never runs the scripts, and a filled-in copy has none.
+
+    Every field has a tooltip (/TU), which is what a screen reader says for it.
+    """
+    name = "sports-kit-loan-form.pdf"
+    title = "Sports kit loan form"
+    c = Canvas(str(OUT / name), pagesize=A4, invariant=1)
+    c.setTitle(title)
+    c.setCreator("scripts/make_samples.py")
+    form = c.acroForm
+    form.circleArcStream = circle_arcs
+    box = {"borderWidth": 1, "forceBorder": True}
+
+    def text(field, tooltip, y, width=300, height=20, flags=""):
+        form.textfield(
+            name=field,
+            tooltip=tooltip,
+            x=200,
+            y=y,
+            width=width,
+            height=height,
+            fontName="Helvetica",
+            fontSize=11,
+            fieldFlags=flags,
+            maxlen=None,
+            **box,
+        )
+
+    def label(words, y):
+        c.drawString(MARGIN, y + 6, words)
+
+    form_page(c, 1, 2, title)
+    c.drawString(
+        MARGIN, 680, "Fill in this form to borrow kit from the Sports Office for up to 7 days."
+    )
+    c.drawString(MARGIN, 664, "Kit is lent for Rs 10 a day, paid when it is returned.")
+
+    label("Name", 620)
+    text("name", "Name", 620)
+    label("Department", 590)
+    text("department", "Department", 590)
+
+    label("Programme", 560)
+    for i, (value, words) in enumerate(PROGRAMMES):
+        x = 200 + i * 110
+        form.radio(
+            name="programme",
+            tooltip=f"Programme: {words}",
+            value=value,
+            selected=False,
+            x=x,
+            y=562,
+            size=14,
+            fieldFlags="noToggleToOff radio",
+            **box,
+        )
+        c.drawString(x + 20, 566, words)
+
+    label("Kit", 530)
+    form.choice(
+        name="kit",
+        tooltip="Kit",
+        value="Football",
+        options=["Badminton racket", "Cricket bat", "Football", "Table tennis bat"],
+        x=200,
+        y=530,
+        width=180,
+        height=20,
+        fontName="Helvetica",
+        fontSize=11,
+        **box,
+    )
+
+    label("Days (1 to 7)", 500)
+    text("days", "Days, 1 to 7", 500, width=60)
+    label("Total fee (Rs)", 470)
+    text("total", "Total fee in rupees, worked out from the days", 470, width=60, flags="readOnly")
+
+    form.checkbox(
+        name="agree",
+        tooltip="I will return the kit within 7 days, as I received it",
+        checked=False,
+        x=MARGIN,
+        y=432,
+        size=14,
+        fieldFlags="",
+        **box,
+    )
+    c.drawString(MARGIN + 22, 435, "I will return the kit within 7 days, as I received it.")
+
+    label("Address while on leave, if any", 390)
+    text("address", "Address while on leave", 330, height=56, flags="multiline")
+    label("Date", 290)
+    text("date", "Date", 290, width=120)
+    c.showPage()
+
+    form_page(c, 2, 2, "Office copy")
+    c.drawString(MARGIN, 680, "Kept at the counter until the kit is returned.")
+    label("Name", 640)
+    text("name-office", "Name", 640)
+    label("Kit returned on", 610)
+    text("returned", "Kit returned on", 610, width=120)
+    c.showPage()
+    c.save()
+
+    with pikepdf.open(OUT / name, allow_overwriting_input=True) as pdf:
+        acroform = pdf.Root.AcroForm
+        fields = {str(field.T): field for field in acroform.Fields}
+
+        # One name field with a widget on each page, as a form that asks for
+        # the name twice would have. Typing on one page fills in both.
+        widgets = [fields.pop("name"), fields.pop("name-office")]
+        parent = pdf.make_indirect(
+            pikepdf.Dictionary(T=pikepdf.String("name"), FT=pikepdf.Name.Tx, Kids=widgets)
+        )
+        for widget in widgets:
+            for key in ("/T", "/FT", "/V", "/Ff"):
+                if key in widget:
+                    del widget[key]
+            widget.Parent = parent
+        fields["name"] = parent
+        acroform.Fields = pikepdf.Array(fields.values())
+
+        # reportlab puts a radio button's tooltip on the group, but each
+        # button needs its own for a screen reader to tell them apart.
+        programme = fields["programme"]
+        programme.TU = pikepdf.String("Programme")
+        for button, (_, words) in zip(programme.Kids, PROGRAMMES, strict=True):
+            button.TU = pikepdf.String(f"Programme: {words}")
+
+        # The total is worked out from the days by a calculate script.
+        total = fields["total"]
+        total.AA = pikepdf.Dictionary(
+            C=pikepdf.Dictionary(
+                S=pikepdf.Name.JavaScript,
+                JS=pikepdf.String('event.value = Number(this.getField("days").value) * 10;'),
+            )
+        )
+        acroform.CO = pikepdf.Array([total])
+
+        # A script that fills in today's date when the file opens.
+        pdf.Root.OpenAction = pikepdf.Dictionary(
+            S=pikepdf.Name.JavaScript,
+            JS=pikepdf.String(
+                'this.getField("date").value = util.printd("dd/mm/yyyy", new Date());'
+            ),
+        )
+        pdf.save(OUT / name, deterministic_id=True)
+    return {"file": name, "title": title, "date": "2026-12-08", "pageCount": 2, "fillable": True}
+
+
+def dotted_line(pdf, x1, y, x2):
+    with pdf.local_context(dash_pattern={"dash": 0.4, "gap": 1.2}, line_width=0.3):
+        pdf.line(x1, y, x2, y)
+
+
+def write_on(pdf, label, width=0):
+    """A label and a dotted line after it to write on, then the next line."""
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(pdf.get_string_width(label) + 2, 9, label)
+    end = pdf.l_margin + width if width else pdf.w - pdf.r_margin
+    dotted_line(pdf, pdf.get_x(), pdf.get_y() + 7, end)
+    pdf.ln(11)
+
+
+def tick_boxes(pdf, label, options):
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(pdf.get_string_width(label) + 6, 9, label)
+    for option in options:
+        pdf.rect(pdf.get_x(), pdf.get_y() + 2.5, 4, 4)
+        pdf.set_x(pdf.get_x() + 6)
+        pdf.cell(pdf.get_string_width(option) + 10, 9, option)
+    pdf.ln(11)
+
+
+def flat_form():
+    """A printed form without fields, to fill in with added text and ticks.
+
+    Page 1 has dotted lines to write on and boxes to tick. Page 2 is landscape.
+    Page 3 is a landscape page stored sideways in a portrait page and turned
+    upright with /Rotate 90, as scanners and some printers save them.
+    """
+    name = "tour-application-flat.pdf"
+    title = "Application for an educational tour"
+    pdf = Notice("Office of the Dean of Students' Welfare", footer_text=FORM_FOOTER)
+    pdf.add_page()
+    pdf.ref_line("DOSW/2026/TOUR/3", "9 December 2026")
+    pdf.heading(title)
+    pdf.para(
+        "Students going on an educational tour in the winter vacation fill in this form and "
+        "hand it in at the office by 23 December 2026. Write in capital letters."
+    )
+    write_on(pdf, "Name of the student")
+    write_on(pdf, "Department")
+    write_on(pdf, "Year of study", width=70)
+    write_on(pdf, "Places to be visited")
+    write_on(pdf, "From (date)", width=70)
+    write_on(pdf, "To (date)", width=70)
+    tick_boxes(pdf, "Travel by", ["Train", "Bus", "Other"])
+    tick_boxes(pdf, "Staying in", ["Guest house", "Hostel", "Other"])
+    pdf.ln(4)
+    write_on(pdf, "Signature of the student", width=120)
+
+    pdf.add_page(orientation="L")
+    pdf.heading("Tour plan")
+    widths = (25, 40, 60, 60, 68)
+    pdf.set_font("Helvetica", "B", 10)
+    for width, words in zip(widths, ("Day", "Date", "From", "To", "Staying at"), strict=True):
+        pdf.cell(width, 8, words, border="B")
+    pdf.ln(12)
+    for day in range(1, 7):
+        x = pdf.l_margin
+        pdf.set_font("Helvetica", "", 10)
+        pdf.cell(widths[0], 8, str(day))
+        x += widths[0]
+        for width in widths[1:]:
+            dotted_line(pdf, x + 2, pdf.get_y() + 7, x + width - 4)
+            x += width
+        pdf.ln(12)
+
+    pdf.add_page(orientation="L")
+    pdf.heading("Undertaking")
+    pdf.para(
+        "I will follow the instructions of the faculty member in charge of the tour, and I "
+        "will not leave the group without permission."
+    )
+    write_on(pdf, "Name of the student", width=200)
+    write_on(pdf, "Signature", width=120)
+    write_on(pdf, "Date", width=80)
+    tick_boxes(pdf, "Parent or guardian informed", ["Yes", "No"])
+
+    entry = save(pdf, name, title, "2026-12-09", labelled=False)
+    store_sideways(OUT / name, page=2)
+    return {**entry, "fillable": True}
+
+
+def store_sideways(path, page):
+    """Stores a landscape page as a portrait page turned with /Rotate 90.
+
+    It shows the same, but the page's own coordinates run up the screen, which
+    is what the viewer has to get right when placing text and ticks on it.
+    """
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        sideways = pdf.pages[page]
+        _, _, width, height = (float(n) for n in sideways.mediabox)
+        # Turn the drawing a quarter turn anticlockwise into a portrait page;
+        # /Rotate 90 turns it back clockwise on screen.
+        sideways.contents_add(
+            pdf.make_stream(f"q 0 1 -1 0 {height:g} 0 cm\n".encode()), prepend=True
+        )
+        sideways.contents_add(pdf.make_stream(b"\nQ"))
+        sideways.mediabox = [0, 0, height, width]
+        sideways.Rotate = 90
+        pdf.save(path, deterministic_id=True)
+
+
+def locked_notice():
+    """A notice locked against editing, as "restrict editing" in Acrobat or
+    "Protect document" in Word saves it: an owner password, no password to
+    open, and AES-256 encryption. It should be read like any other notice.
+
+    The encryption uses a random key, so the file's bytes differ on every run.
+    """
+    pdf = Notice("Office of the Dean of Students' Welfare")
+    pdf.add_page()
+    pdf.ref_line("DOSW/MESS/2026/58", "7 December 2026")
+    pdf.heading("Mess timings during the end semester examinations")
+    pdf.para(
+        "All residents are informed that the bhawan messes will follow the timings below "
+        "from 12 December 2026 to 22 December 2026, so that students with a forenoon "
+        "paper can have breakfast before leaving for the examination hall."
+    )
+    pdf.grid(
+        [
+            ("Meal", "Timing"),
+            ("Breakfast", "07:00 to 09:00"),
+            ("Lunch", "12:30 to 14:15"),
+            ("Evening snacks", "17:30 to 18:15"),
+            ("Dinner", "19:30 to 21:30"),
+        ],
+        (80, 86),
+        label="mess-timings-locked",
+    )
+    pdf.para(
+        "Packed lunch will be given on request to students who have papers in both "
+        "sessions on the same day. The request must reach the mess manager by 20:00 on "
+        "the previous day."
+    )
+    pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
+    entry = save(
+        pdf,
+        "mess-timings-locked.pdf",
+        "Mess timings during the end semester examinations",
+        "2026-12-07",
+    )
+    path = OUT / entry["file"]
+    with pikepdf.open(path, allow_overwriting_input=True) as locked:
+        locked.save(
+            path,
+            encryption=pikepdf.Encryption(
+                owner="not-needed-to-read",
+                user="",
+                R=6,
+                allow=pikepdf.Permissions(modify_other=False, modify_annotation=False),
+            ),
+        )
+    return entry
+
+
 def save_to(pdf, directory, name, title):
     pdf.set_title(title)
     pdf.output(directory / name)
@@ -1024,6 +1528,10 @@ def main():
         scanned_timings(),
         two_column_notice(),
         tagged_notice(),
+        fillable_form(),
+        flat_form(),
+        scanned_bilingual_notice(),
+        locked_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

@@ -2,7 +2,9 @@ import difflib
 import hashlib
 import importlib.util
 import io
+import json
 import logging
+import unicodedata
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -10,14 +12,33 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
+from pypdf.errors import DependencyError
 
-from .models import Document, IndexedFile, Page, Table, TableRow
+from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus, Table, TableRow
+from .pii import scan_pdf_pages
+from .recovery import keep_alive, stuck_filter
 from .tables import extract_tables
 from .thumbnails import make_thumbnail
+from .versions import forget, update_versions
 
 logger = logging.getLogger(__name__)
 
 OCR_DPI = 200
+DEFAULT_OCR_LANGUAGES = "eng"
+
+
+def ocr_languages():
+    """Return the configured Tesseract language codes, e.g. ['eng', 'hin'].
+
+    Reads settings.PDF_TOOLKIT_OCR_LANGUAGES (a '+'-separated string like
+    "eng+hin", or a list/tuple of codes). Defaults to "eng" because many
+    servers only have English Tesseract data installed.
+    """
+    raw = getattr(settings, "PDF_TOOLKIT_OCR_LANGUAGES", DEFAULT_OCR_LANGUAGES)
+    parts = raw.split("+") if isinstance(raw, str) else list(raw)
+    langs = [str(part).strip() for part in parts if str(part).strip()]
+    return langs or [DEFAULT_OCR_LANGUAGES]
+
 
 # When OCR runs on a page that already has some text in the PDF.
 #
@@ -57,6 +78,33 @@ class OcrUnavailable(Exception):
     """OCR can't run on this machine: a package or Tesseract is missing."""
 
 
+class CantDecrypt(Exception):
+    """The PDF is encrypted and can't be opened: it needs a password, or the
+    package that decrypts it is missing."""
+
+
+NEEDS_PASSWORD = "The PDF needs a password to open"
+
+
+def _open(pdf_bytes):
+    """Open a PDF with pypdf, unlocking it if it opens without a password.
+
+    A lot of notices are locked against editing: they have an owner password
+    but no password to open, and are usually encrypted with AES. They are read
+    like any other notice. Raises CantDecrypt if a password is needed.
+    """
+    try:
+        # pypdf tries the empty password itself while opening the file, so an
+        # AES-256 file without the cryptography package fails on this line.
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        opened = not reader.is_encrypted or reader.decrypt("")
+    except DependencyError as exc:
+        raise CantDecrypt(f"Couldn't decrypt the PDF ({exc})") from exc
+    if not opened:
+        raise CantDecrypt(NEEDS_PASSWORD)
+    return reader
+
+
 def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
     """Render and OCR the requested 0-based pages.
 
@@ -74,6 +122,27 @@ def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
         from PIL import Image  # noqa: F401
     except ImportError as exc:
         raise OcrUnavailable("the OCR packages aren't installed") from exc
+    langs = ocr_languages()
+    lang_arg = "+".join(langs)
+    try:
+        installed = set(pytesseract.get_languages(config=""))
+    except pytesseract.TesseractNotFoundError as exc:
+        logger.warning("Tesseract binary not found; skipping OCR.")
+        raise OcrUnavailable("Tesseract isn't installed") from exc
+    except Exception as exc:
+        logger.warning("Could not list installed Tesseract languages: %s", exc)
+        raise OcrUnavailable(f"couldn't check installed OCR languages ({exc})") from exc
+
+    missing_langs = [lang for lang in langs if lang not in installed]
+    if missing_langs:
+        missing_list = ", ".join(missing_langs)
+        installed_list = ", ".join(sorted(installed)) or "none"
+        msg = (
+            f"missing OCR language data for {missing_list} "
+            f"(configured: {lang_arg}; installed: {installed_list})"
+        )
+        logger.warning("%s; skipping OCR.", msg)
+        raise OcrUnavailable(msg)
 
     scale = OCR_DPI / 72
     texts, errors = {}, {}
@@ -95,7 +164,7 @@ def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
                     continue
                 bitmap = page.render(scale=scale)
                 image = bitmap.to_pil()
-                raw_text = pytesseract.image_to_string(image)
+                raw_text = pytesseract.image_to_string(image, lang=lang_arg)
                 texts[index] = clean_text(raw_text or "")
             except pytesseract.TesseractNotFoundError as exc:
                 logger.warning("Tesseract binary not found; skipping OCR.")
@@ -172,20 +241,21 @@ def _normalise(line):
 def _extract(pdf_bytes):
     """Read each page's text on its own, falling back to OCR page by page.
 
-    Raises only if the file can't be opened at all. A page pypdf can't read
-    doesn't affect the others: it goes to OCR like a page without text.
+    Raises only if the file can't be opened at all, or can't be decrypted. A
+    page pypdf can't read doesn't affect the others: it goes to OCR like a page
+    without text.
     """
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    if reader.is_encrypted:
-        # A lot of notices are "protected" with an owner password but open
-        # without one. This raises if a password really is needed.
-        reader.decrypt("")
+    reader = _open(pdf_bytes)
 
     pages = []
     for index in range(len(reader.pages)):
         try:
             text = clean_text(reader.pages[index].extract_text() or "")
         except Exception as exc:
+            if isinstance(exc, DependencyError) and reader.is_encrypted:
+                # AES-128 files unlock without the cryptography package, but
+                # their pages can't be decrypted. That's the whole file, not a scan.
+                raise CantDecrypt(f"Couldn't decrypt the PDF ({exc})") from exc
             logger.warning("Could not read the text of page %s: %s", index + 1, exc)
             reason = str(exc) or exc.__class__.__name__
             pages.append(PageText("", Page.Source.MISSING, f"Couldn't read the page ({reason})"))
@@ -242,6 +312,9 @@ def extract_pages(fileobj):
 
 
 def clean_text(text):
+    # pypdf writes NUL for a glyph it can't map, mostly in Hindi. PostgreSQL
+    # can't store one in text, and it stood where a character was: a space.
+    text = unicodedata.normalize("NFC", text.replace("\x00", " "))
     lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
@@ -249,7 +322,10 @@ def clean_text(text):
 def read_title(fileobj):
     """The title stored in the PDF's metadata, or None."""
     try:
-        metadata = PdfReader(fileobj).metadata
+        reader = PdfReader(fileobj)
+        if reader.is_encrypted:
+            reader.decrypt("")
+        metadata = reader.metadata
     except Exception:
         return None
     title = (metadata.title or "").strip() if metadata else ""
@@ -310,7 +386,13 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
             expected_version is not None and locked.extraction_version != expected_version
         ):
             return False
-        fields = ["index_error", "indexed_at", "extraction_status"]
+        fields = [
+            "index_error",
+            "indexed_at",
+            "extraction_status",
+            "extraction_started_at",
+            "extraction_heartbeat_at",
+        ]
         same_file = (
             pdf_bytes is not None and locked.file_sha256 == hashlib.sha256(pdf_bytes).hexdigest()
         )
@@ -320,16 +402,27 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
             locked.page_count = 0
             locked.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
+            forget(locked)
         locked.index_error = error
-        locked.indexed_at = timezone.now()
+        locked.indexed_at = (
+            None
+            if locked.publish_status in (PublishStatus.PENDING, PublishStatus.NEEDS_REVIEW)
+            else timezone.now()
+        )
+        locked.extraction_started_at = locked.extraction_heartbeat_at = None
         locked.extraction_status = Document.ExtractionStatus.FAILED
+        if not same_file and locked.publish_status in (PublishStatus.PENDING, PublishStatus.CLEAN):
+            locked.publish_status = PublishStatus.NEEDS_REVIEW
+            fields.append("publish_status")
         locked.save(update_fields=fields)
 
     document.page_count = locked.page_count
     document.file_sha256 = locked.file_sha256
     document.index_error = error
     document.indexed_at = locked.indexed_at
+    document.extraction_started_at = document.extraction_heartbeat_at = None
     document.extraction_status = Document.ExtractionStatus.FAILED
+    document.publish_status = locked.publish_status
     return True
 
 
@@ -382,42 +475,48 @@ def index_document(document, expected_version=None):
     aren't in. They are only kept when the same file fails again, e.g. after
     the extraction code changed. Re-indexing on a machine without OCR keeps
     the text OCR found earlier, as long as the file is the same. Tables
-    follow the same rule. When expected_version is given, stale runs abort
-    without overwriting newer uploads.
-    """
-    if expected_version is not None:
-        claimed = Document.objects.filter(
-            pk=document.pk,
-            extraction_version=expected_version,
-            extraction_status=Document.ExtractionStatus.WAITING,
-        ).update(
-            extraction_status=Document.ExtractionStatus.BEING_READ,
-            index_error="",
-        )
-        if not claimed:
-            logger.info(
-                "Skipping already claimed/completed, stale, or deleted document %s "
-                "(expected version %s).",
-                document.pk,
-                expected_version,
-            )
-            return False
+    follow the same rule. Queued attempts must claim a waiting version.
+    Direct calls may also re-read a completed file. Both discard stale
+    results after a replacement.
 
-    thumbnail_version = (
-        expected_version if expected_version is not None else document.extraction_version
+    Last, the document is compared with the others to find older and newer
+    versions of the same notice (see versions.py).
+    """
+    candidates = Document.objects.filter(pk=document.pk)
+    if expected_version is None:
+        expected_version = document.extraction_version
+        candidates = candidates.exclude(extraction_status=Document.ExtractionStatus.BEING_READ)
+    else:
+        candidates = candidates.filter(extraction_status=Document.ExtractionStatus.WAITING)
+
+    started = timezone.now()
+    claimed = candidates.filter(extraction_version=expected_version).update(
+        extraction_status=Document.ExtractionStatus.BEING_READ,
+        extraction_started_at=started,
+        extraction_heartbeat_at=None,
+        index_error="",
     )
+    if not claimed:
+        logger.info(
+            "Skipping claimed, stale or deleted document %s (version %s).",
+            document.pk,
+            expected_version,
+        )
+        return False
 
     def generate_thumbnail():
         try:
-            make_thumbnail(document, expected_version=thumbnail_version)
+            make_thumbnail(document, expected_version=expected_version)
         except Exception:
             logger.exception("Could not generate thumbnail for document %s.", document.pk)
 
     pdf_bytes = None
     try:
-        with document.file.open("rb") as f:
-            pdf_bytes = f.read()
-        result = _extract(pdf_bytes)
+        with keep_alive(document.pk, expected_version):
+            with document.file.open("rb") as f:
+                pdf_bytes = f.read()
+            result = _extract(pdf_bytes)
+            tables = _read_tables(pdf_bytes, document)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
         failed = _record_failure(
@@ -431,12 +530,9 @@ def index_document(document, expected_version=None):
         return False
 
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
-    tables = _read_tables(pdf_bytes, document)
     with transaction.atomic():
         locked = Document.objects.select_for_update().filter(pk=document.pk).first()
-        if locked is None or (
-            expected_version is not None and locked.extraction_version != expected_version
-        ):
+        if locked is None or locked.extraction_version != expected_version:
             logger.info(
                 "Discarding extraction result for stale or deleted document %s (version %s).",
                 document.pk,
@@ -456,15 +552,41 @@ def index_document(document, expected_version=None):
             )
             for number, page in enumerate(result.pages, start=1)
         )
-        # Tables that couldn't be read now are kept only if they're from this file.
-        if tables is not None:
+        detected = scan_pdf_pages(pdf_bytes, result.pages)
+        locked.pii_findings.all().delete()
+        if detected:
+            PiiFinding.objects.bulk_create(
+                PiiFinding(
+                    document=locked,
+                    page_number=item.page_number,
+                    category=item.category,
+                    matched_text=item.matched_text,
+                    context=item.context,
+                    rects_json=json.dumps(item.rects),
+                )
+                for item in detected
+            )
+            if locked.publish_status != PublishStatus.APPROVED:
+                locked.publish_status = PublishStatus.NEEDS_REVIEW
+        elif locked.publish_status != PublishStatus.REDACTED:
+            locked.publish_status = PublishStatus.CLEAN
+
+        if locked.publish_status == PublishStatus.NEEDS_REVIEW:
+            locked.pages.all().delete()
+            locked.tables.all().delete()
+        elif tables is not None:
             _store_tables(locked, tables)
         elif locked.file_sha256 != sha256:
             locked.tables.all().delete()
         locked.page_count = len(result.pages)
         locked.file_sha256 = sha256
         locked.index_error = ""
-        locked.indexed_at = timezone.now()
+        locked.indexed_at = (
+            None
+            if locked.publish_status in (PublishStatus.PENDING, PublishStatus.NEEDS_REVIEW)
+            else timezone.now()
+        )
+        locked.extraction_started_at = locked.extraction_heartbeat_at = None
         locked.extraction_status = Document.ExtractionStatus.DONE
         locked.save(
             update_fields=[
@@ -473,6 +595,9 @@ def index_document(document, expected_version=None):
                 "index_error",
                 "indexed_at",
                 "extraction_status",
+                "publish_status",
+                "extraction_started_at",
+                "extraction_heartbeat_at",
             ]
         )
 
@@ -480,31 +605,59 @@ def index_document(document, expected_version=None):
     document.file_sha256 = locked.file_sha256
     document.index_error = ""
     document.indexed_at = locked.indexed_at
+    document.extraction_started_at = document.extraction_heartbeat_at = None
     document.extraction_status = Document.ExtractionStatus.DONE
+    document.publish_status = locked.publish_status
     generate_thumbnail()
+    update_versions(document)
     return True
 
 
-def schedule_extraction(document):
-    """Bump extraction_version and run extraction either via Celery or inline."""
+SKIPPED = object()
+
+
+def schedule_extraction(document, *, stuck_only=False, replacement=False):
+    """Return SKIPPED for an active or superseded job, None for a queued
+    task or the inline result. Only a replacement may supersede a live read.
+    """
     from .tasks import index_document_task
 
     celery_enabled = use_celery()
 
-    Document.objects.filter(pk=document.pk).update(
-        extraction_version=models.F("extraction_version") + 1,
+    # Recheck both the lease and version in the UPDATE. A heartbeat, a
+    # concurrent recovery, or an upload can win after the command's SELECT.
+    candidates = Document.objects.filter(
+        pk=document.pk, extraction_version=document.extraction_version
+    )
+    if stuck_only:
+        candidates = candidates.filter(stuck_filter())
+    elif not replacement:
+        candidates = candidates.filter(
+            ~models.Q(extraction_status=Document.ExtractionStatus.BEING_READ)
+            | models.Q(extraction_started_at__isnull=True)
+            | stuck_filter()
+        )
+    version = document.extraction_version + 1
+    updated = candidates.update(
+        extraction_version=version,
         extraction_status=Document.ExtractionStatus.WAITING,
+        extraction_started_at=None,
+        extraction_heartbeat_at=None,
         index_error="",
     )
-    document.refresh_from_db(fields=["extraction_version", "extraction_status", "index_error"])
+    if not updated:
+        return SKIPPED
 
+    document.extraction_version = version
+    document.extraction_status = Document.ExtractionStatus.WAITING
+    document.extraction_started_at = document.extraction_heartbeat_at = None
+    document.index_error = ""
     if celery_enabled:
         doc_id = document.pk
-        version = document.extraction_version
         transaction.on_commit(lambda: index_document_task.delay(doc_id, version))
         return None
 
-    return index_document(document, expected_version=document.extraction_version)
+    return index_document(document, expected_version=version)
 
 
 def index_object(obj, registration, *, force=False):
@@ -586,11 +739,20 @@ def _index_object(obj, registration, force):
     else:
         indexed.index_error = ""
 
+    detected = scan_pdf_pages(pdf_bytes, pages) if (pdf_bytes is not None and pages) else []
+    if indexed.index_error:
+        indexed.publish_status = PublishStatus.NEEDS_REVIEW
+    elif detected:
+        indexed.publish_status = PublishStatus.NEEDS_REVIEW
+    else:
+        indexed.publish_status = PublishStatus.CLEAN
+
     with transaction.atomic():
         indexed.page_count = len(pages)
         indexed.indexed_at = timezone.now()
         indexed.save()
         indexed.pages.all().delete()
+        indexed.pii_findings.all().delete()
         Page.objects.bulk_create(
             Page(
                 indexed_file=indexed,
@@ -601,6 +763,18 @@ def _index_object(obj, registration, force):
             )
             for number, page in enumerate(pages, start=1)
         )
+        if detected:
+            PiiFinding.objects.bulk_create(
+                PiiFinding(
+                    indexed_file=indexed,
+                    page_number=item.page_number,
+                    category=item.category,
+                    matched_text=item.matched_text,
+                    context=item.context,
+                    rects_json=json.dumps(item.rects),
+                )
+                for item in detected
+            )
     return indexed
 
 

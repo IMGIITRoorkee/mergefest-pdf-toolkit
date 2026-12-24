@@ -17,12 +17,14 @@ import {
   zoomIn,
   zoomOut,
   zoomStep,
+  wholePage,
 } from "./layout.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
+import useForm from "./useForm.js";
 import usePageSizes from "./usePageSizes.js";
 
 // Used before the viewer has been measured, e.g. in tests.
@@ -98,9 +100,18 @@ function Viewer({
   className,
   style,
   regionLabel = "Pages",
+  fillable = false,
 }) {
-  const ownDocument = useDocument(externalDocument ? null : url);
+  // A document handed in, as PdfCompare does, was opened for viewing only.
+  // Filling in needs the viewer to open the file itself, so that PDF.js never
+  // evaluates code from it (see pdfjs.js), so such a document isn't filled in.
+  const canFill = Boolean(fillable) && !externalDocument;
+  const ownDocument = useDocument(externalDocument ? null : url, canFill);
   const { pdf, error, progress, retry } = externalDocument || ownDocument;
+  const { form, error: formError, retry: retryForm } = useForm(pdf, canFill, url);
+  // An XFA-only form has no fields PDF.js can fill in, so it's shown as it is.
+  const fillableForm = form && !form.xfaOnly ? form : undefined;
+  const formPending = canFill && pdf && !form && !formError;
   const pageSizes = usePageSizes(pdf);
   const shownTitle = useDocumentTitle(pdf, title);
   const viewerRef = useRef(null);
@@ -117,8 +128,8 @@ function Viewer({
   const [page, setPage] = useState(1);
   const [gesturePreview, setGesturePreview] = useState(null);
   const pageRef = useRef(1);
-  const firstPage = useRef(initialPage);
-  const alignInitialPage = useRef(initialPage > 1);
+  const firstPage = useRef(wholePage(initialPage));
+  const alignInitialPage = useRef(wholePage(initialPage) > 1);
   // Set by Fit page: the page to bring to the top once the new layout is drawn.
   const fitAlignPage = useRef(null);
   const committed = useRef(null);
@@ -190,7 +201,7 @@ function Viewer({
     alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
-    const target = Math.min(Math.max(number, 1), layout.length);
+    const target = Math.min(Math.max(wholePage(number), 1), layout.length);
     if (say) announce(`Page ${target} of ${layout.length}`);
     el.scrollTop = layout[target - 1].top - PAGE_GAP;
     if (committed.current) {
@@ -482,14 +493,28 @@ function Viewer({
     };
   }, [activeScale, applyZoomAt, cancelPinchSession, clearWheelSession]);
 
+  // Clicking the pages lets the keyboard shortcuts work. A click on something
+  // in a page that took focus itself, like a form field or added text, keeps
+  // it there, so what's typed next goes in it.
+  function focusPages(event) {
+    const scroller = event.currentTarget;
+    const focused = document.activeElement;
+    if (focused && focused !== scroller && scroller.contains(focused)) return;
+    scroller.focus();
+  }
+
   function handleKeyDown(event) {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
+    // Something in a page used the key already: an arrow key moving added
+    // text or a tick in Fill in mode, say.
+    if (event.defaultPrevented) return;
     const target = event.target;
 
-    // Ignore keyboard input from editable elements.
+    // Ignore keyboard input from editable elements: form fields, the text
+    // boxes Fill in adds, and anything contenteditable.
     if (
       target instanceof Element &&
-      target.closest("input, textarea, select, [contenteditable='true']")
+      target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
     ) {
       return;
     }
@@ -615,7 +640,7 @@ function Viewer({
     );
   } else if (progress) {
     content = <DownloadProgress progress={progress} />;
-  } else if (layout.length === 0) {
+  } else if (layout.length === 0 || formPending) {
     content = <div className="ptk-message">Loading…</div>;
   } else {
     const loaded = textWindow(nearby, layout.length, focusedPage);
@@ -656,6 +681,7 @@ function Viewer({
               width={box.width}
               height={box.height}
               scale={displayScale}
+              layoutScale={activeScale}
               visible={isVisible}
               textVisible={hasText}
               placeholder={hasText ? null : isEdge ? "button" : "plain"}
@@ -664,6 +690,7 @@ function Viewer({
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
+              form={fillableForm}
             />
           );
         })}
@@ -688,6 +715,9 @@ function Viewer({
         pageCount={layout.length}
         scale={displayScale}
         downloadUrl={url}
+        formButtons={
+          fillableForm && ((props) => <fillableForm.ToolbarButtons url={url} {...props} />)
+        }
         fullscreen={fullscreen}
         canFullscreen={canFullscreen}
         fileName={fileName}
@@ -699,11 +729,19 @@ function Viewer({
         onFitPage={handleFitPage}
         onToggleFullscreen={toggleFullscreen}
       />
-
+      {form && <form.Bar />}
+      {formError && (
+        <div className="ptk-notice" role="status">
+          <span>The form fields couldn&apos;t be loaded, so this PDF can only be read here.</span>
+          <button type="button" className="ptk-notice-button" onClick={retryForm}>
+            Try again
+          </button>
+        </div>
+      )}
       <div
         className={gesturePreview?.active ? "ptk-scroll ptk-scroll-pinching" : "ptk-scroll"}
         ref={scrollRef}
-        onClick={(event) => event.currentTarget.focus()}
+        onClick={focusPages}
         onKeyDown={handleKeyDown}
         onScroll={(event) => recordScroll(event.currentTarget)}
         onPointerDown={handlePointerDown}
@@ -718,6 +756,7 @@ function Viewer({
       >
         {content}
       </div>
+      {fillableForm && <fillableForm.Footer />}
       <div className="ptk-visually-hidden" role="status">
         {announcement.text}
         {/* Alternating this makes a repeat of the same words a change. */}

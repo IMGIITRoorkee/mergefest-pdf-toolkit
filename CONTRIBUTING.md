@@ -61,6 +61,15 @@ Then install Tesseract OCR for your OS:
 - **macOS (Homebrew):** `brew install tesseract`
 - **Windows:** `winget install --id=UB-Mannheim.TesseractOCR -e` (or run the [UB-Mannheim Tesseract installer](https://github.com/UB-Mannheim/tesseract/wiki)), and make sure `C:\Program Files\Tesseract-OCR` is on your `PATH`.
 
+To also OCR Hindi (and bilingual English + Hindi) scans, install the Hindi language data (`hin.traineddata`):
+
+- **Linux (Ubuntu / Debian):** `sudo apt install tesseract-ocr-hin`
+- **Linux (Fedora / RHEL):** `sudo dnf install tesseract-langpack-hin`
+- **macOS (Homebrew):** `brew install tesseract-lang`
+- **Windows:** In the UB-Mannheim installer, expand **Additional language data (download)** and select **Hindi**; or download `hin.traineddata` from [`tesseract-ocr/tessdata_fast`](https://github.com/tesseract-ocr/tessdata_fast) into `C:\Program Files\Tesseract-OCR\tessdata\` (or a folder pointed to by `TESSDATA_PREFIX`).
+
+Check `tesseract --list-langs` (it should list `eng` and `hin`), then set `PDF_TOOLKIT_OCR_LANGUAGES = "eng+hin"` in your Django settings (the default is `"eng"` so servers with only English installed keep working). If a configured language isn't installed, `add_pdfs` and the admin report the missing language instead of silently falling back to English.
+
 Open a new terminal and check `tesseract --version`. If you already added scanned PDFs before setting up OCR, run `python manage.py reindex` to extract their text. Without Tesseract installed, everything still works normally and scanned pages simply stay blank.
 
 OCR runs on a page with no text, on a page pypdf can't read, and on a page with a little text (under 200 characters, such as a "Digitally signed by" stamp or a page number) that pictures cover at least half of, i.e. a scan. A short notice with a logo keeps its text as it is. When OCR runs on a page that had some text, every line of that text is kept and none is stored twice.
@@ -80,6 +89,21 @@ pytest tests/test_table_accuracy.py -s
 
 The test fails if the numbers drop, if something that isn't a table is read as one, or if a wrong table is marked certain. If they improve, raise the numbers at the top of the file.
 Run `python manage.py reindex` to update documents you already added.
+
+#### Duplicate and revised notices
+
+After changing `pdf_toolkit/versions.py`, see how many duplicates and revisions are found in the labelled notices in `tests/versions/`:
+
+```sh
+# in backend/, with the venv active
+pytest tests/test_version_accuracy.py -s
+python ../scripts/score_versions.py       # the same for other thresholds
+python ../scripts/benchmark_versions.py   # the time to add a document to 50,000
+```
+
+The test fails if a notice that is still valid would be hidden, or if fewer duplicates or revisions are found. If more are found, raise the numbers at the top of the file. The threshold is chosen on the families marked `"tune": true` in `manifest.json`, and the others show whether it holds on notices it wasn't chosen on, so don't tune on those.
+
+`scripts/make_versions.py` writes the notices, and `texts.json` with the text read from each, so the tests use real OCR output without needing Tesseract. Running it again needs Tesseract, a font with Devanagari and Chromium (see the top of the file), and other versions of those can change the scans' text and with it the numbers.
 
 Activate the venv again whenever you open a new terminal in `backend/`.
 Your prompt shows `(.venv)` when it's active.
