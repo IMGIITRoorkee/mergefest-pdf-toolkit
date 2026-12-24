@@ -135,6 +135,8 @@ describe("PdfViewer", () => {
       expect(pdf.pages[7].render).not.toHaveBeenCalled();
 
       link.focus();
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveFocus();
       await user.keyboard("{Enter}");
 
       await findPage("Page 8 of 12");
@@ -148,6 +150,93 @@ describe("PdfViewer", () => {
       const layout = layoutPages(Array(12).fill(PAGE), 1);
 
       expect(document.querySelector(".ptk-scroll").scrollTop).toBe(layout[7].top - PAGE_GAP + 200);
+    });
+    it("keeps keyboard focus on a link when zooming", async () => {
+      const user = userEvent.setup();
+
+      pdf = fakePdf([{ ...PAGE, annotations: [websiteLink] }]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      const link = await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      link.focus();
+      expect(link).toHaveFocus();
+
+      await user.keyboard("+");
+
+      expect(screen.getByText("125%")).toBeInTheDocument();
+      expect(link).toHaveFocus();
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveStyle({
+        left: "12.5px",
+        top: "100px",
+        width: "125px",
+        height: "25px",
+      });
+
+      await user.keyboard("+");
+
+      expect(screen.getByText("150%")).toBeInTheDocument();
+      expect(link).toHaveFocus();
+
+      await user.keyboard("-");
+
+      expect(screen.getByText("125%")).toBeInTheDocument();
+      expect(link).toHaveFocus();
+
+      expect(
+        screen.getByRole("link", {
+          name: "Open https://example.com/",
+        }),
+      ).toBe(link);
+    });
+
+    it("keeps keyboard focus on a link when resizing", async () => {
+      pdf = fakePdf([{ ...PAGE, annotations: [websiteLink] }]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      const link = await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      const scroller = document.querySelector(".ptk-scroll");
+
+      Object.defineProperty(scroller, "clientWidth", {
+        value: 624,
+        configurable: true,
+      });
+
+      fireEvent(window, new Event("resize"));
+
+      await waitFor(() => {
+        expect(link).toHaveStyle({ width: "100px" });
+      });
+
+      link.focus();
+      expect(link).toHaveFocus();
+
+      Object.defineProperty(scroller, "clientWidth", {
+        value: 324,
+        configurable: true,
+      });
+
+      fireEvent(window, new Event("resize"));
+
+      await waitFor(() => {
+        expect(link).toHaveStyle({ width: "50px" });
+        expect(link).toHaveFocus();
+        expect(link).toBeInTheDocument();
+
+        expect(
+          screen.getByRole("link", {
+            name: "Open https://example.com/",
+          }),
+        ).toBe(link);
+      });
     });
 
     it("keeps links aligned when zooming", async () => {

@@ -100,11 +100,7 @@ function PdfPage({
   const [linkData, setLinkData] = useState(null);
 
   const links =
-    textVisible &&
-    !decorative &&
-    linkData?.pdf === pdf &&
-    linkData?.number === number &&
-    linkData?.scale === layoutScale
+    textVisible && !decorative && linkData?.pdf === pdf && linkData?.number === number
       ? linkData.links
       : [];
   // With a fillable form: the check box and radio button drawings the page
@@ -388,7 +384,7 @@ function PdfPage({
         );
 
         const viewport = page.getViewport({
-          scale: layoutScale,
+          scale: 1,
         });
 
         const resolvedLinks = await Promise.all(
@@ -405,7 +401,6 @@ function PdfPage({
           setLinkData({
             pdf,
             number,
-            scale: layoutScale,
             links: resolvedLinks,
           });
         }
@@ -420,7 +415,7 @@ function PdfPage({
     return () => {
       cancelled = true;
     };
-  }, [pdf, number, decorative, textVisible, layoutScale]);
+  }, [pdf, number, decorative, textVisible]);
 
   if (decorative) {
     return (
@@ -497,6 +492,12 @@ function PdfPage({
       <div className="ptk-link-layer">
         {links.map((link) => {
           const url = safeLinkUrl(link.url);
+          const position = {
+            left: link.position.left * layoutScale,
+            top: link.position.top * layoutScale,
+            width: link.position.width * layoutScale,
+            height: link.position.height * layoutScale,
+          };
 
           if (!url) {
             if (!link.destination || !onGoToDestination) return null;
@@ -507,7 +508,7 @@ function PdfPage({
                 className="ptk-pdf-link"
                 href="#"
                 aria-label={`Go to page ${link.destination.pageNumber}`}
-                style={link.position}
+                style={position}
                 draggable={false}
                 onClick={(event) => {
                   event.preventDefault();
@@ -525,7 +526,7 @@ function PdfPage({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open ${url}`}
-              style={link.position}
+              style={position}
               draggable={false}
             />
           );
