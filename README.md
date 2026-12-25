@@ -65,7 +65,9 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), and up to 20 table rows with a cell containing the whole query: `{"query", "results": [{"document", "page", "snippet", "olderVersions", "replaced"}], "replacedMatches", "tableRows": [{"document", "page", "columns", "cells"}]}`. Documents replaced by a newer version are left out unless you add `all=1` (see "Duplicate and revised notices"). Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), with the best 3 pages of each notice before any others (see below), and up to 20 table rows with a cell containing the whole query: `{"query", "results": [{"document", "page", "snippet", "olderVersions", "replaced", "matchingPages"}], "replacedMatches", "tableRows": [{"document", "page", "columns", "cells"}]}`. Documents replaced by a newer version are left out unless you add `all=1` (see "Duplicate and revised notices"). Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+
+Each result is one page, and there are up to 20. So that one long notice can't fill them all, the best 3 pages of every matching notice come first, and any room left goes to the notices' other pages; both parts are in the order above. Within a notice, pages with every word in their own text come before pages that matched only through the title. `matchingPages` is how many pages of that notice match in total, after the date, visibility and replaced-version filters, so a client can say "and 27 more pages".
 
 A search with more than 10 different words returns `400` with an `error`; a word typed twice counts once.
 
@@ -180,12 +182,12 @@ A signature never shows that a notice is genuine, only who signed the file and w
 | `scan` | Scanned copy · the signature can't be checked |
 | `damaged` | Couldn't check this signature |
 
-With several signatures, `state` is the most serious of them and `signatures` lists each. A file with no signature and no such stamp has `"signature": null`.
+With several signatures, `state` is the most serious of them and `signatures` lists each. `listed` is `false` when a signer isn't one of `PDF_TOOLKIT_EXPECTED_SIGNERS`, and the badge says so whatever the state. A file with no signature and no such stamp has `"signature": null`.
 
 | Setting | Default | |
 |---|---|---|
 | `PDF_TOOLKIT_TRUSTED_ROOTS` | the CCA India roots in [`pdf_toolkit/trust/`](backend/pdf_toolkit/trust/README.md) | Certificate files or folders to trust instead |
-| `PDF_TOOLKIT_EXPECTED_SIGNERS` | `()` (any) | Signer names or organisations this site expects. Others show as `unlisted` |
+| `PDF_TOOLKIT_EXPECTED_SIGNERS` | `()` (any) | Signer names or organisations this site expects. Others have `"listed": false`, and show as `unlisted` if nothing else is wrong |
 | `PDF_TOOLKIT_CHECK_REVOCATION` | `True` | Whether to ask the issuer if a certificate was cancelled. This needs outbound HTTP, and takes at most 5 seconds a file. Without Celery that time is part of the upload |
 
 Run `check_signatures` again after changing any of these. It doesn't read the text again. A certificate that expires stays good for a file first checked while it was valid; the result then shows as `unchecked`, because cancellation isn't looked up for a past date. Signatures on the PDFs of registered app models aren't checked yet.
@@ -256,7 +258,8 @@ In search results, a registered object looks like this:
     "date": "2026-12-01T10:00:00+00:00"
   },
   "page": 2,
-  "snippet": "..."
+  "snippet": "...",
+  "matchingPages": 1
 }
 ```
 

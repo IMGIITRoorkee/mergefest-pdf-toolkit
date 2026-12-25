@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import io
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -106,10 +107,36 @@ def _validate(signature, roots, moment=None, fetch_seconds=None):
 
     async def run():
         context = ValidationContext(**options)
-        check = async_validate_pdf_signature(signature, context)
-        return await asyncio.wait_for(check, fetch_seconds)
+        return await async_validate_pdf_signature(signature, context)
 
-    return asyncio.run(run())
+    if fetch_seconds is None:
+        return asyncio.run(run())
+    return _within(fetch_seconds, lambda: asyncio.run(run()))
+
+
+def _within(seconds, work):
+    """The result of `work`, or TimeoutError once `seconds` have passed.
+
+    A request's own timeout starts again with every byte, so a server that sends its
+    reply slowly can hold it far longer. The thread it runs in is left to finish.
+    """
+    outcome = []
+
+    def run():
+        try:
+            outcome.append((True, work()))
+        except Exception as exc:
+            outcome.append((False, exc))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if not outcome:
+        raise TimeoutError(f"took more than {seconds:.1f} seconds")
+    succeeded, value = outcome[0]
+    if not succeeded:
+        raise value
+    return value
 
 
 def _names(certificate):
@@ -130,6 +157,8 @@ def _check_one(signature, roots, first_checked, deadline):
     certificate = signature.signer_cert
     name, organization = _names(certificate)
     status = _validate(signature, roots)
+    expected = _expected_signers()
+    listed = not expected or organization.casefold() in expected or name.casefold() in expected
 
     signed_at, time_source = first_checked, "first checked"
     stamp = status.timestamp_validity
@@ -138,6 +167,7 @@ def _check_one(signature, roots, first_checked, deadline):
     result = {
         "signer": name,
         "organization": organization,
+        "listed": listed,
         "signedAt": signed_at.isoformat(),
         "timeSource": time_source,
     }
@@ -179,8 +209,6 @@ def _check_one(signature, roots, first_checked, deadline):
 
     if level > ModificationLevel.LTA_UPDATES:
         return {**result, "state": "updated"}
-    expected = _expected_signers()
-    listed = not expected or organization.casefold() in expected or name.casefold() in expected
     return {**result, "state": "verified" if listed else "unlisted"}
 
 
@@ -282,6 +310,8 @@ def signature_json(document):
     return {
         "state": check.state,
         "signer": worst.get("signer", ""),
+        # False if any signer isn't expected, whichever state is shown.
+        "listed": all(s.get("listed", True) for s in signatures),
         "signatures": signatures,
         "checkedAt": check.checked_at.isoformat(),
     }

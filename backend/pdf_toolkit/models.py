@@ -364,5 +364,8 @@ class SignatureCheck(models.Model):
     state = models.CharField(max_length=16, blank=True)
     signatures = models.JSONField(default=list)
 
+    class Meta:
+        required_db_features = {"supports_json_field"}
+
     def __str__(self):
         return f"{self.document}: {self.state or 'unsigned'}"

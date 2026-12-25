@@ -27,6 +27,10 @@ export function signatureText({ state, signer }) {
   return SIGNED[state]?.(signer || "an unnamed signer") ?? UNSIGNED[state] ?? null;
 }
 
+// `unlisted` says it already. Every other state has to say it too.
+const unlistedNote = ({ state, listed }, note) =>
+  listed === false && state !== "unlisted" ? note : null;
+
 const date = (iso) =>
   new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -36,13 +40,17 @@ function detail(item) {
     (item.timeSource === "timestamp"
       ? `Signed on ${date(item.signedAt)}`
       : `First checked on ${date(item.signedAt)}`);
-  return [signatureText(item), item.organization, when].filter(Boolean).join(" · ");
+  const note = unlistedNote(item, "not on this site's list");
+  return [signatureText(item), item.organization, note, when].filter(Boolean).join(" · ");
 }
 
 /** The `signature` object of a document from the API, or nothing. */
 export default function SignatureBadge({ signature }) {
-  const text = signature && signatureText(signature);
-  if (!text) return null;
+  const title = signature && signatureText(signature);
+  if (!title) return null;
+  const who = signature.signatures?.length > 1 ? "a signer isn't" : "signer not";
+  const note = unlistedNote(signature, `${who} on this site's list`);
+  const text = note ? `${title} · ${note}` : title;
   const className = WARNINGS.has(signature.state)
     ? "ptk-signature ptk-signature-warning"
     : "ptk-signature";

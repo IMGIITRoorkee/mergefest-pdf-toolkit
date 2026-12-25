@@ -3,6 +3,7 @@
 import datetime as dt
 import io
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from asn1crypto import keys as asn1_keys
@@ -10,10 +11,10 @@ from asn1crypto import x509 as asn1_x509
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
-from pyhanko.sign import signers
+from pyhanko.sign import signers, timestamps
 from pyhanko_certvalidator.registry import SimpleCertificateStore
 
 DAY = dt.timedelta(days=1)
@@ -42,7 +43,7 @@ class Authority:
         self.revoked = []
         self.crl_url = None
 
-    def _build(self, subject, public_key, *, ca, expires=30 * DAY):
+    def _build(self, subject, public_key, *, ca, expires=30 * DAY, timestamping=False):
         builder = (
             x509.CertificateBuilder()
             .subject_name(subject)
@@ -67,6 +68,9 @@ class Authority:
                 True,
             )
         )
+        if timestamping:
+            usage = x509.ExtendedKeyUsage([ExtendedKeyUsageOID.TIME_STAMPING])
+            builder = builder.add_extension(usage, True)
         if not ca and self.crl_url:
             point = x509.DistributionPoint(
                 [x509.UniformResourceIdentifier(self.crl_url)], None, None, None
@@ -92,6 +96,21 @@ class Authority:
         signer.serial_number = certificate.serial_number
         return signer
 
+    def timestamper(self, moment):
+        """A time-stamping service under this root that says it is `moment`."""
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        certificate = self._build(
+            _name("Test Clock", "Test PKI"), key.public_key(), ca=False, timestamping=True
+        )
+        private = key.private_bytes(
+            serialization.Encoding.DER,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        return timestamps.DummyTimeStamper(
+            _asn1(certificate), asn1_keys.PrivateKeyInfo.load(private), fixed_dt=moment
+        )
+
     def pem(self):
         return self.certificate.public_bytes(serialization.Encoding.PEM)
 
@@ -112,7 +131,7 @@ class Authority:
         crl = builder.sign(self.key, hashes.SHA256())
         return crl.public_bytes(serialization.Encoding.DER)
 
-    def serve_crl(self):
+    def serve_crl(self, byte_delay=0, limit=None):
         """Serve the list on this machine, and point later signers at it."""
         authority = self
 
@@ -123,7 +142,13 @@ class Authority:
                 self.send_header("Content-Type", "application/pkix-crl")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if not byte_delay:
+                    self.wfile.write(body)
+                    return
+                for byte in body[:limit]:
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(byte_delay)
 
             def log_message(self, *args):
                 pass
@@ -138,10 +163,11 @@ def _asn1(certificate):
     return asn1_x509.Certificate.load(certificate.public_bytes(serialization.Encoding.DER))
 
 
-def sign(pdf_bytes, signer, field="Signature1"):
+def sign(pdf_bytes, signer, field="Signature1", timestamper=None):
     writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes), strict=False)
     metadata = signers.PdfSignatureMetadata(field_name=field)
-    return signers.sign_pdf(writer, metadata, signer=signer).getvalue()
+    out = signers.sign_pdf(writer, metadata, signer=signer, timestamper=timestamper)
+    return out.getvalue()
 
 
 def change_page(pdf_bytes):

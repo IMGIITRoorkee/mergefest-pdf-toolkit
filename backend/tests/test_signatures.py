@@ -1,4 +1,5 @@
 import datetime as dt
+import time
 
 import pytest
 from django.core.files.base import ContentFile
@@ -10,6 +11,7 @@ pytest.importorskip("pyhanko")
 
 from pdf_toolkit.extraction import index_document  # noqa: E402
 from pdf_toolkit.models import Document, SignatureCheck  # noqa: E402
+from pdf_toolkit.signatures import signature_json  # noqa: E402
 from tests.pdfs import ScanPage, TextPage, build_pdf  # noqa: E402
 from tests.signing import DAY, Authority, change_page, sign  # noqa: E402
 
@@ -59,6 +61,47 @@ def test_a_valid_signature(authority):
 def test_expected_signers(settings, authority, expected, result):
     settings.PDF_TOOLKIT_EXPECTED_SIGNERS = expected
     assert state(sign(NOTICE, authority.signer())) == result
+
+
+def test_an_unlisted_signer_is_still_told_apart_when_revocation_is_off(settings, authority):
+    settings.PDF_TOOLKIT_EXPECTED_SIGNERS = ["Another"]
+    settings.PDF_TOOLKIT_CHECK_REVOCATION = False
+    check = upload(sign(NOTICE, authority.signer())).signature_check
+    assert check.state == "unchecked"
+    assert check.signatures[0]["listed"] is False
+    assert signature_json(check.document)["listed"] is False
+
+
+def test_an_unlisted_signer_is_still_told_apart_after_a_later_signature(settings, authority):
+    settings.PDF_TOOLKIT_EXPECTED_SIGNERS = ["Ravi Rao"]
+    signed = sign(NOTICE, authority.signer())
+    both = sign(signed, authority.signer("Ravi Rao"), field="Signature2")
+    document = upload(both)
+    assert document.signature_check.state == "updated"
+    assert signature_json(document)["listed"] is False
+
+
+def test_a_slow_revocation_server_cannot_hold_up_the_upload(monkeypatch, settings):
+    other = Authority()
+    server = other.serve_crl(byte_delay=0.2, limit=30)  # about 6 seconds of trickling
+    pdf_bytes = sign(NOTICE, other.signer())
+    monkeypatch.setattr("pdf_toolkit.signatures._load_roots", lambda: [_root(other)])
+    monkeypatch.setattr("pdf_toolkit.signatures.REVOCATION_SECONDS", 1)
+    started = time.monotonic()
+    assert state(pdf_bytes) == "unchecked"
+    assert time.monotonic() - started < 4
+    server.shutdown()
+
+
+@pytest.mark.parametrize(
+    "stamped_days_ago, result", [(5, "unchecked"), (0, "expired")], ids=["before", "after"]
+)
+def test_an_expired_certificate_with_a_trusted_timestamp(authority, stamped_days_ago, result):
+    signer = authority.signer(expires=-DAY)
+    stamper = authority.timestamper(timezone.now() - stamped_days_ago * DAY)
+    check = upload(sign(NOTICE, signer, timestamper=stamper)).signature_check
+    assert check.signatures[0]["timeSource"] == "timestamp"
+    assert check.state == result
 
 
 def test_changed_after_signing(authority):

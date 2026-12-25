@@ -41,6 +41,11 @@ describe("SignatureBadge", () => {
     expect(screen.getByRole("listitem")).toHaveTextContent(/Test Institute · Signed on/);
   });
 
+  it.each(["unchecked", "updated"])("says the signer is not on the list when %s", (state) => {
+    render(<SignatureBadge signature={signature(state, { listed: false })} />);
+    expect(screen.getByRole("group")).toHaveTextContent("signer not on this site's list");
+  });
+
   it("says a typed stamp proves nothing", () => {
     render(<SignatureBadge signature={{ state: "stamp", signer: "", signatures: [] }} />);
     expect(screen.getByText(/alone proves nothing/)).toBeInTheDocument();
