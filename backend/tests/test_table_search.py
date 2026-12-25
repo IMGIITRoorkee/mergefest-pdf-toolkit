@@ -195,10 +195,10 @@ def test_uncertain_tables_are_not_searched(client, db):
 def test_search_does_not_query_for_every_row(client, db, django_assert_max_num_queries):
     for _ in range(5):
         add_rows([["Slot D3", ""], ["Slot D3", ""]])
-    # The pages, the rows, and the replaced documents that match. PostgreSQL asks
-    # fixed questions on top: which words are stop words, and which words matched,
-    # for the snippets. None of it depends on the number of rows.
-    queries = 7 if connection.vendor == "postgresql" else 3
+    # These are fixed queries, independent of the number of matching rows.
+    # Two ContentType lookups and one Important Dates prefetch are also needed.
+    # PostgreSQL asks two additional fixed questions for search ranking and snippets.
+    queries = 8 if connection.vendor == "postgresql" else 5
     with django_assert_max_num_queries(queries):
         client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"})
 

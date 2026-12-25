@@ -1,0 +1,49 @@
+ACADEMIC AFFAIRS OFFICE
+INDIAN INSTITUTE OF TECHNOLOGY, ROORKEE
+Roorkee - 247667, Haridwar (Uttarakhand), India
+Website: www.iitr.ac.in
+
+No. AAO/MISC-16/9096
+
+Date: October 30, 2025
+
+**NOTIFICATION**
+
+The institute has received multiple queries for clarification regarding the CGPA to Percentage conversion and Division criteria applicable to students admitted before and after academic session 2024-25 for purposes related to training and placement as well as for employment and requirement of external recruiting agencies with reference to Notification No. Acd./5840/UG-15 dated Sept. 06, 2017 (Item No. 69.7 / 69th Senate) and Notification No. Acd./6687/Senate-101 dated Jul. 13, 2024 (Item No. 101.9 / 101st Senate). In this regard the following may be used for above mentioned purposes:
+
+### Conversion of CGPA to Percentage
+
+**1. Formula applicable to students admitted from academic session 2015–16 till 2023–24:**
+
+| CGPA | Equivalent percentage of marks |
+|---|---|
+| 4.00 ≤ CGPA ≤ 9.00 | 10 × CGPA + 5.00 |
+| CGPA > 9.00 | 95.00 |
+
+**2. Formula applicable to students admitted from academic session 2024–25 onwards:**
+
+| CGPA | Equivalent percentage of marks |
+|---|---|
+| CGPA | CGPA × 10 |
+
+### Award of Division
+
+**1. Division applicable to students admitted from academic session 2015–16 till 2023–24:**
+
+| CGPA | Division |
+|---|---|
+| 6.500 ≤ CGPA ≤ 8.499 | First Class |
+| CGPA ≥ 8.500 | First Class with Distinction |
+
+**2. Division applicable to students admitted from academic session 2024–25 onwards:**
+
+| CGPA | Division |
+|---|---|
+| 6.000 ≤ CGPA ≤ 8.499 | First Class |
+| CGPA ≥ 8.500 | First Class with Distinction |
+
+Assistant Registrar (Evaluation)
+
+**Circulated through:**
+
+1. Channel i / Institute Website.

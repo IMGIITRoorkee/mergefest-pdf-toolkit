@@ -212,6 +212,40 @@ class IndexedFile(models.Model):
         return f"{self.content_type.app_label}.{self.content_type.model} {self.object_id}"
 
 
+class ImportantDate(models.Model):
+    class DateType(models.TextChoices):
+        DEADLINE = "deadline", "Deadline"
+        REGISTRATION = "registration", "Registration"
+        EXAMINATION = "examination", "Examination"
+        EVENT = "event", "Event"
+        OTHER = "other", "Other"
+
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.CASCADE,
+        related_name="important_dates",
+    )
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    has_time = models.BooleanField(default=False)
+    label = models.TextField(blank=True)
+    page_number = models.PositiveIntegerField()
+    source_text = models.TextField(blank=True)
+    date_type = models.CharField(
+        max_length=16,
+        choices=DateType.choices,
+        default=DateType.OTHER,
+    )
+
+    class Meta:
+        ordering = ["start_date", "start_time", "id"]
+
+    def __str__(self):
+        return f"{self.document.title}: {self.start_date}"
+
+
 class Page(models.Model):
     class Source(models.TextChoices):
         PDF = "pdf", "From the PDF"

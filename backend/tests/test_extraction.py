@@ -11,7 +11,11 @@ from pypdf import PdfReader, PdfWriter
 
 from pdf_toolkit.extraction import (
     _extract,
+    _group_positioned_lines,
     _merge,
+    _positioned_text,
+    _reconstruct_numbered_table_rows,
+    _reconstruct_table_rows,
     clean_text,
     extract_pages,
     index_document,
@@ -92,6 +96,204 @@ def test_extracts_each_page():
     assert "END SEMESTER EXAMINATION SCHEDULE" in pages[0]
     assert "Make-up examinations" not in pages[0]
     assert "MAKE-UP EXAMINATIONS" in pages[1]
+
+
+def test_extracts_table_rows_in_readable_order():
+    pdf_bytes = pdfs.build_pdf(
+        [
+            pdfs.PositionedTextPage(
+                [
+                    # First column: descriptions
+                    (72, 700, 12, "Registration"),
+                    (72, 680, 12, "End Term Examination"),
+                    # Second column: dates
+                    (350, 700, 12, "14.07.2026 - 15.07.2026"),
+                    (350, 680, 12, "10.09.2026 - 16.09.2026"),
+                ]
+            )
+        ]
+    )
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    layout_text = reader.pages[0].extract_text(extraction_mode="layout")
+
+    rows = layout_text.splitlines()
+
+    registration_row = next(row for row in rows if "Registration" in row)
+    examination_row = next(row for row in rows if "End Term Examination" in row)
+
+    assert "14.07.2026 - 15.07.2026" in registration_row
+    assert "10.09.2026 - 16.09.2026" in examination_row
+
+
+def test_extracts_wrapped_table_rows():
+    pdf_bytes = pdfs.build_pdf(
+        [
+            pdfs.PositionedTextPage(
+                [
+                    # First row: description wraps onto two lines
+                    (72, 700, 12, "Registration for"),
+                    (72, 684, 12, "Autumn Semester"),
+                    (350, 700, 12, "14.07.2026 - 15.07.2026"),
+                    # Second row
+                    (72, 650, 12, "End Term Examination"),
+                    (350, 650, 12, "10.09.2026 - 16.09.2026"),
+                ]
+            )
+        ]
+    )
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    layout_text = reader.pages[0].extract_text(extraction_mode="layout")
+    rows = layout_text.splitlines()
+
+    registration_rows = [
+        row for row in rows if "Registration for" in row or "Autumn Semester" in row
+    ]
+    examination_row = next(row for row in rows if "End Term Examination" in row)
+
+    assert any("14.07.2026 - 15.07.2026" in row for row in registration_rows)
+    assert "10.09.2026 - 16.09.2026" in examination_row
+
+
+def test_extracts_multiple_date_columns_without_mixing_rows():
+    pdf_bytes = pdfs.build_pdf(
+        [
+            pdfs.PositionedTextPage(
+                [
+                    # Description column
+                    (72, 700, 12, "Last Date of Teaching"),
+                    (72, 680, 12, "End Term Examination"),
+                    # First semester date column
+                    (300, 700, 12, "08.09.2026"),
+                    (300, 680, 12, "10.09.2026 - 16.09.2026"),
+                    # Second semester date column
+                    (450, 700, 12, "11.11.2026"),
+                    (450, 680, 12, "13.11.2026 - 24.11.2026"),
+                ]
+            )
+        ]
+    )
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    layout_text = reader.pages[0].extract_text(extraction_mode="layout")
+    rows = layout_text.splitlines()
+
+    teaching_row = next(row for row in rows if "Last Date of Teaching" in row)
+    examination_row = next(row for row in rows if "End Term Examination" in row)
+
+    assert "08.09.2026" in teaching_row
+    assert "11.11.2026" in teaching_row
+    assert "10.09.2026 - 16.09.2026" in examination_row
+    assert "13.11.2026 - 24.11.2026" in examination_row
+
+
+def test_extracts_text_with_pdf_coordinates():
+    pdf_bytes = pdfs.build_pdf(
+        [
+            pdfs.PositionedTextPage(
+                [
+                    (72, 700, 12, "Registration"),
+                    (350, 700, 12, "14.07.2026 - 15.07.2026"),
+                    (72, 680, 12, "End Term Examination"),
+                ]
+            )
+        ]
+    )
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    fragments = _positioned_text(reader.pages[0])
+
+    registration = next(fragment for fragment in fragments if "Registration" in fragment[2])
+    date = next(fragment for fragment in fragments if "14.07.2026" in fragment[2])
+    examination = next(fragment for fragment in fragments if "End Term Examination" in fragment[2])
+
+    assert registration[0] == pytest.approx(72, abs=1)
+    assert registration[1] == pytest.approx(700, abs=1)
+
+    assert date[0] == pytest.approx(350, abs=1)
+    assert date[1] == pytest.approx(700, abs=1)
+
+    assert examination[0] == pytest.approx(72, abs=1)
+    assert examination[1] == pytest.approx(680, abs=1)
+
+
+def test_positioned_text_preserves_multiple_table_columns():
+    pdf_bytes = pdfs.build_pdf(
+        [
+            pdfs.PositionedTextPage(
+                [
+                    (72, 700, 12, "Last Date of Teaching"),
+                    (72, 680, 12, "End Term Examination"),
+                    (300, 700, 12, "08.09.2026"),
+                    (300, 680, 12, "10.09.2026 - 16.09.2026"),
+                    (450, 700, 12, "11.11.2026"),
+                    (450, 680, 12, "13.11.2026 - 24.11.2026"),
+                ]
+            )
+        ]
+    )
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    fragments = _positioned_text(reader.pages[0])
+
+    teaching_dates = [
+        fragment
+        for fragment in fragments
+        if fragment[0] >= 300 and fragment[1] == pytest.approx(700, abs=1)
+    ]
+    examination_dates = [
+        fragment
+        for fragment in fragments
+        if fragment[0] >= 300 and fragment[1] == pytest.approx(680, abs=1)
+    ]
+
+    assert len(teaching_dates) == 2
+    assert len(examination_dates) == 2
+
+    assert any("08.09.2026" in item[2] for item in teaching_dates)
+    assert any("11.11.2026" in item[2] for item in teaching_dates)
+
+    assert any("10.09.2026 - 16.09.2026" in item[2] for item in examination_dates)
+    assert any("13.11.2026 - 24.11.2026" in item[2] for item in examination_dates)
+
+
+def test_positioned_text_preserves_wrapped_descriptions():
+    pdf_bytes = pdfs.build_pdf(
+        [
+            pdfs.PositionedTextPage(
+                [
+                    (72, 700, 12, "Registration for"),
+                    (72, 684, 12, "Autumn Semester"),
+                    (350, 700, 12, "14.07.2026 - 15.07.2026"),
+                    (72, 650, 12, "End Term Examination"),
+                    (350, 650, 12, "10.09.2026 - 16.09.2026"),
+                ]
+            )
+        ]
+    )
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    fragments = _positioned_text(reader.pages[0])
+
+    registration_fragments = [
+        fragment
+        for fragment in fragments
+        if "Registration for" in fragment[2] or "Autumn Semester" in fragment[2]
+    ]
+
+    assert len(registration_fragments) == 2
+    assert any(
+        "Registration for" in fragment[2] and fragment[1] == pytest.approx(700, abs=1)
+        for fragment in registration_fragments
+    )
+    assert any(
+        "Autumn Semester" in fragment[2] and fragment[1] == pytest.approx(684, abs=1)
+        for fragment in registration_fragments
+    )
+
+    assert any("14.07.2026 - 15.07.2026" in fragment[2] for fragment in fragments)
+    assert any("10.09.2026 - 16.09.2026" in fragment[2] for fragment in fragments)
 
 
 def test_scanned_page_has_no_text_when_ocr_unavailable(monkeypatch):
@@ -481,3 +683,120 @@ def test_unchanged_scan_still_keeps_ocr_text_without_ocr(add_sample, monkeypatch
     assert index_document(document) is True
 
     assert [hit.document for hit in search_pages("swimming pool")] == [document]
+
+
+def test_group_positioned_lines_groups_fragments_on_same_line():
+    fragments = [
+        (350, 700, "14.07.2026"),
+        (72, 700, "Registration"),
+        (180, 701, "for Autumn Semester"),
+    ]
+
+    lines = _group_positioned_lines(fragments)
+
+    assert len(lines) == 1
+    assert [item[2] for item in lines[0]] == [
+        "Registration",
+        "for Autumn Semester",
+        "14.07.2026",
+    ]
+
+
+def test_group_positioned_lines_keeps_separate_lines():
+    fragments = [
+        (72, 650, "End Term Examination"),
+        (350, 700, "14.07.2026"),
+        (72, 700, "Registration"),
+        (350, 650, "10.09.2026"),
+    ]
+
+    lines = _group_positioned_lines(fragments)
+
+    assert len(lines) == 2
+
+    assert [item[2] for item in lines[0]] == [
+        "Registration",
+        "14.07.2026",
+    ]
+
+    assert [item[2] for item in lines[1]] == [
+        "End Term Examination",
+        "10.09.2026",
+    ]
+
+
+def test_group_positioned_lines_respects_y_tolerance():
+    fragments = [
+        (72, 700, "Registration"),
+        (350, 697.5, "14.07.2026"),
+        (72, 680, "Examination"),
+        (350, 680, "10.09.2026"),
+    ]
+
+    lines = _group_positioned_lines(fragments, y_tolerance=3.0)
+
+    assert len(lines) == 2
+
+    assert [item[2] for item in lines[0]] == [
+        "Registration",
+        "14.07.2026",
+    ]
+
+    assert [item[2] for item in lines[1]] == [
+        "Examination",
+        "10.09.2026",
+    ]
+
+
+def test_reconstruct_table_rows_groups_wrapped_lines():
+    fragments = [
+        (85, 700, "Registration for"),
+        (350, 700, "14.07.2026"),
+        (85, 684, "Autumn Semester"),
+        (350, 684, "15.07.2026"),
+        (85, 650, "End Term Examination"),
+        (350, 650, "10.09.2026"),
+    ]
+
+    rows = _reconstruct_table_rows(fragments)
+
+    assert len(rows) == 2
+
+    first_row_text = [item[2] for line in rows[0] for item in line]
+    second_row_text = [item[2] for line in rows[1] for item in line]
+
+    assert "Registration for" in first_row_text
+    assert "Autumn Semester" in first_row_text
+    assert "14.07.2026" in first_row_text
+    assert "15.07.2026" in first_row_text
+
+    assert "End Term Examination" in second_row_text
+    assert "10.09.2026" in second_row_text
+
+
+def test_reconstruct_numbered_table_rows_groups_wrapped_content():
+    fragments = [
+        (85, 700, "Registration for"),
+        (350, 700, "14.07.2026"),
+        (49, 687, "1."),
+        (85, 684, "Autumn Semester"),
+        (350, 684, "15.07.2026"),
+        (49, 662, "2."),
+        (85, 666, "End Term Examination"),
+        (350, 666, "10.09.2026"),
+    ]
+
+    rows = _reconstruct_numbered_table_rows(fragments)
+
+    assert len(rows) == 2
+
+    first_row = [item[2] for line in rows[0] for item in line]
+    second_row = [item[2] for line in rows[1] for item in line]
+
+    assert "Registration for" in first_row
+    assert "Autumn Semester" in first_row
+    assert "14.07.2026" in first_row
+    assert "15.07.2026" in first_row
+
+    assert "End Term Examination" in second_row
+    assert "10.09.2026" in second_row

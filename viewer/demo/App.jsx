@@ -50,6 +50,7 @@ export default function App() {
   const [searchable, setSearchable] = useState(false);
   const [open, setOpen] = useState(null);
   const [compare, setCompare] = useState(null);
+  const [showImportantDates, setShowImportantDates] = useState(false);
   const [pickOld, setPickOld] = useState("");
   const [pickNew, setPickNew] = useState("");
   const [query, setQuery] = useState("");
@@ -63,6 +64,22 @@ export default function App() {
   const latestSearch = useRef(0);
   // Only matters on narrow screens, where the list and the viewer take turns.
   const [viewing, setViewing] = useState(hasNoticeHash);
+
+  useEffect(() => {
+    if (!showImportantDates) return;
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setShowImportantDates(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showImportantDates]);
 
   useEffect(() => {
     loadNotices().then((loaded) => {
@@ -391,9 +408,82 @@ export default function App() {
       </aside>
 
       <main className="demo-main">
-        <button type="button" className="demo-link demo-back" onClick={backToList}>
-          ← Back
-        </button>
+        <div className="demo-toolbar">
+          <button type="button" className="demo-link demo-back" onClick={backToList}>
+            ← Back
+          </button>
+          {searchable && open && !compare && open.notice.dates?.length > 0 && (
+            <button
+              type="button"
+              className="demo-important-dates-button demo-important-dates-mobile"
+              onClick={() => setShowImportantDates(true)}
+            >
+              Important Dates
+            </button>
+          )}
+        </div>
+
+        {showImportantDates && searchable && open && !compare && (
+          <div
+            className="demo-important-dates-overlay"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                setShowImportantDates(false);
+              }
+            }}
+          >
+            <section
+              className="demo-important-dates-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="demo-important-dates-title"
+            >
+              <header>
+                <h2 id="demo-important-dates-title">Important Dates</h2>
+                <div className="demo-important-dates-actions">
+                  <a
+                    className="demo-calendar-button"
+                    href={`/api/pdf/documents/${encodeURIComponent(open.notice.id)}/calendar/`}
+                    download
+                  >
+                    Add to calendar
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Close important dates"
+                    onClick={() => setShowImportantDates(false)}
+                  >
+                    ×
+                  </button>
+                </div>
+              </header>
+
+              <ul>
+                {open.notice.dates.map((item, index) => (
+                  <li key={`${item.startDate}-${item.pageNumber}-${index}`}>
+                    <div>
+                      <strong>{item.label || item.dateType || "Important date"}</strong>
+                      <span>
+                        {formatDate(item.startDate)}
+                        {item.endDate && item.endDate !== item.startDate
+                          ? ` – ${formatDate(item.endDate)}`
+                          : ""}
+                      </span>
+                      {item.startTime && (
+                        <span>
+                          {item.startTime}
+                          {item.endTime ? ` – ${item.endTime}` : ""}
+                        </span>
+                      )}
+                      <span>Page {item.pageNumber}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+
         {compare ? (
           <PdfCompare
             key={compare.id}
@@ -429,6 +519,17 @@ export default function App() {
                   initialPage={open.page}
                   onPageChange={(page) => rememberPage(open, page)}
                   fillable={Boolean(open.notice.fillable)}
+                  leadingAction={
+                    searchable && open && !compare && open.notice.dates?.length > 0 ? (
+                      <button
+                        type="button"
+                        className="demo-important-dates-button demo-important-dates-desktop"
+                        onClick={() => setShowImportantDates(true)}
+                      >
+                        Important Dates
+                      </button>
+                    ) : null
+                  }
                 />
               ) : (
                 <p className="demo-empty">

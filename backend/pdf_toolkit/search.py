@@ -336,6 +336,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
             text__icontains=query,
         )
         .select_related("table__document")
+        .prefetch_related("table__document__important_dates")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
         )[:limit]

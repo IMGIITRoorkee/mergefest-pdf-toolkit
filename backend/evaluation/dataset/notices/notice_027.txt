@@ -1,0 +1,107 @@
+ACADEMIC AFFAIRS OFFICE
+INDIAN INSTITUTE OF TECHNOLOGY ROORKEE
+Roorkee - 247667
+
+No. Acad./1149/Senate-110
+
+Dated: November 16, 2026
+
+**NOTIFICATION**
+
+**Subject: Introduction of 'AI Use Disclosure Form' for academic records (Item No. 110.5)**
+
+The Senate, in its 110th meeting held on 03.09.2026, approved the "AI Use Disclosure Form" to be filled by the students for academic records. Further, students are to be asked during the SRC / defence about the extent of AI usage in their research work.
+
+The approved 'AI Use Disclosure Form' is attached as Appendix-A.
+
+Assistant Registrar (IT Systems & Admission)
+
+**Copy to:**
+
+1. Chairman, Senate & Director
+2. Head of all Departments/Centres/School
+3. All faculty
+4. Dean, Academic Affairs
+5. ADoAA (IT Systems & Admission) / (Curriculum) / Evaluation
+6. Deputy Registrar, Academic Affairs Office
+7. Assistant Registrar (Curriculum) / (Evaluation)
+8. Meeting Section
+9. Channel i / Academic webpage / Student notices
+
+---
+
+**APPENDIX-A**
+
+# STUDENT AI USE DISCLOSURE FORM
+
+**Artificial Intelligence Usage Declaration — Academic / Research Work**
+
+This form must be completed and submitted alongside any research work, assignment, or project where Artificial Intelligence (AI) tools were used in any capacity. Incomplete disclosure may result in academic integrity review as per institute's policy.
+
+### SECTION A: STUDENT INFORMATION
+
+Full Name: ______________________________
+
+Enrolment No.: ____________________
+Department: ____________________
+
+Programme: ____________________
+Semester / Year: ____________________
+
+Supervisor / Guide Name: ______________________________
+
+Title of Research / Assignment / Project: ______________________________
+
+Date: ______________________________
+
+### SECTION B: NATURE OF AI USE
+
+How was AI used in your work? (Check all that apply)
+
+**Research & Content**
+
+- Literature review / Background research
+- Idea generation / Brainstorming
+- Summarising research papers or articles
+
+**Writing & Language**
+
+- Drafting or writing portions of text
+- Editing or proofreading
+- Translation of Language
+
+**Technical & Analytical**
+
+- Data collection or analysis
+- Generating code
+- Statistical interpretation or modelling
+- Creating figures, diagrams, or images
+- Mathematical Proofs or Algorithms
+
+**Other**
+
+- Other — describe below
+
+Description: ______________________________
+
+### SECTION C: DECLARATION & SIGNATURES
+
+I hereby declare that:
+
+1. The information provided in this form is accurate and complete to the best of my knowledge.
+2. All AI-generated or AI-assisted content has been appropriately reviewed, modified as appropriate, verified, and acknowledged.
+3. The use of AI tools complies with the institute's AI Use Policy and academic integrity guidelines.
+4. I take full intellectual responsibility for the final submitted work.
+5. I understand that false or incomplete disclosure may constitute academic misconduct.
+
+**Student Signature**
+
+Name: ____________________
+
+Enrollment no.: ____________________
+
+Signature: ____________________
+
+Date: ____________________
+
+This form is part of the Institute's AI Usage Policy Framework. Retain a copy for your records.

@@ -90,6 +90,7 @@ export default function Toolbar({
   // With a fillable viewer, the form's Fill in and Download buttons, which
   // take the place of the plain download link.
   formButtons,
+  leadingAction,
   fullscreen,
   canFullscreen,
   fileName,
@@ -159,6 +160,7 @@ export default function Toolbar({
       )}
 
       <div className="ptk-toolbar-group ptk-zoom-controls">
+        {leadingAction}
         <button
           type="button"
           className="ptk-button"
