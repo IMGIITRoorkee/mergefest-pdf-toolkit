@@ -119,6 +119,11 @@ export default function App() {
   function rememberPage(selection, page) {
     if (selection.navigation !== navigation.current || window.location.hash !== activeHash.current)
       return;
+    setOpen((previous) =>
+      previous && previous.notice.id === selection.notice.id && previous.page !== page
+        ? { ...previous, page }
+        : previous,
+    );
     const hash = noticeHash(selection.notice, page);
     if (hash === activeHash.current) return;
     // Keep the current link shareable without adding a Back entry per page scrolled.
@@ -412,11 +417,12 @@ export default function App() {
             <div className="demo-viewer">
               {open ? (
                 <PdfViewer
-                  key={open.navigation}
+                  key={open.notice.id}
                   url={open.notice.fileUrl}
                   title={open.notice.title}
                   fileName={open.notice.title}
                   initialPage={open.page}
+                  page={open.page}
                   onPageChange={(page) => rememberPage(open, page)}
                   fillable={Boolean(open.notice.fillable)}
                 />
