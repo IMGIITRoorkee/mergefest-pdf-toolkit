@@ -571,9 +571,8 @@ def index_document(document, expected_version=None):
             )
             if not same_file or locked.publish_status != PublishStatus.APPROVED:
                 locked.publish_status = PublishStatus.NEEDS_REVIEW
-        elif not same_file or locked.publish_status not in (
-            PublishStatus.APPROVED,
-            PublishStatus.REDACTED,
+        elif locked.publish_status != PublishStatus.REDACTED and (
+            not same_file or locked.publish_status != PublishStatus.APPROVED
         ):
             locked.publish_status = PublishStatus.CLEAN
 

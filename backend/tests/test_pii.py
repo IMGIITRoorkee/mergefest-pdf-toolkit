@@ -407,6 +407,39 @@ class TestWorkflowAdminSearchAndMigration:
         assert client.get(reverse("pdf_toolkit:document-file", args=[doc.pk])).status_code == 404
         assert search_pages("Coordinator") == []
 
+    def test_redact_and_publish_with_celery_stays_redacted(
+        self, settings, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        dirty_pdf = _build_pdf_with_pages(["Hostel Notice\nStudent Mobile: 9876543210"])
+        doc = Document.objects.create(
+            title="Notice",
+            file=ContentFile(dirty_pdf, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.NEEDS_REVIEW
+
+        queued = []
+        settings.PDF_TOOLKIT_USE_CELERY = True
+        monkeypatch.setattr("pdf_toolkit.extraction.use_celery", lambda: True)
+        monkeypatch.setattr(
+            "pdf_toolkit.tasks.index_document_task.delay",
+            lambda doc_id, version: queued.append((doc_id, version)),
+            raising=False,
+        )
+        with django_capture_on_commit_callbacks(execute=True):
+            status = redact_and_publish_document(doc)
+
+        assert status == PublishStatus.REDACTED
+        assert len(queued) == 1
+        doc_id, version = queued[0]
+        assert index_document(Document.objects.get(pk=doc_id), expected_version=version) is True
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.REDACTED
+        assert search_pages("Hostel") != []
+        assert search_pages("9876543210") == []
+
     def test_admin_preview_png_and_check_pii_command(self, admin_client):
         pdf_bytes = _build_pdf_with_pages([f"Student Mobile: 9876543210\nAadhaar: {VALID_AADHAAR}"])
         doc = Document.objects.create(
