@@ -49,6 +49,15 @@ function foundMessage({ pages, tableRows }, query) {
   return found.length > 0 ? `${found.join(" and ")} found` : `Nothing found for "${query}".`;
 }
 
+// "and 27 more pages", for the last result of a notice that has other matching pages.
+function morePages(pages, index) {
+  const { document, matchingPages } = pages[index];
+  const isSame = (other) => other.document.id === document.id;
+  if (pages.slice(index + 1).some(isSame)) return "";
+  const more = matchingPages - pages.filter(isSame).length;
+  return more > 0 ? ` · and ${count(more, "more page")}` : "";
+}
+
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -288,7 +297,7 @@ export default function App() {
               </RowCard>
             ))}
             <ul className="demo-list">
-              {results.pages.map((result) => (
+              {results.pages.map((result, index) => (
                 <li key={`${result.document.id}-${result.page}`}>
                   <button
                     type="button"
@@ -299,6 +308,7 @@ export default function App() {
                     <span className="demo-meta">
                       Page {result.page}
                       {result.olderVersions > 0 && ` · ${olderVersions(result.olderVersions)}`}
+                      {morePages(results.pages, index)}
                     </span>
                     {result.replaced && (
                       <span className="demo-replaced-tag">Replaced by a newer version</span>
