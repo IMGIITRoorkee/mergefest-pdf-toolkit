@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Digital signatures of uploaded documents are checked with the optional `signatures` extra, against the CCA India roots by default. The API has a new `signature` field, `PdfViewer` shows it as a badge with the new `signature` prop, and `manage.py check_signatures` checks existing documents. **Migration:** `0013_signature_check` adds one table. Run `manage.py migrate`, then `manage.py check_signatures`.
 - Django app `pdf_toolkit`: stores PDFs, pulls out each page's text with pypdf, and has a JSON API to list documents, serve their files and search their text. Documents can be added in the Django admin or with `manage.py add_pdfs`.
 - React components `PdfViewer` (page buttons, zoom, download; only draws pages near the screen) and `PdfThumbnail`.
 - A demo app and ten made-up notices to try them with, including a tagged one and a two-column one.
@@ -25,3 +26,5 @@
 - NUL characters, which pypdf writes for a glyph it can't map (mostly in Hindi), are replaced by a space when text is extracted. PostgreSQL refuses them, so a document with one couldn't be indexed there.
 - `add_pdfs` can date old notices with `--uploaded-on YYYY-MM-DD` or `--date-from-name`, so they aren't listed as new.
 - Search finds words that a PDF draws with ligatures, like the "ﬁ" in "ﬁne" and the "ﬂ" in "ﬂight", which Word and LaTeX use. The seven Latin ligatures are stored as their letters, in page text and table cells, so snippets show plain letters too; other characters, like the "²" in "m²", are left as they are. A new sample, `late-registration-ligatures.pdf`, is drawn that way. Run `manage.py reindex` for the documents you already have.
+- Added support for clickable embedded PDF links, including safe external URLs, internal destinations, and keyboard navigation with focus preserved during zooming and resizing.
+- One long notice no longer fills all the search results. The best 3 pages of each matching notice come first, then the rest, and a notice's pages with every word in their text come before the ones that matched only through its title. This covers PDFs of registered models too. Each result has a new `matchingPages`, the number of pages of that notice that match, and the demo shows "and 27 more pages". A client that checks for exact keys needs updating.

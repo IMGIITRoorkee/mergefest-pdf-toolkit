@@ -7,6 +7,7 @@ import {
   fitPage,
   fitWidth,
   layoutPages,
+  normalizeInitialZoom,
   PAGE_GAP,
   pagesNear,
   restoreAnchor,
@@ -22,12 +23,14 @@ import {
 import DimFilter from "./DimFilter.jsx";
 import { saveDimPages, useDimPagesChoice, useThemeIsDark } from "./dimPages.js";
 import PdfPage from "./PdfPage.jsx";
+import SignatureBadge from "./SignatureBadge.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import useForm from "./useForm.js";
 import usePageSizes from "./usePageSizes.js";
+import { resolveDestination } from "./links.js";
 
 // Used before the viewer has been measured, e.g. in tests.
 const FALLBACK_VIEW_WIDTH = 800;
@@ -100,9 +103,11 @@ function Viewer({
   fileName,
   initialPage = 1,
   page: controlledPage,
+  initialZoom = "fit-width",
   focusPage = null,
   highlights = [],
   onPageChange,
+  onZoomChange,
   theme = "auto",
   // Whether pages start dimmed. Unset, they're dimmed when the theme is dark.
   // Once the reader uses the toolbar button, their choice is kept instead.
@@ -111,6 +116,8 @@ function Viewer({
   style,
   regionLabel = "Pages",
   fillable = false,
+  // The `signature` object of the document from the API.
+  signature,
 }) {
   // A document handed in, as PdfCompare does, was opened for viewing only.
   // Filling in needs the viewer to open the file itself, so that PDF.js never
@@ -136,7 +143,11 @@ function Viewer({
       (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW) +
         (fillableForm ? FILL_IN_LABEL_WIDTH : 0);
 
-  const [zoom, setZoom] = useState(null);
+  const parsedInitialZoom = normalizeInitialZoom(initialZoom);
+  const isFitWidthMode = parsedInitialZoom === "fit-width";
+  const [zoom, setZoom] = useState(() =>
+    isFitWidthMode ? null : { scale: parsedInitialZoom, origin: parsedInitialZoom },
+  );
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
   const [gesturePreview, setGesturePreview] = useState(null);
@@ -190,9 +201,12 @@ function Viewer({
     }
   }
 
-  const startScale =
+  const fitScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
-  const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
+  const startScale = isFitWidthMode ? fitScale : parsedInitialZoom;
+  const activeScale = pageSizes?.length
+    ? (zoom?.scale ?? (isFitWidthMode ? fitScale : startScale))
+    : null;
   const displayScale = gesturePreview ? gesturePreview.scale : activeScale;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
@@ -220,13 +234,19 @@ function Viewer({
   );
 
   const scrollToPage = useCallback(
-    (number, { say = false } = {}) => {
+    (number, { say = false, offsetY = 0, offsetX = null } = {}) => {
       alignInitialPage.current = false;
       const el = scrollRef.current;
       if (!el || !layout.length) return;
       const target = Math.min(Math.max(wholePage(number), 1), layout.length);
       if (say) announce(`Page ${target} of ${layout.length}`);
-      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      el.scrollTop = layout[target - 1].top - PAGE_GAP + offsetY;
+      if (offsetX !== null) {
+        const box = layout[target - 1];
+        const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
+
+        el.scrollLeft = pageLeft + offsetX;
+      }
       if (committed.current) {
         Object.assign(committed.current, readScroll(el), {
           anchor: null,
@@ -237,8 +257,67 @@ function Viewer({
       setScroll(readScroll(el));
       changePage(target);
     },
-    [layout, announce, changePage],
+    [layout, contentWidth, announce, changePage],
   );
+  async function goToDestination(destination) {
+    try {
+      const resolved = await resolveDestination(pdf, destination);
+
+      if (!resolved) return;
+
+      const { pageNumber, type, args } = resolved;
+
+      const targetPage = await pdf.getPage(pageNumber);
+      const viewport = targetPage.getViewport({
+        scale: activeScale,
+      });
+
+      let offsetY = 0;
+      let x = null;
+      let y = null;
+
+      switch (type) {
+        case "XYZ":
+          [x, y] = args;
+          break;
+
+        case "FitH":
+        case "FitBH":
+          [y] = args;
+          break;
+
+        case "FitV":
+        case "FitBV":
+          [x] = args;
+          break;
+
+        case "FitR":
+          x = args[0];
+          y = args[3];
+          break;
+      }
+
+      const [a, b, c, d, e, f] = viewport.transform;
+
+      let offsetX = null;
+
+      if (Number.isFinite(x)) {
+        offsetX = a * x + c * (y ?? viewport.viewBox[3]) + e;
+      }
+
+      if (Number.isFinite(y) || Number.isFinite(x)) {
+        offsetY = b * (x ?? 0) + d * (y ?? viewport.viewBox[3]) + f;
+      }
+
+      scrollToPage(pageNumber, {
+        say: true,
+        offsetY,
+        offsetX,
+      });
+    } catch (error) {
+      console.error("Could not open PDF destination:", error);
+    }
+  }
 
   // Fit the page being read in the view, and show all of it from its top edge.
   function handleFitPage() {
@@ -260,6 +339,7 @@ function Viewer({
     }
     fitAlignPage.current = visible;
     setZoom({ origin: scale, scale });
+    onZoomChange?.(scale);
   }
 
   function recordScroll(el) {
@@ -318,16 +398,18 @@ function Viewer({
         previous.restoreFocus = restoreFocus;
       }
       setZoom({ origin, scale: targetScale });
+      onZoomChange?.(targetScale);
       if (say) announce(`Zoom ${Math.round(targetScale * 100)}%`);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeScale, zoom, layout, viewHeight, changePage, announce],
+    [activeScale, zoom, layout, viewHeight, changePage, announce, onZoomChange],
   );
 
   function handleZoom(next) {
     clearWheelSession();
     pinchSession.current = null;
     setGesturePreview(null);
+    if (!activeScale || next === activeScale) return;
     applyZoomAt(next, { stepToOrigin: true, say: true });
   }
 
@@ -734,6 +816,7 @@ function Viewer({
               textVisible={hasText}
               placeholder={hasText ? null : isEdge ? "button" : "plain"}
               onGoToPage={goToPage}
+              onGoToDestination={goToDestination}
               onFocusPage={setFocusedPage}
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
@@ -781,6 +864,7 @@ function Viewer({
         dimmed={dimmed}
         onToggleDim={() => saveDimPages(!dimmed)}
       />
+      <SignatureBadge signature={signature} />
       {form && <form.Bar />}
       {formError && (
         <div className="ptk-notice" role="status">
