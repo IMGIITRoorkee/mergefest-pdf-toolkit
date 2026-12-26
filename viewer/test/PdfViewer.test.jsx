@@ -788,6 +788,36 @@ describe("PdfViewer", () => {
     expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf", expect.anything());
   });
 
+  it("scrolls when the page prop changes without reloading the document", async () => {
+    const onPageChange = vi.fn();
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={1} onPageChange={onPageChange} />,
+    );
+    await findPage("Page 1 of 3");
+    expect(loadDocument).toHaveBeenCalledTimes(1);
+
+    rerender(<PdfViewer url="/notice.pdf" page={3} onPageChange={onPageChange} />);
+    await findPage("Page 3 of 3");
+    expect(loadDocument).toHaveBeenCalledTimes(1);
+
+    // Scrolling reports the new page, and passing that page back doesn't snap scrollTop.
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 3");
+    expect(onPageChange).toHaveBeenLastCalledWith(2);
+
+    rerender(<PdfViewer url="/notice.pdf" page={2} onPageChange={onPageChange} />);
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it("keeps initialPage working when page is not passed", async () => {
+    const { rerender } = render(<PdfViewer url="/notice.pdf" initialPage={2} />);
+    await findPage("Page 2 of 3");
+
+    rerender(<PdfViewer url="/notice.pdf" initialPage={3} />);
+    await findPage("Page 2 of 3");
+  });
+
   it("stops loading when it goes away", async () => {
     const task = loadingTask(pdf);
     loadDocument.mockImplementation(() => task);
