@@ -19,6 +19,7 @@ export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.e2e.js",
   timeout: 60_000,
+  workers: 1,
   reporter: [["list"], ["html", { open: "never", outputFolder: "a11y-report" }]],
   projects: [
     {

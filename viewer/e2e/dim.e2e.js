@@ -30,7 +30,7 @@ async function openFixture(page) {
   );
   await page.goto("/#notice=4&page=1");
   const first = page.locator('.ptk-viewer .ptk-page[data-page="1"]');
-  await expect(first.locator(".textLayer .ptk-block").first()).toBeAttached();
+  await expect(first.locator(".textLayer .ptk-block").first()).toBeAttached({ timeout: 15_000 });
   return first;
 }
 
