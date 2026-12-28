@@ -268,9 +268,6 @@ def test_registered_pdfs_give_pages_but_no_table_rows(
     assert Table.objects.count() == 1
 
 
-# Multi-cell, Unicode normalization, and token-boundary table search
-
-
 def test_matches_words_across_different_cells_in_any_order(client, add_sample):
     exam = add_sample("exam-schedule-autumn-2026.pdf")
 
@@ -284,12 +281,10 @@ def test_matches_words_across_different_cells_in_any_order(client, add_sample):
         "Forenoon (09:30-12:30)": "Slot E1",
         "Afternoon (14:30-17:30)": "Slot F1",
     }
-
-    # Words in reverse order across columns also find the same row.
     assert found_cells("Slot E1 2026 Dec 15") == [row["cells"]]
 
 
-def test_numbers_and_short_or_common_words_do_not_match_unrelated_rows(db):
+def test_short_words_and_numbers_do_not_match_unrelated_rows(db):
     add_rows(
         [
             ["12 Dec 2026", "Slot E1"],
@@ -299,30 +294,25 @@ def test_numbers_and_short_or_common_words_do_not_match_unrelated_rows(db):
         ]
     )
 
-    # "12" matches the 2026 row with day 12, not the year "2012".
+    assert found_cells("12") == [["12 Dec 2026", "Slot E1"]]
     assert found_cells("12 Slot E1") == [["12 Dec 2026", "Slot E1"]]
-    # "E1" does not match "E10".
     assert found_cells("15 E1") == [["15 Dec 2012", "Slot E1"]]
-    # Common filler words do not match inside longer words or bring back unrelated rows.
+    assert found_cells("the") == []
     assert found_cells("for the") == []
     assert found_cells("in Slot") == []
 
 
-def test_both_unicode_forms_of_hindi_ra_find_the_same_rows(db):
-    # Precomposed NFC U+095C ("ड़") vs decomposed NFD U+0921 + U+093C ("ड" + "़").
+def test_both_ways_of_typing_hindi_ra_find_the_same_rows(db):
     add_rows([["सड़क सुरक्षा", "नियम 12"]])
 
-    nfc_query = "स\u095cक 12"
-    nfd_query = "स\u0921\u093cक 12"
-
-    assert found_cells(nfc_query) == [["सड़क सुरक्षा", "नियम 12"]]
-    assert found_cells(nfd_query) == [["सड़क सुरक्षा", "नियम 12"]]
+    assert found_cells("स\u095cक 12") == [["सड़क सुरक्षा", "नियम 12"]]
+    assert found_cells("स\u0921\u093cक 12") == [["सड़क सुरक्षा", "नियम 12"]]
 
 
-def test_multi_cell_search_respects_uncertain_held_replaced_dates_and_limit(client, db):
+def test_multi_cell_search_keeps_uncertain_held_and_replaced_out(db):
     from pdf_toolkit.models import PublishStatus
 
-    uncertain = add_rows([["15 Dec 2026", "Slot E1"]], certain=False, title="Uncertain")
+    add_rows([["15 Dec 2026", "Slot E1"]], certain=False, title="Uncertain")
     pending = add_rows([["15 Dec 2026", "Slot E1"]], title="Pending")
     Document.objects.filter(pk=pending.pk).update(publish_status=PublishStatus.PENDING)
     review = add_rows([["15 Dec 2026", "Slot E1"]], title="Review")
@@ -335,7 +325,6 @@ def test_multi_cell_search_respects_uncertain_held_replaced_dates_and_limit(clie
     valid = add_rows([["15 Dec 2026", "Slot E1"]], title="Valid")
     uploaded(valid, datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc))
 
-    assert uncertain.pk != valid.pk
     rows = search_table_rows(
         "15 Dec 2026 Slot E1",
         date_from=date(2026, 12, 1),

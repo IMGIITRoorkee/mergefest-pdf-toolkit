@@ -392,16 +392,17 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
         "number",
     )
 
+    if all(word.lower() in COMMON_TABLE_WORDS for word in words):
+        return []
+
+    if len(words) == 1 and words[0].isdigit():
+        return list(base.filter(_table_word_filter(words[0])).order_by(*order)[:limit])
+
     # TableRow.text has a line break between cells and the query has none, so
     # text__icontains=query matches only when the whole query is in one cell.
     single_cell = list(base.filter(text__icontains=query).order_by(*order)[:limit])
     if single_cell or len(words) < 2:
         return single_cell
-
-    # If the entire query is common English filler words, avoid returning
-    # unrelated rows.
-    if all(word.lower() in COMMON_TABLE_WORDS for word in words):
-        return []
 
     multi_cell = base
     for term in words:
