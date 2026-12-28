@@ -121,7 +121,7 @@ curl -i -X DELETE -b cookies.txt \
 
 `PATCH` leaves a field that isn't sent as it is, and saves nothing if any field is wrong. A new file is read again, like one replaced in the admin, and the old one is deleted from storage. Changing only the title doesn't read the PDF again.
 
-A notice held for a privacy review can be changed too. A new title leaves it held. A new file is checked for personal details like any other: if there are none the notice is published, and otherwise it stays held. If the notice was published after a review, a new file isn't covered by that review, so the notice is hidden until the new file has been checked, and held if it has personal details.
+A new file is checked for personal details like any other, even if the old one was approved in a review. A published notice is hidden until that's done, which with Celery can be after the response. It's then published if the new file has no personal details, and held for a review if it has. A notice that is already held can be changed too, and a new title alone never changes whether a notice is published.
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 

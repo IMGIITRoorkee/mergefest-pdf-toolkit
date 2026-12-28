@@ -28,8 +28,6 @@ PUBLISHED_STATUSES = (
     PublishStatus.APPROVED,
     PublishStatus.REDACTED,
 )
-# Published because someone looked at the personal details found in the file.
-REVIEWED_STATUSES = (PublishStatus.APPROVED, PublishStatus.REDACTED)
 
 
 def published_documents():
@@ -254,8 +252,8 @@ def _document_update(request, pk):
     if errors:
         return JsonResponse({"errors": errors}, status=400)
 
-    if "file" in values and document.publish_status in REVIEWED_STATUSES:
-        # That review was of the old file, so the new one stays hidden until it's checked.
+    if "file" in values and document.publish_status in PUBLISHED_STATUSES:
+        # Only the old file was checked, so the new one stays hidden until it is too.
         values["publish_status"] = PublishStatus.PENDING
     for field, value in values.items():
         setattr(document, field, value)

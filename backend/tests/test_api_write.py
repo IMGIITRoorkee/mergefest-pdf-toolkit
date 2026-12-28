@@ -6,8 +6,10 @@ from django.test import Client
 from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
 from django.urls import reverse
 
+from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document, PublishStatus
 from pdf_toolkit.search import search_pages
+from pdf_toolkit.views import PUBLISHED_STATUSES
 from tests.conftest import SAMPLES
 from tests.pdfs import TextPage, build_pdf
 
@@ -495,16 +497,34 @@ def test_patch_file_is_not_covered_by_an_earlier_review(
     assert held_notice.publish_status == status
 
 
-def test_patch_file_of_reviewed_notice_is_hidden_until_it_is_checked(
-    client, held_notice, django_capture_on_commit_callbacks
+@pytest.mark.parametrize("published", PUBLISHED_STATUSES)
+@pytest.mark.parametrize(
+    ("line", "status"),
+    [
+        ("Mess coordinator: 9123456789", PublishStatus.NEEDS_REVIEW),
+        ("Dinner is from 7:30 pm", PublishStatus.CLEAN),
+    ],
+)
+def test_patch_file_of_published_notice_is_hidden_until_it_is_checked(
+    client, held_notice, django_capture_on_commit_callbacks, published, line, status
 ):
-    Document.objects.filter(pk=held_notice.pk).update(publish_status=PublishStatus.APPROVED)
+    Document.objects.filter(pk=held_notice.pk).update(publish_status=published)
+    url = reverse("pdf_toolkit:document-file", args=[held_notice.pk])
     with (
         patch("pdf_toolkit.extraction.use_celery", return_value=True),
-        patch("pdf_toolkit.tasks.index_document_task.delay", create=True),
-        django_capture_on_commit_callbacks(execute=True),
+        patch("pdf_toolkit.tasks.index_document_task.delay", create=True) as delay,
     ):
-        patch_document(client, held_notice, {"file": pdf_upload("Call 9123456789")})
+        with django_capture_on_commit_callbacks(execute=True):
+            patch_document(client, held_notice, {"title": "Mess timings"})
+        assert client.get(url).status_code == 200
 
-    url = reverse("pdf_toolkit:document-file", args=[held_notice.pk])
-    assert client.get(url).status_code == 404
+        with django_capture_on_commit_callbacks(execute=True):
+            patch_document(client, held_notice, {"file": pdf_upload(line)})
+        assert client.get(url).status_code == 404
+
+    # What the Celery worker does.
+    pk, version = delay.call_args.args
+    assert index_document(Document.objects.get(pk=pk), expected_version=version)
+    held_notice.refresh_from_db()
+    assert held_notice.publish_status == status
+    assert client.get(url).status_code == (200 if status == PublishStatus.CLEAN else 404)
