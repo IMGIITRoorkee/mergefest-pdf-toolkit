@@ -290,14 +290,22 @@ def test_short_words_and_numbers_do_not_match_unrelated_rows(db):
             ["12 Dec 2026", "Slot E1"],
             ["15 Dec 2012", "Slot E1"],
             ["15 Dec 2026", "Slot E10"],
+            ["All hostels", "23114001"],
             ["Information", "Mathematics"],
+            ["१२ नियम", "छात्रावास"],
+            ["२०१२", "छात्रावास"],
         ]
     )
 
-    assert found_cells("12") == [["12 Dec 2026", "Slot E1"]]
+    # Single-cell searches stay unchanged, including common words and digits inside longer tokens.
+    assert found_cells("all") == [["All hostels", "23114001"]]
+    assert found_cells("2311") == [["All hostels", "23114001"]]
+    assert found_cells("12") == [["12 Dec 2026", "Slot E1"], ["15 Dec 2012", "Slot E1"]]
+
+    # Multi-cell searches do not match numbers inside longer ASCII or Hindi numbers.
     assert found_cells("12 Slot E1") == [["12 Dec 2026", "Slot E1"]]
+    assert found_cells("१२ छात्रावास") == [["१२ नियम", "छात्रावास"]]
     assert found_cells("15 E1") == [["15 Dec 2012", "Slot E1"]]
-    assert found_cells("the") == []
     assert found_cells("for the") == []
     assert found_cells("in Slot") == []
 

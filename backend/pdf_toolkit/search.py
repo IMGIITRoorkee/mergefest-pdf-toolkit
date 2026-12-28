@@ -354,7 +354,7 @@ def _table_word_filter(term):
     """
     escaped = re.escape(term)
     if term.isdigit():
-        return Q(text__iregex=rf"(^|[^0-9]){escaped}([^0-9]|$)")
+        return Q(text__iregex=rf"(^|[^0-9०-९]){escaped}([^0-9०-९]|$)")
     if len(term) <= 2 or term.lower() in COMMON_TABLE_WORDS:
         return Q(text__iregex=rf"{_TOKEN_SEP}{escaped}{_TOKEN_END}")
     return Q(text__icontains=term)
@@ -391,12 +391,6 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
         "table__number",
         "number",
     )
-
-    if all(word.lower() in COMMON_TABLE_WORDS for word in words):
-        return []
-
-    if len(words) == 1 and words[0].isdigit():
-        return list(base.filter(_table_word_filter(words[0])).order_by(*order)[:limit])
 
     # TableRow.text has a line break between cells and the query has none, so
     # text__icontains=query matches only when the whole query is in one cell.
