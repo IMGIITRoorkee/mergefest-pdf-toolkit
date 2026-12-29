@@ -1,8 +1,8 @@
-"""Read the tables in a PDF that are drawn with lines.
+"""Read the tables in a PDF.
 
 A wrong exam date is worse than none, so a table that fails any check here is
-marked uncertain, with the reasons, and must not be shown as data. Tables
-without lines are not looked for at all.
+marked uncertain, with the reasons, and must not be shown as data. Tables drawn
+with lines are read here, and those with few lines or none in unlined.py.
 """
 
 import logging
@@ -63,6 +63,9 @@ class Piece:
     below: list = field(default_factory=list)
     page_lines: list = field(default_factory=list)
     reaches_bottom: bool = False
+    bbox: tuple = ()
+    # Only for a table without full lines: the left and right of each column.
+    strips: list = field(default_factory=list)
 
 
 def extract_tables(fileobj):
@@ -77,13 +80,15 @@ def extract_tables(fileobj):
     fileobj.seek(0)
     with pypdfium2.PdfDocument(fileobj.read()) as pdf:
         numbers = [n for n, page in enumerate(pdf, start=1) if _may_have_table(page)]
+        # A table may have only a row or two left for the next page.
+        numbers = sorted({n for m in numbers for n in (m, m + 1) if n <= len(pdf)})
     if not numbers:
         return []
 
     pieces = []
     with pdfplumber.open(fileobj, pages=numbers) as pdf:
         for page in pdf.pages:
-            pieces.extend(_read_page(page))
+            pieces.extend(_read_page(page, pieces[-1] if pieces else None))
             page.close()  # or every page stays in memory
     return join_pieces(pieces)
 
@@ -93,11 +98,31 @@ def extract_tables(fileobj):
 
 def _may_have_table(page):
     """False if nothing drawn on the page has any height, so it has no lines
-    down between columns. pdfplumber is slow, and most pages are only text."""
+    down between columns, and its text isn't set out in columns either.
+    pdfplumber is slow, and most pages are only text."""
     from pypdfium2.raw import FPDF_PAGEOBJ_PATH
 
     drawn = page.get_objects(filter=[FPDF_PAGEOBJ_PATH])
-    return any(top - bottom > 3 for _, bottom, _, top in (o.get_bounds() for o in drawn))
+    if any(top - bottom > 3 for _, bottom, _, top in (o.get_bounds() for o in drawn)):
+        return True
+    return _has_columns(page.get_textpage())
+
+
+def _has_columns(text):
+    """Whether at least three lines have a gap in them, as a heading and two
+    rows would."""
+    lines = {}
+    for i in range(text.count_rects()):
+        left, bottom, right, top = text.get_rect(i)
+        lines.setdefault(round(bottom / 3), []).append((left, right, top - bottom))
+    apart = 0
+    for line in lines.values():
+        line.sort()
+        apart += any(b[0] - a[1] > 0.3 * a[2] for a, b in zip(line, line[1:], strict=False))
+    if apart >= 3:
+        return True
+    # Or the gaps are typed with spaces.
+    return len(re.findall(r"\S {2,}\S.*", text.get_text_bounded())) >= 3
 
 
 def _is_shading(obj):
@@ -109,7 +134,27 @@ def _is_shading(obj):
     )
 
 
-def _read_page(page):
+def _read_page(page, previous=None):
+    from .unlined import read_unlined
+
+    words = page.extract_words(return_chars=True)
+    pieces = _read_lined(page, words)
+    lined = [piece.bbox for piece in pieces]
+    pieces += read_unlined(page, words, lined, previous)
+
+    page_lines = _lines(words)
+    for piece in pieces:
+        _, top, _, bottom = piece.bbox
+        piece.page_lines = page_lines
+        piece.above = [line for line in page_lines if line[0] < top]
+        piece.below = [line for line in page_lines if line[0] >= bottom - WORD_TOLERANCE]
+        floor = min([line[0] for line in piece.below], default=page.bbox[3])
+        piece.reaches_bottom = floor - bottom <= page.height / 4
+    return sorted(pieces, key=lambda piece: (piece.bbox[1], piece.bbox[0]))
+
+
+def _read_lined(page, words):
+    """The tables on a page that have lines round every cell."""
     ruled = page.filter(lambda obj: not _is_shading(obj))
     if not ruled.edges:
         return []
@@ -125,22 +170,7 @@ def _read_page(page):
         and any(abs(e["x0"] - x) <= WORD_TOLERANCE for x in rules)
     ]
     found = ruled.find_tables({"explicit_vertical_lines": shading_edges})
-    if not found:
-        return []
-
-    words = page.extract_words(return_chars=True)
-    page_lines = _lines(words)
-    pieces = []
-    for table in sorted(found, key=lambda t: (t.bbox[1], t.bbox[0])):
-        piece = _read_table(page.page_number, table, words, shading, ruled.edges)
-        _, top, _, bottom = table.bbox
-        piece.page_lines = page_lines
-        piece.above = [line for line in page_lines if line[0] < top]
-        piece.below = [line for line in page_lines if line[0] >= bottom - WORD_TOLERANCE]
-        floor = min([line[0] for line in piece.below], default=page.bbox[3])
-        piece.reaches_bottom = floor - bottom <= page.height / 4
-        pieces.append(piece)
-    return pieces
+    return [_read_table(page.page_number, table, words, shading, ruled.edges) for table in found]
 
 
 def _is_edge_of(edge, rect):
@@ -235,6 +265,7 @@ def _read_table(page_number, table, words, shading, edges):
         reasons.append(OPEN_SIDE)
 
     piece = Piece(page_number, xs, grid, sorted(spans, key=lambda s: (s["row"], s["col"])))
+    piece.bbox = table.bbox
     piece.reasons = list(dict.fromkeys(reasons))
     piece.heading_rows = find_heading(grid, piece.spans, bold, shade)
     return piece
@@ -383,6 +414,8 @@ def join_pieces(pieces):
 def _continues(first, second):
     """Whether `second` is the rest of `first`, and any reasons for doubt."""
     if first is None or second.page != first.page + 1:
+        return False, []
+    if bool(first.strips) != bool(second.strips):
         return False, []
     if len(first.columns) != len(second.columns) or any(
         abs(a - b) > COLUMN_TOLERANCE for a, b in zip(first.columns, second.columns, strict=True)
