@@ -1,6 +1,6 @@
 {
   "about": "What every table in the sample notices really contains, written by scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole table, heading rows first; a merged cell's text is repeated in every row and column it covers, and `spans` says which cells were merged (row and col of the top left one, counted from 0). `pageRows` says which rows are drawn on which page. A notice with no tables has an empty list. `tune` is false for notices kept aside: don't look at them while changing the rules in tables.py.",
-  "tableCount": 45,
+  "tableCount": 50,
   "documents": [
     {
       "file": "samples/exam-schedule-autumn-2026.pdf",
@@ -967,7 +967,7 @@
     {
       "file": "backend/tests/tables/browser/blood-donation-camp-2027.pdf",
       "pageCount": 1,
-      "tune": false,
+      "tune": true,
       "tables": [
         {
           "id": "blood-donation",
@@ -1007,7 +1007,7 @@
     {
       "file": "backend/tests/tables/browser/convocation-poster-2026.pdf",
       "pageCount": 1,
-      "tune": false,
+      "tune": true,
       "tables": []
     },
     {
@@ -1043,7 +1043,7 @@
     {
       "file": "backend/tests/tables/browser/fest-stalls-2027.pdf",
       "pageCount": 1,
-      "tune": false,
+      "tune": true,
       "tables": [
         {
           "id": "fest-stalls",
@@ -1076,6 +1076,31 @@
       "tables": []
     },
     {
+      "file": "backend/tests/tables/browser/gym-slots-february-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "gym-slots",
+          "pages": [1],
+          "borders": "none",
+          "features": ["multiline-heading"],
+          "headingRows": 1,
+          "rows": [
+            ["Slot", "Starts at", "Most people allowed at one time", "For"],
+            ["A", "06:00", "40", "Everyone"],
+            ["B", "07:30", "40", "Women only"],
+            ["C", "17:00", "55", "Everyone"],
+            ["D", "19:00", "55", "Institute teams"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
       "file": "backend/tests/tables/browser/hall-timings-quiz-2.pdf",
       "pageCount": 1,
       "tune": true,
@@ -1101,10 +1126,59 @@
       ]
     },
     {
+      "file": "backend/tests/tables/browser/holiday-homework-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "reading-list",
+          "pages": [1],
+          "borders": "none",
+          "features": ["no-numbers"],
+          "headingRows": 1,
+          "rows": [
+            ["Theme", "Book", "Kept at"],
+            ["Cities", "The City We Share", "Main library"],
+            ["Rivers", "Water and People", "Department library"],
+            ["Work", "A Day at the Mill", "Main library"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        }
+      ]
+    },
+    {
       "file": "backend/tests/tables/browser/hostel-caretakers-2027.pdf",
       "pageCount": 1,
       "tune": false,
       "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/hostel-refunds-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "refunds",
+          "pages": [1],
+          "borders": "none",
+          "features": ["numbers-right", "total-row"],
+          "headingRows": 1,
+          "rows": [
+            ["Batch", "Students", "Refund (Rs.)", "Cut (Rs.)"],
+            ["B.Tech.", "812", "5,000", "0"],
+            ["B.Arch.", "38", "5,000", "250"],
+            ["M.Tech.", "640", "4,000", "0"],
+            ["Total", "1,490", "14,000", "250"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
     },
     {
       "file": "backend/tests/tables/browser/important-addresses-2026.pdf",
@@ -1237,9 +1311,21 @@
       ]
     },
     {
+      "file": "backend/tests/tables/browser/mess-menu-change-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
       "file": "backend/tests/tables/browser/newsletter-december-2026.pdf",
       "pageCount": 1,
       "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/office-order-january-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
       "tables": []
     },
     {
@@ -1292,6 +1378,18 @@
           ]
         }
       ]
+    },
+    {
+      "file": "backend/tests/tables/browser/project-showcase-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/quiz-rules-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
     },
     {
       "file": "backend/tests/tables/browser/room-keys-january-2027.pdf",
@@ -1361,6 +1459,46 @@
       "tables": []
     },
     {
+      "file": "backend/tests/tables/browser/shuttle-february-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "shuttle",
+          "pages": [1],
+          "borders": "none",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Leaves", "From", "Reaches"],
+            ["06:00", "Main gate", "10:15"],
+            ["13:30", "Hospital gate", "17:45"],
+            ["18:00", "Main gate", "22:30"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        },
+        {
+          "id": "shuttle-fares",
+          "pages": [1],
+          "borders": "all",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["From", "Fare (Rs.)"],
+            ["Roorkee", "450"],
+            ["Muzaffarnagar", "300"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 3}
+          ]
+        }
+      ]
+    },
+    {
       "file": "backend/tests/tables/browser/sports-coaching-january-2027.pdf",
       "pageCount": 1,
       "tune": true,
@@ -1410,7 +1548,7 @@
     {
       "file": "backend/tests/tables/browser/trains-winter-break-2026.pdf",
       "pageCount": 1,
-      "tune": false,
+      "tune": true,
       "tables": [
         {
           "id": "trains",

@@ -157,8 +157,10 @@ def _home(part, columns, gap):
 def _fit(line, columns, gap):
     """The columns, widened to hold the line, or None if it isn't in them."""
     wider = [list(c) for c in columns]
-    for part in line.parts:
+    for n, part in enumerate(line.parts):
         k = _home(part, wider, gap)
+        if k is None and len(line.parts) == len(columns):
+            k = n  # beside its heading, not under it, but there is only one place for it
         if k is None:
             return None
         wider[k] = [min(wider[k][0], part.x0), max(wider[k][1], part.x1)]
@@ -585,6 +587,9 @@ def _to_piece(number, heading_lines, found, rules):
         return None
 
     heading, spans, clear = _read_heading(found)
+    proved = _proves_rows(heading[-1], body)
+    if not proved and len(body) == 2:  # too little to go on
+        return None
     grid = heading + body
     bold = [[True] * len(body[0]) for _ in heading]
     bold += [[bool(cell) and all(t.bold for t in cell) for cell in row] for row in rows]
@@ -592,7 +597,7 @@ def _to_piece(number, heading_lines, found, rules):
     piece = Piece(number, [p.x0 for line in heading_lines for p in line.parts], grid, spans)
     piece.heading_rows = find_heading(grid, spans, bold, plain) if clear else 0
     piece.reasons = found.reasons + reasons
-    if not _proves_rows(heading[-1], body):
+    if not proved:
         piece.reasons.append(NO_NUMBERS)
     texts = [t for line in heading_lines + found.body for t in line.parts]
     piece.reasons += _unreadable(texts)

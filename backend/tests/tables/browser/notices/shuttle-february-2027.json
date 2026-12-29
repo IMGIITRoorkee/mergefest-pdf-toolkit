@@ -1,0 +1,71 @@
+{
+  "about": "A note with more than one line under the table, and a table with lines below it.",
+  "tune": false,
+  "title": "Shuttle to the Greater Noida centre",
+  "ref": "IITR/2026/132",
+  "dated": "6 December 2026",
+  "from": "Transport Office",
+  "blocks": [
+    {
+      "html": "<p>Book a seat one day before.</p>"
+    },
+    {
+      "table": {
+        "id": "shuttle",
+        "rows": [
+          [
+            "Leaves",
+            "From",
+            "Reaches"
+          ],
+          [
+            "06:00",
+            "Main gate",
+            "10:15"
+          ],
+          [
+            "13:30",
+            "Hospital gate",
+            "17:45"
+          ],
+          [
+            "18:00",
+            "Main gate",
+            "22:30"
+          ]
+        ],
+        "features": [
+          "two-on-page"
+        ]
+      }
+    },
+    {
+      "html": "<p>The bus may be late when there is fog. Carry a print or a picture of your booking, as the driver will check it before you sit down in the bus.</p>"
+    },
+    {
+      "table": {
+        "id": "shuttle-fares",
+        "rows": [
+          [
+            "From",
+            "Fare (Rs.)"
+          ],
+          [
+            "Roorkee",
+            "450"
+          ],
+          [
+            "Muzaffarnagar",
+            "300"
+          ]
+        ],
+        "features": [
+          "two-on-page"
+        ],
+        "borders": "all",
+        "class": "boxed"
+      }
+    }
+  ],
+  "style": ".boxed th,.boxed td{border:1px solid #000;padding:3px 8px}"
+}

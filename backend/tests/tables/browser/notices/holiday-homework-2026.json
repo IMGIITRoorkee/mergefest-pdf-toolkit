@@ -1,0 +1,43 @@
+{
+  "about": "Only words, no numbers, so nothing proves which text goes in which row.",
+  "tune": false,
+  "title": "Reading for the break",
+  "ref": "IITR/2026/133",
+  "dated": "7 December 2026",
+  "from": "Head, Humanities",
+  "blocks": [
+    {
+      "html": "<p>Read one of the books below before classes start.</p>"
+    },
+    {
+      "table": {
+        "id": "reading-list",
+        "rows": [
+          [
+            "Theme",
+            "Book",
+            "Kept at"
+          ],
+          [
+            "Cities",
+            "The City We Share",
+            "Main library"
+          ],
+          [
+            "Rivers",
+            "Water and People",
+            "Department library"
+          ],
+          [
+            "Work",
+            "A Day at the Mill",
+            "Main library"
+          ]
+        ],
+        "features": [
+          "no-numbers"
+        ]
+      }
+    }
+  ]
+}

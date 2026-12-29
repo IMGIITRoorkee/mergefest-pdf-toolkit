@@ -1,0 +1,16 @@
+{
+  "about": "Two short lists with prices in some of the lines.",
+  "tune": false,
+  "title": "Change in the mess menu",
+  "ref": "IITR/2026/134",
+  "dated": "8 December 2026",
+  "from": "Mess Committee",
+  "blocks": [
+    {
+      "html": "<p>From 15 January the mess will make these changes.</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>New dishes</b><br>Idli on Monday<br>Poha, Rs. 20<br>Fruit after dinner<br>Curd, Rs. 10</div><div><b>Taken off</b><br>Bread pakora<br>Cold drinks<br>Packed juice, Rs. 25<br>Chips</div></div>"
+    }
+  ]
+}

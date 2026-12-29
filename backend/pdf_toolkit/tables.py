@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 # In points (1/72 inch).
 RULE_WIDTH = 2  # a filled box thinner than this is a drawn line, not shading
 WORD_TOLERANCE = 1  # how far a word may stick out of its cell
+WIDE_LETTER = 1.1  # x height of the text: letters this wide have extra space between them
 COLUMN_TOLERANCE = 2  # how far column lines may move between two pages
 
 DATE = (
@@ -110,19 +111,22 @@ def _may_have_table(page):
 
 def _has_columns(text):
     """Whether at least three lines have a gap in them, as a heading and two
-    rows would."""
+    rows would. This only has to be quick; it may say yes to other pages."""
     lines = {}
     for i in range(text.count_rects()):
-        left, bottom, right, top = text.get_rect(i)
-        lines.setdefault(round(bottom / 3), []).append((left, right, top - bottom))
-    apart = 0
+        left, bottom, right, top = box = text.get_rect(i)
+        height = top - bottom
+        # Typed with several spaces, a row is one box that is wide for its text.
+        letters = len(text.get_text_bounded(*box))
+        spread = height > 0 and right - left > WIDE_LETTER * height * max(letters, 1)
+        lines.setdefault(round(bottom / 3), []).append((left, right, height, spread))
+    gaps = 0
     for line in lines.values():
         line.sort()
-        apart += any(b[0] - a[1] > 0.3 * a[2] for a, b in zip(line, line[1:], strict=False))
-    if apart >= 3:
-        return True
-    # Or the gaps are typed with spaces.
-    return len(re.findall(r"\S {2,}\S.*", text.get_text_bounded())) >= 3
+        gaps += any(box[3] for box in line) or any(
+            b[0] - a[1] > 0.3 * a[2] for a, b in zip(line, line[1:], strict=False)
+        )
+    return gaps >= 3
 
 
 def _is_shading(obj):
