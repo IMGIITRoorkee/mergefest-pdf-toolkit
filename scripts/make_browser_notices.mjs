@@ -55,7 +55,8 @@ function expand(rows) {
     for (const cell of row) {
       while (grid[r][c] !== undefined) c += 1;
       const { rowspan = 1, colspan = 1 } = typeof cell === "string" ? {} : cell;
-      if (rowspan > 1 || colspan > 1) spans.push({ row: r, col: c, rowspan, colspan });
+      if (rowspan > 1 || colspan > 1)
+        spans.push({ row: r, col: c, rowspan, colspan });
       for (let y = r; y < r + rowspan; y += 1)
         for (let x = c; x < c + colspan; x += 1)
           grid[y][x] = textOf(cell).split(/\s+/).join(" ").trim();
@@ -70,7 +71,8 @@ function tableHtml(table) {
   const line = (row, tag) =>
     `<tr>${row
       .map((cell) => {
-        const { rowspan = 1, colspan = 1 } = typeof cell === "string" ? {} : cell;
+        const { rowspan = 1, colspan = 1 } =
+          typeof cell === "string" ? {} : cell;
         return `<${tag} rowspan="${rowspan}" colspan="${colspan}">${textOf(cell)}</${tag}>`;
       })
       .join("")}</tr>`;
@@ -79,7 +81,9 @@ function tableHtml(table) {
     .map((row) => line(row, "th"))
     .join("")}</thead>`;
   const body = rows.slice(headingRows).map((row) => line(row, "td"));
-  const widths = (table.widths ?? []).map((w) => `<col style="width:${w}">`).join("");
+  const widths = (table.widths ?? [])
+    .map((w) => `<col style="width:${w}">`)
+    .join("");
   const draw = (heading, lines, last) =>
     `<table class="${table.class ?? ""}" style="${table.style ?? ""}${last ? "" : ";break-after:page"}">` +
     `<colgroup>${widths}</colgroup>${heading}<tbody>${lines.join("")}</tbody></table>`;
@@ -91,11 +95,18 @@ function tableHtml(table) {
 }
 
 function label(table) {
-  const { rows, headingRows = 1, breakAfterRow, repeatHeading, page = 1 } = table;
+  const {
+    rows,
+    headingRows = 1,
+    breakAfterRow,
+    repeatHeading,
+    page = 1,
+  } = table;
   const { grid, spans } = expand(rows);
   const split = breakAfterRow ? headingRows + breakAfterRow : rows.length;
   const pageRows = [{ page, from: 0, to: split }];
-  if (breakAfterRow) pageRows.push({ page: page + 1, from: split, to: rows.length });
+  if (breakAfterRow)
+    pageRows.push({ page: page + 1, from: split, to: rows.length });
   return {
     id: table.id,
     pages: pageRows.map((p) => p.page),
@@ -109,13 +120,19 @@ function label(table) {
   };
 }
 
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
+const browser = await chromium.launch({
+  channel: process.env.PLAYWRIGHT_CHANNEL,
+});
 const page = await browser.newPage();
 const documents = [];
 for (const file of readdirSync(join(folder, "notices")).sort()) {
-  const notice = JSON.parse(readFileSync(join(folder, "notices", file), "utf8"));
+  const notice = JSON.parse(
+    readFileSync(join(folder, "notices", file), "utf8"),
+  );
   const tables = notice.blocks.filter((b) => b.table).map((b) => b.table);
-  const body = notice.blocks.map((b) => (b.table ? tableHtml(b.table) : b.html)).join("\n");
+  const body = notice.blocks
+    .map((b) => (b.table ? tableHtml(b.table) : b.html))
+    .join("\n");
   const plain = notice.bare
     ? body
     : `<h1>Indian Institute of Technology Roorkee</h1>
@@ -134,11 +151,17 @@ for (const file of readdirSync(join(folder, "notices")).sort()) {
   const labels = [...tables, ...(notice.labels ?? [])].map(label);
   documents.push({
     file: `backend/tests/tables/browser/${name}`,
-    pageCount: Math.max(notice.pageCount ?? 1, ...labels.flatMap((t) => t.pages)),
+    pageCount: Math.max(
+      notice.pageCount ?? 1,
+      ...labels.flatMap((t) => t.pages),
+    ),
     tune: notice.tune,
     tables: labels,
   });
 }
 await browser.close();
-writeFileSync(join(folder, "labels.json"), `${JSON.stringify({ documents }, null, 2)}\n`);
+writeFileSync(
+  join(folder, "labels.json"),
+  `${JSON.stringify({ documents }, null, 2)}\n`,
+);
 console.log(`${documents.length} notices`);

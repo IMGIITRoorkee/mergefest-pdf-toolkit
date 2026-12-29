@@ -110,23 +110,29 @@ def _may_have_table(page):
 
 
 def _has_columns(text):
-    """Whether at least three lines have a gap in them, as a heading and two
-    rows would. This only has to be quick; it may say yes to other pages."""
-    lines = {}
-    for i in range(text.count_rects()):
-        left, bottom, right, top = box = text.get_rect(i)
-        height = top - bottom
-        # Typed with several spaces, a row is one box that is wide for its text.
-        letters = len(text.get_text_bounded(*box))
-        spread = height > 0 and right - left > WIDE_LETTER * height * max(letters, 1)
-        lines.setdefault(round(bottom / 3), []).append((left, right, height, spread))
+    """Whether at least two lines have a gap in them, as a heading and a row
+    would. This only has to be quick; it may say yes to other pages."""
+    boxes = [text.get_rect(i) for i in range(text.count_rects())]
+    lines = []
+    for box in sorted(boxes, key=lambda box: -box[1] - box[3]):
+        # A box ends at the bottom of its letters, which is lower with a "g".
+        middle = (box[1] + box[3]) / 2
+        if lines and lines[-1][0][1] < middle < lines[-1][0][3]:
+            lines[-1].append(box)
+        else:
+            lines.append([box])
     gaps = 0
-    for line in lines.values():
+    for line in lines:
         line.sort()
-        gaps += any(box[3] for box in line) or any(
-            b[0] - a[1] > 0.3 * a[2] for a, b in zip(line, line[1:], strict=False)
+        height = max(top - bottom for _, bottom, _, top in line)
+        # Typed with several spaces, a row is one box that is wide for its text.
+        gaps += any(
+            b[0] - a[2] > 0.3 * height for a, b in zip(line, line[1:], strict=False)
+        ) or any(
+            box[2] - box[0] > WIDE_LETTER * height * max(len(text.get_text_bounded(*box)), 1)
+            for box in line
         )
-    return gaps >= 3
+    return gaps >= 2
 
 
 def _is_shading(obj):

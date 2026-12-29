@@ -1,5 +1,6 @@
 import io
 import sys
+from pathlib import Path
 
 import pytest
 from django.core.files.base import ContentFile
@@ -16,6 +17,7 @@ from .conftest import SAMPLES
 from .test_tables import HEADING, MORE, ROWS, at_bottom, pdf, table
 
 EXAMS = "exam-schedule-autumn-2026.pdf"
+TABLE_PDFS = Path(__file__).parent / "tables" / "pdfs"
 UNCERTAIN = table([*ROWS, *MORE], bold_rows=0)  # no heading
 
 
@@ -178,6 +180,21 @@ def test_reindex_adds_tables_to_existing_documents(add_sample):
     call_command("reindex")
 
     assert stored(document) == before
+
+
+def test_reindex_reads_tables_without_lines_in_existing_documents(db, monkeypatch):
+    content = (TABLE_PDFS / "bus-timings-winter-break.pdf").read_bytes()
+    with monkeypatch.context() as before:
+        before.setattr("pdf_toolkit.unlined.read_unlined", lambda *args: [])
+        document = add(content)
+    assert document.tables.count() == 0
+
+    call_command("reindex")
+
+    found = document.tables.get()
+    assert found.certain
+    assert found.heading == [["Route", "Starts from", "Leaves at", "Returns at"]]
+    assert found.rows.count() == 6
 
 
 def test_text_is_indexed_without_pdfplumber(add_sample, monkeypatch):
