@@ -1,0 +1,60 @@
+{
+  "about": "Amounts on the right of their column, and a line under the heading.",
+  "tune": true,
+  "title": "Mess charges for the spring semester",
+  "ref": "IITR/2026/102",
+  "dated": "3 December 2026",
+  "from": "Council of Wardens",
+  "blocks": [
+    {
+      "html": "<p>The charges below have been approved for the spring semester. All amounts are in rupees.</p>"
+    },
+    {
+      "table": {
+        "id": "mess-charges",
+        "rows": [
+          [
+            "Item",
+            "Autumn",
+            "Spring"
+          ],
+          [
+            "Mess advance",
+            "18,000",
+            "19,500"
+          ],
+          [
+            "Establishment",
+            "4,500",
+            "4,500"
+          ],
+          [
+            "Water and power",
+            "950",
+            "1,250"
+          ],
+          [
+            "Extras",
+            "1,200",
+            "1,200"
+          ],
+          [
+            "Total",
+            "24,650",
+            "26,450"
+          ]
+        ],
+        "class": "numbers-right under-heading",
+        "borders": "minimal",
+        "features": [
+          "numbers-right"
+        ],
+        "widths": [
+          "50%",
+          "25%",
+          "25%"
+        ]
+      }
+    }
+  ]
+}

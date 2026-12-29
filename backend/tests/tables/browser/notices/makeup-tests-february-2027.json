@@ -1,0 +1,55 @@
+{
+  "about": "Columns only a little apart.",
+  "tune": false,
+  "title": "Make-up tests",
+  "ref": "IITR/2026/109",
+  "dated": "10 December 2026",
+  "from": "Academic Section",
+  "blocks": [
+    {
+      "html": "<p>Make-up tests will be held for students with a medical certificate.</p>"
+    },
+    {
+      "table": {
+        "id": "makeup-tests",
+        "rows": [
+          [
+            "Course",
+            "Room",
+            "Date",
+            "Time"
+          ],
+          [
+            "CEN-101",
+            "L-1",
+            "4 Feb 2027",
+            "09:00"
+          ],
+          [
+            "MAN-001",
+            "L-2",
+            "5 Feb 2027",
+            "09:00"
+          ],
+          [
+            "PHN-005",
+            "L-3",
+            "6 Feb 2027",
+            "14:00"
+          ],
+          [
+            "ECN-203",
+            "L-3",
+            "8 Feb 2027",
+            "16:00"
+          ]
+        ],
+        "style": "width:auto",
+        "features": [
+          "narrow-gaps"
+        ]
+      }
+    }
+  ],
+  "style": "th,td{padding-right:8px}"
+}

@@ -1,0 +1,19 @@
+{
+  "about": "Blanks to fill in, side by side.",
+  "tune": true,
+  "title": "Form for a bus pass",
+  "ref": "IITR/2026/120",
+  "dated": "21 December 2026",
+  "from": "Transport Office",
+  "blocks": [
+    {
+      "html": "<p>Fill in this form and leave it at the transport office.</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div>Name: ____________<br>Enrolment no.: ________<br>Bhawan: __________</div><div>Date: __________<br>Phone: _________<br>Room: __________</div></div>"
+    },
+    {
+      "html": "<p>The pass costs Rs. 200 and is valid until 30 April 2027.</p>"
+    }
+  ]
+}

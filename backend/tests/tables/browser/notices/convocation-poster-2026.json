@@ -1,0 +1,16 @@
+{
+  "about": "Questions and answers in two columns.",
+  "tune": false,
+  "title": "Convocation 2026: what to know",
+  "ref": "IITR/2026/128",
+  "dated": "2 December 2026",
+  "from": "Convocation Office",
+  "blocks": [
+    {
+      "html": "<div class=\"side\"><div><b>When do gates open?</b><br>At 08:30 on 19 December.<br>Come by 09:15 at the latest.</div><div><b>Where do guests sit?</b><br>In blocks 4 to 9 of the hall.<br>Two guests for each student.</div></div>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Is there parking?</b><br>Yes, near gate 2.<br>Until 18:00 only.</div><div><b>Can I bring a bag?</b><br>Only a small one.<br>Leave it at counter 5.</div></div>"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "about": "A contents page, with a page number at the end of each line.",
+  "tune": false,
+  "title": "Handbook for UG students",
+  "ref": "IITR/2026/123",
+  "dated": "24 December 2026",
+  "from": "Academic Section",
+  "blocks": [
+    {
+      "html": "<b>Contents</b>"
+    },
+    {
+      "html": "<div style=\"display:flex;justify-content:space-between\"><span>1. Registration</span><span>3</span></div><div style=\"display:flex;justify-content:space-between\"><span>2. Credits and grades</span><span>7</span></div><div style=\"display:flex;justify-content:space-between\"><span>3. Examinations</span><span>15</span></div><div style=\"display:flex;justify-content:space-between\"><span>4. Leave and attendance</span><span>22</span></div><div style=\"display:flex;justify-content:space-between\"><span>5. Scholarships</span><span>28</span></div>"
+    }
+  ]
+}

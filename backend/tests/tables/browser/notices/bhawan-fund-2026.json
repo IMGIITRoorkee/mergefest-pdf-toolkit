@@ -1,0 +1,69 @@
+{
+  "about": "Every other row shaded, no lines, some cells empty, a long name on two lines.",
+  "tune": false,
+  "title": "Bhawan fund for the year",
+  "ref": "IITR/2026/115",
+  "dated": "16 December 2026",
+  "from": "Accounts Section",
+  "blocks": [
+    {
+      "html": "<p>The money given to each bhawan for common room repairs is below, in rupees.</p>"
+    },
+    {
+      "table": {
+        "id": "bhawan-fund",
+        "rows": [
+          [
+            "Bhawan",
+            "Asked",
+            "Given",
+            "Paid on"
+          ],
+          [
+            "Azad",
+            "40,000",
+            "35,000",
+            "7 Dec 2026"
+          ],
+          [
+            "Cautley",
+            "25,000",
+            "25,000",
+            ""
+          ],
+          [
+            "Vigyan Kunj, with the new block for married students",
+            "60,000",
+            "",
+            ""
+          ],
+          [
+            "Govind",
+            "30,000",
+            "30,000",
+            "9 Dec 2026"
+          ],
+          [
+            "Jawahar",
+            "45,000",
+            "40,000",
+            "9 Dec 2026"
+          ]
+        ],
+        "widths": [
+          "34%",
+          "22%",
+          "22%",
+          "22%"
+        ],
+        "class": "numbers-right",
+        "features": [
+          "empty-cells",
+          "multiline",
+          "numbers-right"
+        ]
+      }
+    }
+  ],
+  "style": "tbody tr:nth-child(even){background:#eee}body{-webkit-print-color-adjust:exact}"
+}

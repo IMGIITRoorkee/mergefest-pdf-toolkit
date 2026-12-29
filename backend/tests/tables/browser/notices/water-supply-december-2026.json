@@ -1,0 +1,16 @@
+{
+  "about": "A list of who gets a copy, set out with spaces.",
+  "tune": true,
+  "title": "Water supply",
+  "ref": "IITR/2026/122",
+  "dated": "23 December 2026",
+  "from": "Estate Office",
+  "blocks": [
+    {
+      "html": "<p>Water will not be supplied on 19 December from 10:00 to 16:00.</p>"
+    },
+    {
+      "html": "<b>Copy to:</b><br>1. &nbsp;&nbsp;&nbsp;All heads of departments<br>2. &nbsp;&nbsp;&nbsp;Chief Warden<br>3. &nbsp;&nbsp;&nbsp;Notice boards"
+    }
+  ]
+}
