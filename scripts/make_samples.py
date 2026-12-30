@@ -75,14 +75,7 @@ def place(rows):
             while (r, c) in taken:
                 c += 1
             if cell.rowspan > 1 or cell.colspan > 1:
-                spans.append(
-                    {
-                        "row": r,
-                        "col": c,
-                        "rowspan": cell.rowspan,
-                        "colspan": cell.colspan,
-                    }
-                )
+                spans.append({"row": r, "col": c, "rowspan": cell.rowspan, "colspan": cell.colspan})
             for dr in range(cell.rowspan):
                 for dc in range(cell.colspan):
                     taken[(r + dr, c + dc)] = " ".join(cell.text.split())
@@ -112,12 +105,7 @@ class Notice(FPDF):
     def header(self):
         self.set_font("Helvetica", "B", 13)
         self.cell(
-            0,
-            7,
-            "Indian Institute of Technology Roorkee",
-            align="C",
-            new_x="LMARGIN",
-            new_y="NEXT",
+            0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
         )
         self.set_font("Helvetica", "", 11)
         self.cell(0, 6, self.office, align="C", new_x="LMARGIN", new_y="NEXT")
@@ -159,15 +147,11 @@ class Notice(FPDF):
             self.ln(1)
         self.ln(2)
 
-    def grid(
-        self, rows, widths, label=None, borders="ALL", features=(), heading_rows=1, **kw
-    ):
+    def grid(self, rows, widths, label=None, borders="ALL", features=(), heading_rows=1, **kw):
         """Draw a table that fits on the current page, and label it."""
         page = self.page_no()
         self._draw(rows, widths, borders, heading_rows, **kw)
-        self._label(
-            label, rows, heading_rows, borders, features, [(page, 0, len(rows))]
-        )
+        self._label(label, rows, heading_rows, borders, features, [(page, 0, len(rows))])
         self.ln(4)
 
     def continued_grid(
@@ -182,10 +166,7 @@ class Notice(FPDF):
         self._draw(rest, widths, "ALL", len(heading) if repeat_heading else 0, **kw)
         h = len(heading)
         pages = [(page, 0, h + split), (page + 1, h + split, h + len(body))]
-        features = [
-            *features,
-            "continued" if repeat_heading else "continued-no-heading",
-        ]
+        features = [*features, "continued" if repeat_heading else "continued-no-heading"]
         self._label(label, heading + body, h, "ALL", features, pages, repeat_heading)
         self.ln(4)
 
@@ -218,19 +199,13 @@ class Notice(FPDF):
                 cells = t.row()
                 for cell in row:
                     if isinstance(cell, Span):
-                        cells.cell(
-                            cell.text, rowspan=cell.rowspan, colspan=cell.colspan
-                        )
+                        cells.cell(cell.text, rowspan=cell.rowspan, colspan=cell.colspan)
                     else:
                         cells.cell(cell)
         if self.page_no() != page:
-            raise RuntimeError(
-                f"A table on page {page} ran onto the next page; make it shorter."
-            )
+            raise RuntimeError(f"A table on page {page} ran onto the next page; make it shorter.")
 
-    def _label(
-        self, label, rows, heading_rows, borders, features, pages, repeated=None
-    ):
+    def _label(self, label, rows, heading_rows, borders, features, pages, repeated=None):
         if label is None:
             return
         entry = {
@@ -475,12 +450,7 @@ def library_rules():
         pdf.cell(0, 7, heading, new_x="LMARGIN", new_y="NEXT")
         pdf.para(body)
     pdf.signature("Librarian", "Mahatma Gandhi Central Library")
-    return save(
-        pdf,
-        "library-rules.pdf",
-        "Library rules and services for students",
-        "2026-11-25",
-    )
+    return save(pdf, "library-rules.pdf", "Library rules and services for students", "2026-11-25")
 
 
 def scanned_timings():
@@ -526,9 +496,7 @@ def scanned_timings():
         draw.text((150, y), line, fill=30, font=body)
         y += 46
     draw.text((width - 420, y + 120), "Sports Officer", fill=30, font=body)
-    draw.text(
-        (150, height - 120), FOOTER, fill=90, font=ImageFont.load_default(size=19)
-    )
+    draw.text((150, height - 120), FOOTER, fill=90, font=ImageFont.load_default(size=19))
 
     for _ in range(2500):
         x, y = rng.randrange(width), rng.randrange(height)
@@ -553,9 +521,7 @@ def scanned_timings():
     )
 
 
-DEVANAGARI_FONT = (
-    ROOT / "viewer" / "assets" / "hindi" / "NotoSansDevanagari-Regular.ttf"
-)
+DEVANAGARI_FONT = ROOT / "viewer" / "assets" / "hindi" / "NotoSansDevanagari-Regular.ttf"
 
 
 def scanned_bilingual_notice():
@@ -590,17 +556,10 @@ def scanned_bilingual_notice():
             draft.c_margin = old_margin
 
     draft.set_font("Deva", "", 15)
-    draft.cell(
-        0, 8, "भारतीय प्रौद्योगिकी संस्थान रुड़की", align="C", new_x="LMARGIN", new_y="NEXT"
-    )
+    draft.cell(0, 8, "भारतीय प्रौद्योगिकी संस्थान रुड़की", align="C", new_x="LMARGIN", new_y="NEXT")
     draft.set_font("Helvetica", "B", 13)
     draft.cell(
-        0,
-        7,
-        "Indian Institute of Technology Roorkee",
-        align="C",
-        new_x="LMARGIN",
-        new_y="NEXT",
+        0, 7, "Indian Institute of Technology Roorkee", align="C", new_x="LMARGIN", new_y="NEXT"
     )
     bilingual_line("मुख्य वार्डन कार्यालय", " / Office of the Chief Warden", 11, 7)
     draft.line(20, draft.get_y() + 2, 190, draft.get_y() + 2)
@@ -726,9 +685,7 @@ def table_notice(path):
 
 
 def draw_table(pdf, spec):
-    rows = [
-        [c if isinstance(c, str) else Span(**c) for c in row] for row in spec["rows"]
-    ]
+    rows = [[c if isinstance(c, str) else Span(**c) for c in row] for row in spec["rows"]]
     heading_rows = spec.get("headingRows", 1)
     features = spec.get("features", ())
     options = {}
@@ -840,17 +797,12 @@ def two_column_notice():
     pdf.para("We wish everyone a safe journey and a happy new year.")
     pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
     return save(
-        pdf,
-        "winter-vacation-two-columns.pdf",
-        "Guidelines for the winter vacation",
-        "2026-12-05",
+        pdf, "winter-vacation-two-columns.pdf", "Guidelines for the winter vacation", "2026-12-05"
     )
 
 
 # A text object in a content stream that draws some text.
-TEXT_OBJECT = re.compile(
-    rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S
-)
+TEXT_OBJECT = re.compile(rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S)
 
 
 class Tagger:
@@ -1057,9 +1009,7 @@ MARGIN = 62.4
 def form_page(c, page, pages, heading):
     """The notices' header and footer, drawn with reportlab."""
     c.setFont("Helvetica-Bold", 13)
-    c.drawCentredString(
-        PAGE_W / 2, PAGE_H - 70, "Indian Institute of Technology Roorkee"
-    )
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 70, "Indian Institute of Technology Roorkee")
     c.setFont("Helvetica", 11)
     c.drawCentredString(PAGE_W / 2, PAGE_H - 87, "Sports Office")
     c.line(MARGIN, PAGE_H - 96, PAGE_W - MARGIN, PAGE_H - 96)
@@ -1142,9 +1092,7 @@ def fillable_form():
 
     form_page(c, 1, 2, title)
     c.drawString(
-        MARGIN,
-        680,
-        "Fill in this form to borrow kit from the Sports Office for up to 7 days.",
+        MARGIN, 680, "Fill in this form to borrow kit from the Sports Office for up to 7 days."
     )
     c.drawString(MARGIN, 664, "Kit is lent for Rs 10 a day, paid when it is returned.")
 
@@ -1187,13 +1135,7 @@ def fillable_form():
     label("Days (1 to 7)", 500)
     text("days", "Days, 1 to 7", 500, width=60)
     label("Total fee (Rs)", 470)
-    text(
-        "total",
-        "Total fee in rupees, worked out from the days",
-        470,
-        width=60,
-        flags="readOnly",
-    )
+    text("total", "Total fee in rupees, worked out from the days", 470, width=60, flags="readOnly")
 
     form.checkbox(
         name="agree",
@@ -1205,9 +1147,7 @@ def fillable_form():
         fieldFlags="",
         **box,
     )
-    c.drawString(
-        MARGIN + 22, 435, "I will return the kit within 7 days, as I received it."
-    )
+    c.drawString(MARGIN + 22, 435, "I will return the kit within 7 days, as I received it.")
 
     label("Address while on leave, if any", 390)
     text("address", "Address while on leave", 330, height=56, flags="multiline")
@@ -1232,9 +1172,7 @@ def fillable_form():
         # the name twice would have. Typing on one page fills in both.
         widgets = [fields.pop("name"), fields.pop("name-office")]
         parent = pdf.make_indirect(
-            pikepdf.Dictionary(
-                T=pikepdf.String("name"), FT=pikepdf.Name.Tx, Kids=widgets
-            )
+            pikepdf.Dictionary(T=pikepdf.String("name"), FT=pikepdf.Name.Tx, Kids=widgets)
         )
         for widget in widgets:
             for key in ("/T", "/FT", "/V", "/Ff"):
@@ -1256,9 +1194,7 @@ def fillable_form():
         total.AA = pikepdf.Dictionary(
             C=pikepdf.Dictionary(
                 S=pikepdf.Name.JavaScript,
-                JS=pikepdf.String(
-                    'event.value = Number(this.getField("days").value) * 10;'
-                ),
+                JS=pikepdf.String('event.value = Number(this.getField("days").value) * 10;'),
             )
         )
         acroform.CO = pikepdf.Array([total])
@@ -1271,13 +1207,7 @@ def fillable_form():
             ),
         )
         pdf.save(OUT / name, deterministic_id=True)
-    return {
-        "file": name,
-        "title": title,
-        "date": "2026-12-08",
-        "pageCount": 2,
-        "fillable": True,
-    }
+    return {"file": name, "title": title, "date": "2026-12-08", "pageCount": 2, "fillable": True}
 
 
 def dotted_line(pdf, x1, y, x2):
@@ -1336,9 +1266,7 @@ def flat_form():
     pdf.heading("Tour plan")
     widths = (25, 40, 60, 60, 68)
     pdf.set_font("Helvetica", "B", 10)
-    for width, words in zip(
-        widths, ("Day", "Date", "From", "To", "Staying at"), strict=True
-    ):
+    for width, words in zip(widths, ("Day", "Date", "From", "To", "Staying at"), strict=True):
         pdf.cell(width, 8, words, border="B")
     pdf.ln(12)
     for day in range(1, 7):
@@ -1572,13 +1500,9 @@ def make_compare_pairs():
         pdf.add_page()
         pdf.ref_line("MGCL/2026/GEN/9", "3 December 2026")
         pdf.heading("Reading hall rules")
-        pdf.para(
-            "The ground floor reading hall is open round the clock during examination weeks."
-        )
+        pdf.para("The ground floor reading hall is open round the clock during examination weeks.")
         if include_guest_rule:
-            pdf.para(
-                "External visitors are not permitted inside the reading hall after 20:00."
-            )
+            pdf.para("External visitors are not permitted inside the reading hall after 20:00.")
         pdf.para("Silence must be kept in all reading halls at all times.")
         pdf.signature("Librarian", "IIT Roorkee")
         return pdf
@@ -1597,14 +1521,10 @@ def make_compare_pairs():
         pdf.add_page()
         pdf.ref_line("AAO/2026/12", "4 December 2026")
         pdf.heading("Course registration instructions")
-        pdf.para(
-            "Students must verify their registered courses on the academic portal."
-        )
+        pdf.para("Students must verify their registered courses on the academic portal.")
         if split_before_second:
             pdf.add_page()
-        pdf.para(
-            "Any discrepancy must be reported to the department office before Friday."
-        )
+        pdf.para("Any discrepancy must be reported to the department office before Friday.")
         pdf.signature("Assistant Registrar", "IIT Roorkee")
         return pdf
 
@@ -1638,25 +1558,23 @@ def linked_notice():
     pdf.set_font("Helvetica", "", 11)
 
     pdf.cell(
-        0,
-        10,
-        "Visit the registration website",
+        0, 10, "Visit the registration website",
         link="https://example.com",
-        new_x="LMARGIN",
-        new_y="NEXT",
+        new_x="LMARGIN", new_y="NEXT"
     )
 
     destination = pdf.add_link()
 
-    pdf.cell(0, 10, "See Annexure II", link=destination, new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(
+        0, 10, "See Annexure II",
+        link=destination,
+        new_x="LMARGIN", new_y="NEXT"
+    )
 
     pdf.cell(
-        0,
-        10,
-        "Unsafe link test",
+        0, 10, "Unsafe link test",
         link="javascript:void(0)",
-        new_x="LMARGIN",
-        new_y="NEXT",
+        new_x="LMARGIN", new_y="NEXT"
     )
 
     pdf.add_page()
@@ -1672,7 +1590,6 @@ def linked_notice():
         "2026-12-23",
         labelled=False,
     )
-
 
 def outlined_notice():
     """A handbook with an outline, which a PDF reader shows as a table of

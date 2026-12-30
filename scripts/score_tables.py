@@ -23,8 +23,7 @@ LABELS = ROOT / "backend" / "tests" / "tables" / "labels.json"
 def clean(rows):
     # An empty cell can be None, or NaN from pandas (NaN != NaN).
     return [
-        [" ".join(str(c).split()) if c is not None and c == c else "" for c in row]
-        for row in rows
+        [" ".join(str(c).split()) if c is not None and c == c else "" for c in row] for row in rows
     ]
 
 
@@ -32,9 +31,7 @@ def pdfplumber_tables(path):
     import pdfplumber
 
     with pdfplumber.open(path) as pdf:
-        return [
-            (p.page_number, clean(t)) for p in pdf.pages for t in p.extract_tables()
-        ]
+        return [(p.page_number, clean(t)) for p in pdf.pages for t in p.extract_tables()]
 
 
 def camelot_tables(path, flavor="lattice"):
@@ -48,11 +45,7 @@ def pymupdf_tables(path):
     import pymupdf
 
     with pymupdf.open(path) as doc:
-        return [
-            (p.number + 1, clean(t.extract()))
-            for p in doc
-            for t in p.find_tables().tables
-        ]
+        return [(p.number + 1, clean(t.extract())) for p in doc for t in p.find_tables().tables]
 
 
 def img2table_tables(path):
@@ -104,24 +97,16 @@ def right(truth, found, cells):
 
 
 def score(name, extract, documents, verbose):
-    totals = dict(
-        heading=[0, 0], body=[0, 0], exact=0, missed=0, false=0, tables=0, seconds=0.0
-    )
+    totals = dict(heading=[0, 0], body=[0, 0], exact=0, missed=0, false=0, tables=0, seconds=0.0)
     for doc in documents:
         start = time.perf_counter()
         found = extract(ROOT / doc["file"])
         totals["seconds"] += time.perf_counter() - start
         unused = list(range(len(found)))
-        for label, page, rows, is_heading, cells in (
-            p for t in doc["tables"] for p in parts(t)
-        ):
+        for label, page, rows, is_heading, cells in (p for t in doc["tables"] for p in parts(t)):
             totals["tables"] += 1
             candidates = [i for i in unused if found[i][0] == page]
-            best = max(
-                candidates,
-                key=lambda i: len(right(rows, found[i][1], cells)),
-                default=None,
-            )
+            best = max(candidates, key=lambda i: len(right(rows, found[i][1], cells)), default=None)
             ok = right(rows, found[best][1], cells) if best is not None else set()
             if ok:
                 unused.remove(best)

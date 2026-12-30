@@ -24,13 +24,7 @@ from django.test.utils import CaptureQueriesContext  # noqa: E402
 from pdf_toolkit.models import Document, Page  # noqa: E402
 from pdf_toolkit.search import search_pages  # noqa: E402
 
-QUERIES = [
-    "fee fine",
-    "hostel",
-    "applications",
-    "scholarship interview",
-    "CW/FEE/2026/77",
-]
+QUERIES = ["fee fine", "hostel", "applications", "scholarship interview", "CW/FEE/2026/77"]
 COMMON = "the of to and students notice office date form submit before last department".split()
 TOPICS = (
     "hostel fee fine exam library card internship application sports timing mess "
@@ -52,8 +46,7 @@ def load():
     random.seed(36)
     filler = [f"word{i}" for i in range(3000)]
     documents = Document.objects.bulk_create(
-        Document(title=f"{random.choice(TOPICS)} notice {i}", file="x.pdf")
-        for i in range(2000)
+        Document(title=f"{random.choice(TOPICS)} notice {i}", file="x.pdf") for i in range(2000)
     )
     pages = []
     for document in documents:
@@ -80,15 +73,10 @@ def run(label, search):
             start = time.perf_counter()
             results = search(query)
             times.append((time.perf_counter() - start) * 1000)
-        print(
-            f"{query!r}: {len(results)} results, median {statistics.median(times):.1f} ms"
-        )
+        print(f"{query!r}: {len(results)} results, median {statistics.median(times):.1f} ms")
         print(
             "  top 3:",
-            [
-                f"{r.document.title} p{getattr(r, 'page', None) or r.number}"
-                for r in results[:3]
-            ],
+            [f"{r.document.title} p{getattr(r, 'page', None) or r.number}" for r in results[:3]],
         )
     for query in QUERIES:
         with CaptureQueriesContext(connection) as captured:

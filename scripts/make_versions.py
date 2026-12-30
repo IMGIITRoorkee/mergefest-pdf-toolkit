@@ -74,14 +74,7 @@ FAMILIES = [
         values=dict(start="10 December", end="31 December", fine="50", mess="18,000"),
         items=[
             ("hostel-fee", "original", None, None, "2026-12-01", {}),
-            (
-                "hostel-fee-again",
-                "same-file",
-                "hostel-fee",
-                "Hostel fee notice",
-                "2026-12-03",
-                {},
-            ),
+            ("hostel-fee-again", "same-file", "hostel-fee", "Hostel fee notice", "2026-12-03", {}),
             ("hostel-fee-export", "export", "hostel-fee", None, "2026-12-04", {}),
             (
                 "hostel-fee-scan",
@@ -105,9 +98,7 @@ FAMILIES = [
                 "hostel-fee-r1",
                 "Revised: Hostel fee for Spring 2026-27",
                 "2026-12-20",
-                dict(
-                    date="19 December 2026", values=dict(end="7 January", mess="17,500")
-                ),
+                dict(date="19 December 2026", values=dict(end="7 January", mess="17,500")),
             ),
             (
                 "hostel-fee-2027",
@@ -115,11 +106,7 @@ FAMILIES = [
                 None,
                 "Hostel fee for Spring 2027-28",
                 "2027-12-02",
-                dict(
-                    date="2 December 2027",
-                    ref="CW/FEE/2027/81",
-                    swap=[("2026-27", "2027-28")],
-                ),
+                dict(date="2 December 2027", ref="CW/FEE/2027/81", swap=[("2026-27", "2027-28")]),
             ),
         ],
     ),
@@ -160,9 +147,7 @@ FAMILIES = [
                 "mess-mid",
                 "Mess timings during mid-semester examinations",
                 "2026-09-17",
-                dict(
-                    date="17 September 2026", values=dict(dinner="7:15 pm to 9:45 pm")
-                ),
+                dict(date="17 September 2026", values=dict(dinner="7:15 pm to 9:45 pm")),
             ),
             (
                 "mess-mid-scan",
@@ -170,9 +155,7 @@ FAMILIES = [
                 "mess-mid-r1",
                 "Mess timings (scan)",
                 "2026-09-18",
-                dict(
-                    date="17 September 2026", values=dict(dinner="7:15 pm to 9:45 pm")
-                ),
+                dict(date="17 September 2026", values=dict(dinner="7:15 pm to 9:45 pm")),
             ),
             (
                 "mess-end",
@@ -183,9 +166,7 @@ FAMILIES = [
                 dict(
                     date="16 November 2026",
                     ref="DOSW/MESS/2026/19",
-                    values=dict(
-                        exam="end-semester", start="23 November", end="4 December"
-                    ),
+                    values=dict(exam="end-semester", start="23 November", end="4 December"),
                 ),
             ),
             (
@@ -197,9 +178,7 @@ FAMILIES = [
                 dict(
                     date="20 November 2026",
                     ref="DOSW/MESS/2026/21",
-                    values=dict(
-                        exam="end-semester", start="23 November", end="7 December"
-                    ),
+                    values=dict(exam="end-semester", start="23 November", end="7 December"),
                 ),
             ),
             (
@@ -237,14 +216,7 @@ FAMILIES = [
         values=dict(start="16 November", counter="9 pm"),
         items=[
             ("library", "original", None, None, "2026-11-10", {}),
-            (
-                "library-export",
-                "export",
-                "library",
-                "Library hours during exams",
-                "2026-11-11",
-                {},
-            ),
+            ("library-export", "export", "library", "Library hours during exams", "2026-11-11", {}),
             (
                 "library-r1",
                 "revision",
@@ -264,9 +236,7 @@ FAMILIES = [
                 None,
                 None,
                 "2027-11-09",
-                dict(
-                    date="9 November 2027", ref="MGCL/2027/38", swap=[("2026", "2027")]
-                ),
+                dict(date="9 November 2027", ref="MGCL/2027/38", swap=[("2026", "2027")]),
             ),
         ],
     ),
@@ -299,14 +269,7 @@ FAMILIES = [
                 "2026-07-08",
                 dict(date="8 July 2026", values=dict(bhawan="Kasturba Bhawan")),
             ),
-            (
-                "rooms-1-scan",
-                "scan",
-                "rooms-1",
-                "rooms rajendra scan",
-                "2026-07-09",
-                {},
-            ),
+            ("rooms-1-scan", "scan", "rooms-1", "rooms rajendra scan", "2026-07-09", {}),
         ],
     ),
     dict(
@@ -329,14 +292,7 @@ FAMILIES = [
         values=dict(start="28 दिसंबर", end="2 जनवरी", fine="500"),
         items=[
             ("registration-hi", "original", None, None, "2026-12-04", {}),
-            (
-                "registration-hi-export",
-                "export",
-                "registration-hi",
-                None,
-                "2026-12-05",
-                {},
-            ),
+            ("registration-hi-export", "export", "registration-hi", None, "2026-12-05", {}),
             (
                 "registration-hi-r1",
                 "revision",
@@ -351,11 +307,7 @@ FAMILIES = [
                 None,
                 "वसंत सत्र 2027-28 के लिए पंजीकरण",
                 "2027-12-03",
-                dict(
-                    date="3 दिसंबर 2027",
-                    ref="AAO/REG/2027/49",
-                    swap=[("2026-27", "2027-28")],
-                ),
+                dict(date="3 दिसंबर 2027", ref="AAO/REG/2027/49", swap=[("2026-27", "2027-28")]),
             ),
         ],
     ),
@@ -386,9 +338,7 @@ FAMILIES = [
                 "Revised: Registration for the Convocation 2026",
                 "2026-09-08",
                 dict(
-                    date="8 September 2026",
-                    ref="AAO/CONV/2026/12",
-                    values=dict(end="22 September"),
+                    date="8 September 2026", ref="AAO/CONV/2026/12", values=dict(end="22 September")
                 ),
             ),
             (
@@ -417,11 +367,7 @@ FAMILIES = [
                 None,
                 "Registration for the Convocation 2027",
                 "2027-09-02",
-                dict(
-                    date="2 September 2027",
-                    ref="AAO/CONV/2027/8",
-                    swap=[("2026", "2027")],
-                ),
+                dict(date="2 September 2027", ref="AAO/CONV/2027/8", swap=[("2026", "2027")]),
             ),
         ],
     ),
@@ -554,11 +500,7 @@ FAMILIES = [
                 None,
                 None,
                 "2027-11-19",
-                dict(
-                    date="19 November 2027",
-                    ref="CW/VAC/2027/58",
-                    swap=[("2026", "2027")],
-                ),
+                dict(date="19 November 2027", ref="CW/VAC/2027/58", swap=[("2026", "2027")]),
             ),
         ],
     ),
@@ -618,11 +560,7 @@ FAMILIES = [
                 None,
                 "Outpatient timings from January 2028",
                 "2027-12-28",
-                dict(
-                    date="28 December 2027",
-                    ref="IH/OPD/2027/25",
-                    swap=[("2027", "2028")],
-                ),
+                dict(date="28 December 2027", ref="IH/OPD/2027/25", swap=[("2027", "2028")]),
             ),
         ],
     ),
@@ -685,11 +623,7 @@ FAMILIES = [
                 None,
                 "Merit-cum-means scholarship 2027-28",
                 "2027-10-04",
-                dict(
-                    date="4 October 2027",
-                    ref="DOSW/SCH/2027/33",
-                    swap=[("2026-27", "2027-28")],
-                ),
+                dict(date="4 October 2027", ref="DOSW/SCH/2027/33", swap=[("2026-27", "2027-28")]),
             ),
         ],
     ),
@@ -797,9 +731,7 @@ FAMILIES = [
                 None,
                 None,
                 "2026-08-17",
-                dict(
-                    date="17 August 2026", ref="MGCL/WS/2026/8", values=dict(day="26")
-                ),
+                dict(date="17 August 2026", ref="MGCL/WS/2026/8", values=dict(day="26")),
             ),
             (
                 "workshop-scan",
@@ -943,15 +875,7 @@ def draw(family, item, args):
     heading = family["title"] if kind in ("scan", "export") else title
     if family.get("hindi"):
         return print_hindi(
-            args.chromium,
-            args.hindi_font,
-            size,
-            family["office"],
-            ref,
-            date,
-            title,
-            heading,
-            paras,
+            args.chromium, args.hindi_font, size, family["office"], ref, date, title, heading, paras
         )
     pdf = Notice(family["office"])
     pdf.set_title(title)
@@ -973,9 +897,7 @@ def draw(family, item, args):
 def scan(pdf_bytes, seed):
     """Print and scan it: a slightly turned, grey, noisy picture."""
     rng = random.Random(seed)
-    page = (
-        pypdfium2.PdfDocument(pdf_bytes)[0].render(scale=150 / 72).to_pil().convert("L")
-    )
+    page = pypdfium2.PdfDocument(pdf_bytes)[0].render(scale=150 / 72).to_pil().convert("L")
     page = page.rotate(rng.uniform(-0.8, 0.8), fillcolor=255, resample=Image.BICUBIC)
     page = page.filter(ImageFilter.GaussianBlur(0.6))
     noise = Image.frombytes("L", page.size, rng.randbytes(page.width * page.height))
@@ -1003,12 +925,8 @@ def read(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument(
-        "--hindi-font", required=True, help="A TrueType font with Devanagari"
-    )
-    parser.add_argument(
-        "--chromium", required=True, help="Chromium or Chrome, to print Hindi"
-    )
+    parser.add_argument("--hindi-font", required=True, help="A TrueType font with Devanagari")
+    parser.add_argument("--chromium", required=True, help="Chromium or Chrome, to print Hindi")
     args = parser.parse_args()
 
     sys.path.insert(0, str(ROOT / "backend"))

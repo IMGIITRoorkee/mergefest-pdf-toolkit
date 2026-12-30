@@ -23,28 +23,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings")
 
-OFFICES = [
-    "Chief Warden",
-    "Dean of Students' Welfare",
-    "Academic Affairs",
-    "Central Library",
-]
-OFFICES += [
-    "Institute Hospital",
-    "Sports Council",
-    "Estate and Works",
-    "Computer Centre",
-]
-MONTHS = [
-    "January",
-    "March",
-    "May",
-    "July",
-    "August",
-    "October",
-    "November",
-    "December",
-]
+OFFICES = ["Chief Warden", "Dean of Students' Welfare", "Academic Affairs", "Central Library"]
+OFFICES += ["Institute Hospital", "Sports Council", "Estate and Works", "Computer Centre"]
+MONTHS = ["January", "March", "May", "July", "August", "October", "November", "December"]
 NOTICES = 2000
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
@@ -59,15 +40,12 @@ def text_of(number):
     sentences = []
     for start in range(0, 110, 22):
         sentence = " ".join(vocabulary[start : start + 22])
-        sentences.append(
-            f"{sentence} {own.randrange(1, 29)} {own.choice(MONTHS)} {year}."
-        )
+        sentences.append(f"{sentence} {own.randrange(1, 29)} {own.choice(MONTHS)} {year}.")
     office = OFFICES[notice % len(OFFICES)]
     return (
         f"Indian Institute of Technology Roorkee\nOffice of the {office}\n"
         f"No. OFF{notice % len(OFFICES)}/{notice}/{year}/{own.randrange(1, 400)} "
-        f"Dated: {own.randrange(1, 29)} {own.choice(MONTHS)} {year}\n"
-        + "\n".join(sentences)
+        f"Dated: {own.randrange(1, 29)} {own.choice(MONTHS)} {year}\n" + "\n".join(sentences)
     )
 
 
@@ -81,17 +59,9 @@ def prepare(number):
     from pdf_toolkit import versions
 
     text = text_of(number)
-    notice = versions.Notice(
-        title=f"Notice {number % NOTICES}", text=text, uploaded_at=NOW
-    )
+    notice = versions.Notice(title=f"Notice {number % NOTICES}", text=text, uploaded_at=NOW)
     signature = versions.signature(notice)
-    return (
-        notice.title,
-        text,
-        notice.text_sha256,
-        signature,
-        versions.band_keys(signature),
-    )
+    return notice.title, text, notice.text_sha256, signature, versions.band_keys(signature)
 
 
 def fill(numbers, pool):
@@ -140,9 +110,7 @@ def measure(numbers):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--documents", type=int, default=50_000)
-    parser.add_argument(
-        "--added", type=int, default=200, help="Documents to time at each size"
-    )
+    parser.add_argument("--added", type=int, default=200, help="Documents to time at each size")
     args = parser.parse_args()
 
     from django.conf import settings
@@ -153,9 +121,7 @@ def main():
         setup()
         call_command("migrate", verbosity=0)
 
-        print(
-            "| Documents stored | Median | 95th percentile | Slowest | Queries | Shortlist |"
-        )
+        print("| Documents stored | Median | 95th percentile | Slowest | Queries | Shortlist |")
         print("| --- | --- | --- | --- | --- | --- |")
         filled = 0
         with ProcessPoolExecutor(
