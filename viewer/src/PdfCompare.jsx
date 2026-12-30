@@ -1,6 +1,13 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import PdfViewer from "./PdfViewer.jsx";
+import {
+  buildPoints,
+  mapPosition,
+  readPosition,
+  scrollerOf,
+  scrollToPosition,
+} from "./syncScroll.js";
 import useCompare from "./useCompare.js";
 import useDocument from "./useDocument.js";
 
@@ -55,6 +62,81 @@ export default function PdfCompare({
     [changes, safeIndex],
   );
 
+  const [syncScroll, setSyncScroll] = useState(true);
+  const points = useMemo(() => buildPoints(result?.anchors || []), [result]);
+  const oldPane = useRef(null);
+  const newPane = useRef(null);
+  // The side the reader is scrolling. Only its scrolls move the other one, so
+  // the two can't chase each other, and a jump to a change isn't undone.
+  const driver = useRef(null);
+  // On a phone, where to be once the other side is shown.
+  const pending = useRef(null);
+  const paneOf = (side) => (side === "old" ? oldPane : newPane).current;
+
+  // The position on the other side that matches what `side` shows.
+  function matching(side) {
+    const position = readPosition(scrollerOf(paneOf(side)));
+    if (position === null || !points.length) return null;
+    return mapPosition(points, position, side === "old" ? 0 : 1);
+  }
+
+  function follow(side) {
+    const source = scrollerOf(paneOf(side));
+    const target = scrollerOf(paneOf(side === "old" ? "new" : "old"));
+    const position = matching(side);
+    if (position === null || !target) return;
+    if (source.scrollTop <= 0) target.scrollTop = 0;
+    else scrollToPosition(target, position);
+  }
+
+  function paneProps(side) {
+    const drive = () => {
+      driver.current = side;
+    };
+    return {
+      onWheelCapture: drive,
+      onPointerDownCapture: drive,
+      onTouchStartCapture: drive,
+      onKeyDownCapture: drive,
+      onScrollCapture: (event) => {
+        if (!syncScroll || driver.current !== side) return;
+        if (event.target === scrollerOf(paneOf(side))) follow(side);
+      },
+    };
+  }
+
+  function showChange(index) {
+    driver.current = null;
+    setActiveIndex(index);
+  }
+
+  function toggleSync() {
+    setSyncScroll(!syncScroll);
+    if (!syncScroll) follow(driver.current || mobileSide);
+  }
+
+  function showSide(side) {
+    if (side === mobileSide) return;
+    const position = syncScroll ? matching(mobileSide) : null;
+    pending.current = position === null ? null : { side, position };
+    driver.current = null;
+    setMobileSide(side);
+  }
+
+  useEffect(() => {
+    const wanted = pending.current;
+    if (!wanted || wanted.side !== mobileSide) return undefined;
+    const pane = wanted.side === "old" ? oldPane : newPane;
+    const apply = () => scrollToPosition(scrollerOf(pane.current), wanted.position);
+    // Again a moment later: the side that was hidden lays its pages out anew.
+    const frame = requestAnimationFrame(apply);
+    const timer = setTimeout(apply, 150);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [mobileSide]);
+
   let statusText = "Comparing…";
   if (error) {
     statusText = `Couldn't compare: ${error.message}`;
@@ -85,7 +167,7 @@ export default function PdfCompare({
           <button
             type="button"
             className="ptk-button"
-            onClick={() => setActiveIndex(Math.max(0, safeIndex - 1))}
+            onClick={() => showChange(Math.max(0, safeIndex - 1))}
             disabled={changes.length === 0 || safeIndex <= 0}
             aria-label="Previous change"
             title="Previous change"
@@ -96,7 +178,7 @@ export default function PdfCompare({
           <button
             type="button"
             className="ptk-button"
-            onClick={() => setActiveIndex(Math.min(changes.length - 1, safeIndex + 1))}
+            onClick={() => showChange(Math.min(changes.length - 1, safeIndex + 1))}
             disabled={changes.length === 0 || safeIndex >= changes.length - 1}
             aria-label="Next change"
             title="Next change"
@@ -105,18 +187,27 @@ export default function PdfCompare({
           </button>
         </div>
 
+        <button
+          type="button"
+          className={syncScroll ? "ptk-button ptk-toggle-active" : "ptk-button"}
+          onClick={toggleSync}
+          aria-pressed={syncScroll}
+        >
+          Sync scrolling: {syncScroll ? "On" : "Off"}
+        </button>
+
         <div className="ptk-compare-toggle" role="group" aria-label="Version">
           <button
             type="button"
             className={mobileSide === "old" ? "ptk-button ptk-toggle-active" : "ptk-button"}
-            onClick={() => setMobileSide("old")}
+            onClick={() => showSide("old")}
           >
             Old
           </button>
           <button
             type="button"
             className={mobileSide === "new" ? "ptk-button ptk-toggle-active" : "ptk-button"}
-            onClick={() => setMobileSide("new")}
+            onClick={() => showSide("new")}
           >
             New
           </button>
@@ -124,7 +215,12 @@ export default function PdfCompare({
       </div>
 
       <div className="ptk-compare-panes" data-mobile-side={mobileSide}>
-        <section className="ptk-compare-pane ptk-compare-pane-old" aria-label={oldTitle}>
+        <section
+          ref={oldPane}
+          className="ptk-compare-pane ptk-compare-pane-old"
+          aria-label={oldTitle}
+          {...paneProps("old")}
+        >
           <div className="ptk-compare-pane-title">{oldTitle}</div>
           <PdfViewer
             url={oldUrl}
@@ -135,7 +231,12 @@ export default function PdfCompare({
             focusPage={activeChange ? activeChange.oldPage : null}
           />
         </section>
-        <section className="ptk-compare-pane ptk-compare-pane-new" aria-label={newTitle}>
+        <section
+          ref={newPane}
+          className="ptk-compare-pane ptk-compare-pane-new"
+          aria-label={newTitle}
+          {...paneProps("new")}
+        >
           <div className="ptk-compare-pane-title">{newTitle}</div>
           <PdfViewer
             url={newUrl}
