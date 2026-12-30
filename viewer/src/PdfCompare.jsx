@@ -189,7 +189,7 @@ export default function PdfCompare({
 
         <button
           type="button"
-          className={syncScroll ? "ptk-button ptk-toggle-active" : "ptk-button"}
+          className="ptk-button ptk-compare-sync"
           onClick={toggleSync}
           aria-pressed={syncScroll}
         >
