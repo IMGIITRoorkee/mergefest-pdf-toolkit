@@ -4,7 +4,7 @@ from functools import wraps
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.core.validators import FileExtensionValidator
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
@@ -378,11 +378,22 @@ def parse_date(request, name):
     raise ValueError(f"'{name}' must be a date like 2026-12-01.")
 
 
+def default_search_page_size():
+    """How many results a page of search has when the request doesn't say."""
+    page_size = getattr(settings, "PDF_TOOLKIT_SEARCH_PAGE_SIZE", SEARCH_PAGE_SIZE)
+    if not isinstance(page_size, int) or not 1 <= page_size <= MAX_SEARCH_PAGE_SIZE:
+        raise ImproperlyConfigured(
+            "PDF_TOOLKIT_SEARCH_PAGE_SIZE must be a whole number "
+            f"from 1 to {MAX_SEARCH_PAGE_SIZE}, not {page_size!r}."
+        )
+    return page_size
+
+
 def parse_page_size(request):
     """The number in the `page_size` parameter, or the default if it's missing or empty."""
     value = request.GET.get("page_size", "")
     if not value:
-        return getattr(settings, "PDF_TOOLKIT_SEARCH_PAGE_SIZE", SEARCH_PAGE_SIZE)
+        return default_search_page_size()
     try:
         page_size = int(value)
     except ValueError:

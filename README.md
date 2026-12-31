@@ -43,6 +43,9 @@ PDF_TOOLKIT_CAN_MANAGE = "myapp.permissions.can_manage_notices"
 # The largest PDF the admin, API, and add_pdfs accept, in MB. 25 by default.
 PDF_TOOLKIT_MAX_UPLOAD_MB = 25
 
+# How many results a page of search has, from 1 to 100. 20 by default.
+PDF_TOOLKIT_SEARCH_PAGE_SIZE = 20
+
 # urls.py
 urlpatterns = [
     # ...
@@ -66,9 +69,13 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), with the best 3 pages of each notice before any others (see below), and up to 20 table rows matching the query (rows with the whole query in one cell first, otherwise rows containing every word across cells in any order): `{"query", "results": [{"document", "page", "snippet", "olderVersions", "replaced", "matchingPages"}], "replacedMatches", "tableRows": [{"document", "page", "columns", "cells"}]}`. Documents replaced by a newer version are left out unless you add `all=1` (see "Duplicate and revised notices"). Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), with the best 3 pages of each notice before any others (see below), and up to 20 table rows matching the query (rows with the whole query in one cell first, otherwise rows containing every word across cells in any order): `{"query", "count", "next", "previous", "results": [{"document", "page", "snippet", "olderVersions", "replaced", "matchingPages"}], "replacedMatches", "tableRows": [{"document", "page", "columns", "cells"}]}`. Documents replaced by a newer version are left out unless you add `all=1` (see "Duplicate and revised notices"). Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Optional `page` and `page_size` get later results (see below). Results from registered models have `"object"` instead of `"document"` (see below) |
 
-Each result is one page, and there are up to 20. So that one long notice can't fill them all, the best 3 pages of every matching notice come first, and any room left goes to the notices' other pages; both parts are in the order above. Within a notice, pages with every word in their own text come before pages that matched only through the title. `matchingPages` is how many pages of that notice match in total, after the date, visibility and replaced-version filters, so a client can say "and 27 more pages".
+Each result is one page of a PDF. They come 20 at a time: add `?page=2` for the next ones, and `page_size` (1 to 100) for more or fewer at a time. `count` is how many results there are in total, and `next` and `previous` are links to the results after and before these, or `null`. A `page` that doesn't exist returns `404`, and a `page` or `page_size` that isn't valid returns `400`, both with an `error`. `tableRows` and `replacedMatches` aren't split up, and are the same whichever `page` you ask for.
+
+`PDF_TOOLKIT_SEARCH_PAGE_SIZE` changes the default of 20. Any value that isn't a whole number from 1 to 100 fails Django's system check (`pdf_toolkit.E002`) at startup, and search raises `ImproperlyConfigured` if checks are bypassed.
+
+So that one long notice can't fill the first results, the best 3 pages of every matching notice come first, and any room left goes to the notices' other pages; both parts are in the order above. Within a notice, pages with every word in their own text come before pages that matched only through the title. `matchingPages` is how many pages of that notice match in total, after the date, visibility and replaced-version filters, so a client can say "and 27 more pages".
 
 A search with more than 10 different words returns `400` with an `error`; a word typed twice counts once.
 

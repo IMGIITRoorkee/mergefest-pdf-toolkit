@@ -2,8 +2,10 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse
 
+from pdf_toolkit.checks import check_search_page_size
 from pdf_toolkit.models import Document, Page
 from pdf_toolkit.search import MAX_QUERY_WORDS
 
@@ -334,6 +336,25 @@ def test_search_page_size_setting(client, settings, exam_notice):
 
     assert found_pages(search_exam(client).json()) == [1, 2, 3, 4, 5]
     assert found_pages(search_exam(client, page_size=2).json()) == [1, 2]
+
+
+@pytest.mark.parametrize("page_size", [0, -1, 101, "20", 2.5, None])
+def test_search_bad_page_size_setting(client, settings, exam_notice, page_size):
+    settings.PDF_TOOLKIT_SEARCH_PAGE_SIZE = page_size
+
+    [error] = check_search_page_size(None)
+    assert error.id == "pdf_toolkit.E002"
+    assert "PDF_TOOLKIT_SEARCH_PAGE_SIZE must be a whole number from 1 to 100" in error.msg
+    # A server that skips Django's checks still says which setting is wrong.
+    with pytest.raises(ImproperlyConfigured, match="PDF_TOOLKIT_SEARCH_PAGE_SIZE"):
+        search_exam(client)
+
+
+@pytest.mark.parametrize("page_size", [1, 100])
+def test_search_page_size_setting_limits_are_allowed(settings, page_size):
+    settings.PDF_TOOLKIT_SEARCH_PAGE_SIZE = page_size
+
+    assert check_search_page_size(None) == []
 
 
 def test_search_links_keep_the_rest_of_the_search(client, exam_notice):
