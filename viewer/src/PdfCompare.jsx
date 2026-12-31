@@ -89,20 +89,16 @@ export default function PdfCompare({
     else scrollToPosition(target, position);
   }
 
-  function paneProps(side) {
-    const drive = () => {
-      driver.current = side;
-    };
-    return {
-      onWheelCapture: drive,
-      onPointerDownCapture: drive,
-      onTouchStartCapture: drive,
-      onKeyDownCapture: drive,
-      onScrollCapture: (event) => {
-        if (!syncScroll || driver.current !== side) return;
-        if (event.target === scrollerOf(paneOf(side))) follow(side);
-      },
-    };
+  // Each pane names its side in data-side. These are passed straight to the
+  // elements, so the refs are only touched in events, never while rendering.
+  function drive(event) {
+    driver.current = event.currentTarget.dataset.side;
+  }
+
+  function onPaneScroll(event) {
+    const { side } = event.currentTarget.dataset;
+    if (!syncScroll || driver.current !== side) return;
+    if (event.target === scrollerOf(event.currentTarget)) follow(side);
   }
 
   function showChange(index) {
@@ -219,7 +215,12 @@ export default function PdfCompare({
           ref={oldPane}
           className="ptk-compare-pane ptk-compare-pane-old"
           aria-label={oldTitle}
-          {...paneProps("old")}
+          data-side="old"
+          onWheelCapture={drive}
+          onPointerDownCapture={drive}
+          onTouchStartCapture={drive}
+          onKeyDownCapture={drive}
+          onScrollCapture={onPaneScroll}
         >
           <div className="ptk-compare-pane-title">{oldTitle}</div>
           <PdfViewer
@@ -235,7 +236,12 @@ export default function PdfCompare({
           ref={newPane}
           className="ptk-compare-pane ptk-compare-pane-new"
           aria-label={newTitle}
-          {...paneProps("new")}
+          data-side="new"
+          onWheelCapture={drive}
+          onPointerDownCapture={drive}
+          onTouchStartCapture={drive}
+          onKeyDownCapture={drive}
+          onScrollCapture={onPaneScroll}
         >
           <div className="ptk-compare-pane-title">{newTitle}</div>
           <PdfViewer
