@@ -1,0 +1,72 @@
+{
+  "about": "One heading over two columns, with a second heading row that names each.",
+  "tune": true,
+  "title": "Seats for PG admission",
+  "ref": "IITR/2026/108",
+  "dated": "9 December 2026",
+  "from": "Dean, Academic Affairs",
+  "blocks": [
+    {
+      "html": "<p>The number of seats in each programme is given below.</p>"
+    },
+    {
+      "table": {
+        "id": "pg-seats",
+        "rows": [
+          [
+            {
+              "text": "Programme",
+              "rowspan": 2,
+              "colspan": 1
+            },
+            {
+              "text": "Seats",
+              "rowspan": 1,
+              "colspan": 2
+            },
+            {
+              "text": "Interview",
+              "rowspan": 2,
+              "colspan": 1
+            }
+          ],
+          [
+            "Regular",
+            "Part time"
+          ],
+          [
+            "Structures",
+            "24",
+            "4",
+            "8 Mar 2027"
+          ],
+          [
+            "Hydraulics",
+            "20",
+            "2",
+            "9 Mar 2027"
+          ],
+          [
+            "Transport",
+            "18",
+            "6",
+            "10 Mar 2027"
+          ],
+          [
+            "Geotechnical",
+            "22",
+            "3",
+            "11 Mar 2027"
+          ]
+        ],
+        "headingRows": 2,
+        "features": [
+          "colspan",
+          "two-heading-rows"
+        ],
+        "style": "text-align:center"
+      }
+    }
+  ],
+  "style": "thead th[colspan='2']{text-align:center}"
+}

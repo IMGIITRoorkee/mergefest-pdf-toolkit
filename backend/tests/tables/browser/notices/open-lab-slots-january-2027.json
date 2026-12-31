@@ -1,0 +1,59 @@
+{
+  "about": "Some cells are empty.",
+  "tune": true,
+  "title": "Open lab slots",
+  "ref": "IITR/2026/103",
+  "dated": "4 December 2026",
+  "from": "Head, Physics",
+  "blocks": [
+    {
+      "html": "<p>Students who missed an experiment can finish it in the slots below.</p>"
+    },
+    {
+      "table": {
+        "id": "open-lab",
+        "rows": [
+          [
+            "Lab",
+            "Monday",
+            "Wednesday",
+            "Friday"
+          ],
+          [
+            "Optics",
+            "09:00",
+            "",
+            "14:00"
+          ],
+          [
+            "Mechanics",
+            "",
+            "11:00",
+            ""
+          ],
+          [
+            "Electronics",
+            "10:00",
+            "10:00",
+            "16:00"
+          ],
+          [
+            "Modern physics",
+            "",
+            "",
+            "09:00"
+          ],
+          [
+            "Heat",
+            "15:00",
+            "",
+            "15:00"
+          ]
+        ],
+        "features": [
+          "empty-cells"
+        ]
+      }
+    }
+  ]
+}

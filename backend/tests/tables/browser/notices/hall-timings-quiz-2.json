@@ -1,0 +1,56 @@
+{
+  "about": "A plain heading with a line under it and no other lines.",
+  "tune": true,
+  "title": "Halls for the second quiz",
+  "ref": "IITR/2026/104",
+  "dated": "5 December 2026",
+  "from": "Academic Section",
+  "blocks": [
+    {
+      "html": "<p>Be in your seat ten minutes before the quiz starts.</p>"
+    },
+    {
+      "table": {
+        "id": "quiz-halls",
+        "rows": [
+          [
+            "Hall",
+            "From",
+            "To",
+            "Seats"
+          ],
+          [
+            "LHC-101",
+            "09:00",
+            "10:00",
+            "120"
+          ],
+          [
+            "LHC-102",
+            "09:00",
+            "10:00",
+            "90"
+          ],
+          [
+            "LHC-205",
+            "11:00",
+            "12:00",
+            "150"
+          ],
+          [
+            "Convocation Hall",
+            "14:00",
+            "15:00",
+            "650"
+          ]
+        ],
+        "class": "under-heading plain",
+        "borders": "minimal",
+        "features": [
+          "plain-heading"
+        ]
+      }
+    }
+  ],
+  "style": "body{font-family:Georgia}"
+}

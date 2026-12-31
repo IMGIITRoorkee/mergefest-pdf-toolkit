@@ -1,0 +1,44 @@
+{
+  "about": "A plain heading and no lines at all, so nothing separates it from the rows.",
+  "tune": true,
+  "title": "Counter timings in the winter break",
+  "ref": "IITR/2026/105",
+  "dated": "6 December 2026",
+  "from": "Registrar's Office",
+  "blocks": [
+    {
+      "html": "<p>The counters will be open for shorter hours from 14 December.</p>"
+    },
+    {
+      "table": {
+        "id": "counter-timings",
+        "rows": [
+          [
+            "Counter",
+            "Opens",
+            "Closes"
+          ],
+          [
+            "Academic section",
+            "10:00",
+            "13:00"
+          ],
+          [
+            "Bank",
+            "10:00",
+            "16:00"
+          ],
+          [
+            "Post office",
+            "09:30",
+            "17:00"
+          ]
+        ],
+        "class": "plain",
+        "features": [
+          "plain-heading"
+        ]
+      }
+    }
+  ]
+}

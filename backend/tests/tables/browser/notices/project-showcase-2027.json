@@ -1,0 +1,16 @@
+{
+  "about": "Two events side by side, each with its own day, time and place.",
+  "tune": false,
+  "title": "Project showcase",
+  "ref": "IITR/2026/135",
+  "dated": "9 December 2026",
+  "from": "Design Club",
+  "blocks": [
+    {
+      "html": "<p>Come to either of the two showcases. Entry is free.</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Showcase for schools</b><br>22 February 2027<br>10:00 to 13:00<br>Lawn 2</div><div><b>Showcase for students</b><br>23 February 2027<br>16:00 to 20:00<br>Lawn 5</div></div>"
+    }
+  ]
+}

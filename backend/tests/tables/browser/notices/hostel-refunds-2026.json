@@ -1,0 +1,57 @@
+{
+  "about": "Numbers in the middle of the column, amounts in brackets, and a total in bold.",
+  "tune": false,
+  "title": "Refund of caution money",
+  "ref": "IITR/2026/131",
+  "dated": "5 December 2026",
+  "from": "Accounts Section",
+  "blocks": [
+    {
+      "html": "<p>The amounts below will be paid into bank accounts by 15 January.</p>"
+    },
+    {
+      "table": {
+        "id": "refunds",
+        "rows": [
+          [
+            "Batch",
+            "Students",
+            "Refund (Rs.)",
+            "Cut (Rs.)"
+          ],
+          [
+            "B.Tech.",
+            "812",
+            "5,000",
+            "0"
+          ],
+          [
+            "B.Arch.",
+            "38",
+            "5,000",
+            "250"
+          ],
+          [
+            "M.Tech.",
+            "640",
+            "4,000",
+            "0"
+          ],
+          [
+            "Total",
+            "1,490",
+            "14,000",
+            "250"
+          ]
+        ],
+        "style": "width:80%",
+        "features": [
+          "numbers-right",
+          "total-row"
+        ],
+        "class": "numbers-right"
+      }
+    }
+  ],
+  "style": "body{font-family:'Times New Roman'}tbody tr:last-child{font-weight:700}"
+}

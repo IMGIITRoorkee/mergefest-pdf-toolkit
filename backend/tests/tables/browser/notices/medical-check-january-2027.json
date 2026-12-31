@@ -1,0 +1,295 @@
+{
+  "about": "Goes on to the next page, where the heading is repeated.",
+  "tune": true,
+  "title": "Medical check of new students",
+  "ref": "IITR/2026/107",
+  "dated": "8 December 2026",
+  "from": "Institute Hospital",
+  "blocks": [
+    {
+      "html": "<p>New students must come to the hospital for a medical check as below.</p>"
+    },
+    {
+      "table": {
+        "id": "medical-check",
+        "rows": [
+          [
+            "Date",
+            "Department",
+            "Room",
+            "Reporting time"
+          ],
+          [
+            "4 Jan 2027",
+            "Civil (UG)",
+            "B-101",
+            "09:30"
+          ],
+          [
+            "4 Jan 2027",
+            "Mechanical (UG)",
+            "B-108",
+            "11:00"
+          ],
+          [
+            "4 Jan 2027",
+            "Electrical (UG)",
+            "B-115",
+            "13:30"
+          ],
+          [
+            "5 Jan 2027",
+            "Chemical (UG)",
+            "B-122",
+            "09:00"
+          ],
+          [
+            "5 Jan 2027",
+            "Metallurgy (UG)",
+            "B-129",
+            "11:30"
+          ],
+          [
+            "5 Jan 2027",
+            "Architecture (UG)",
+            "B-136",
+            "13:00"
+          ],
+          [
+            "6 Jan 2027",
+            "Physics (UG)",
+            "B-103",
+            "09:30"
+          ],
+          [
+            "6 Jan 2027",
+            "Chemistry (UG)",
+            "B-110",
+            "11:00"
+          ],
+          [
+            "6 Jan 2027",
+            "Mathematics (UG)",
+            "B-117",
+            "13:30"
+          ],
+          [
+            "7 Jan 2027",
+            "Earth sciences (UG)",
+            "B-124",
+            "09:00"
+          ],
+          [
+            "7 Jan 2027",
+            "Biosciences (UG)",
+            "B-131",
+            "11:30"
+          ],
+          [
+            "7 Jan 2027",
+            "Hydrology (UG)",
+            "B-138",
+            "13:00"
+          ],
+          [
+            "8 Jan 2027",
+            "Civil (UG)",
+            "B-105",
+            "09:30"
+          ],
+          [
+            "8 Jan 2027",
+            "Mechanical (UG)",
+            "B-112",
+            "11:00"
+          ],
+          [
+            "8 Jan 2027",
+            "Electrical (UG)",
+            "B-119",
+            "13:30"
+          ],
+          [
+            "9 Jan 2027",
+            "Chemical (UG)",
+            "B-126",
+            "09:00"
+          ],
+          [
+            "9 Jan 2027",
+            "Metallurgy (UG)",
+            "B-133",
+            "11:30"
+          ],
+          [
+            "9 Jan 2027",
+            "Architecture (UG)",
+            "B-140",
+            "13:00"
+          ],
+          [
+            "10 Jan 2027",
+            "Physics (UG)",
+            "B-107",
+            "09:30"
+          ],
+          [
+            "10 Jan 2027",
+            "Chemistry (UG)",
+            "B-114",
+            "11:00"
+          ],
+          [
+            "10 Jan 2027",
+            "Mathematics (UG)",
+            "B-121",
+            "13:30"
+          ],
+          [
+            "11 Jan 2027",
+            "Earth sciences (UG)",
+            "B-128",
+            "09:00"
+          ],
+          [
+            "11 Jan 2027",
+            "Biosciences (UG)",
+            "B-135",
+            "11:30"
+          ],
+          [
+            "11 Jan 2027",
+            "Hydrology (UG)",
+            "B-102",
+            "13:00"
+          ],
+          [
+            "12 Jan 2027",
+            "Civil (PG)",
+            "B-109",
+            "09:30"
+          ],
+          [
+            "12 Jan 2027",
+            "Mechanical (PG)",
+            "B-116",
+            "11:00"
+          ],
+          [
+            "12 Jan 2027",
+            "Electrical (PG)",
+            "B-123",
+            "13:30"
+          ],
+          [
+            "13 Jan 2027",
+            "Chemical (PG)",
+            "B-130",
+            "09:00"
+          ],
+          [
+            "13 Jan 2027",
+            "Metallurgy (PG)",
+            "B-137",
+            "11:30"
+          ],
+          [
+            "13 Jan 2027",
+            "Architecture (PG)",
+            "B-104",
+            "13:00"
+          ],
+          [
+            "14 Jan 2027",
+            "Physics (PG)",
+            "B-111",
+            "09:30"
+          ],
+          [
+            "14 Jan 2027",
+            "Chemistry (PG)",
+            "B-118",
+            "11:00"
+          ],
+          [
+            "14 Jan 2027",
+            "Mathematics (PG)",
+            "B-125",
+            "13:30"
+          ],
+          [
+            "15 Jan 2027",
+            "Earth sciences (PG)",
+            "B-132",
+            "09:00"
+          ],
+          [
+            "15 Jan 2027",
+            "Biosciences (PG)",
+            "B-139",
+            "11:30"
+          ],
+          [
+            "15 Jan 2027",
+            "Hydrology (PG)",
+            "B-106",
+            "13:00"
+          ],
+          [
+            "16 Jan 2027",
+            "Civil (PG)",
+            "B-113",
+            "09:30"
+          ],
+          [
+            "16 Jan 2027",
+            "Mechanical (PG)",
+            "B-120",
+            "11:00"
+          ],
+          [
+            "16 Jan 2027",
+            "Electrical (PG)",
+            "B-127",
+            "13:30"
+          ],
+          [
+            "17 Jan 2027",
+            "Chemical (PG)",
+            "B-134",
+            "09:00"
+          ],
+          [
+            "17 Jan 2027",
+            "Metallurgy (PG)",
+            "B-101",
+            "11:30"
+          ],
+          [
+            "17 Jan 2027",
+            "Architecture (PG)",
+            "B-108",
+            "13:00"
+          ],
+          [
+            "18 Jan 2027",
+            "Physics (PG)",
+            "B-115",
+            "09:30"
+          ],
+          [
+            "18 Jan 2027",
+            "Chemistry (PG)",
+            "B-122",
+            "11:00"
+          ]
+        ],
+        "breakAfterRow": 33,
+        "repeatHeading": true,
+        "features": [
+          "continued"
+        ]
+      }
+    }
+  ]
+}

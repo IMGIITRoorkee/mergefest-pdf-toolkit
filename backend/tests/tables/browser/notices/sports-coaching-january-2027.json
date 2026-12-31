@@ -1,0 +1,74 @@
+{
+  "about": "Two tables on one page.",
+  "tune": true,
+  "title": "Coaching and court charges",
+  "ref": "IITR/2026/106",
+  "dated": "7 December 2026",
+  "from": "Sports Officer",
+  "blocks": [
+    {
+      "html": "<p>Coaching starts again on 4 January at these times.</p>"
+    },
+    {
+      "table": {
+        "id": "coaching",
+        "rows": [
+          [
+            "Sport",
+            "Days",
+            "Time"
+          ],
+          [
+            "Badminton",
+            "Monday, Thursday",
+            "06:30"
+          ],
+          [
+            "Swimming",
+            "Tuesday, Friday",
+            "07:00"
+          ],
+          [
+            "Tennis",
+            "Saturday",
+            "16:30"
+          ]
+        ],
+        "features": [
+          "two-on-page"
+        ]
+      }
+    },
+    {
+      "html": "<p>Guests can use the courts after paying at the office.</p>"
+    },
+    {
+      "table": {
+        "id": "court-charges",
+        "rows": [
+          [
+            "Court",
+            "Charge for an hour (Rs.)"
+          ],
+          [
+            "Badminton",
+            "100"
+          ],
+          [
+            "Tennis",
+            "150"
+          ],
+          [
+            "Squash",
+            "120"
+          ]
+        ],
+        "features": [
+          "two-on-page"
+        ],
+        "style": "width:60%"
+      }
+    }
+  ],
+  "style": "body{font-family:'Times New Roman';font-size:15px}"
+}

@@ -1,0 +1,22 @@
+{
+  "about": "A letter with its address and reference lines set out at both sides.",
+  "tune": false,
+  "title": "Books not returned",
+  "ref": "IITR/2026/129",
+  "dated": "3 December 2026",
+  "from": "Librarian",
+  "blocks": [
+    {
+      "html": "<div class=\"ref\"><span><b>To</b></span><span><b>From</b></span></div><div class=\"ref\"><span>All heads of departments</span><span>Mahatma Gandhi Central Library</span></div><div class=\"ref\"><span>IIT Roorkee 247667</span><span>IIT Roorkee 247667</span></div>"
+    },
+    {
+      "html": "<p><b>Subject: Books not returned by 30 November 2026</b></p>"
+    },
+    {
+      "html": "<p>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. </p>"
+    },
+    {
+      "html": "<div class=\"ref\"><span>Enclosed: list of 14 books</span><span>Page 1 of 3</span></div>"
+    }
+  ]
+}

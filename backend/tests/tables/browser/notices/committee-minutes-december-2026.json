@@ -1,0 +1,19 @@
+{
+  "about": "Three signatures side by side, two of them over a line.",
+  "tune": false,
+  "title": "Minutes of the mess committee",
+  "ref": "IITR/2026/127",
+  "dated": "1 December 2026",
+  "from": "Mess Committee",
+  "blocks": [
+    {
+      "html": "<p>The committee met on 9 December 2026 and agreed on the points below.</p>"
+    },
+    {
+      "html": "<ol><li>Dinner will start at 19:30 from 1 January.</li><li>The menu will change on 15 January.</li><li>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. </li></ol>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Secretary</b><hr>Azad Bhawan<br>9 December 2026</div><div><b>Warden</b><hr>Azad Bhawan<br>10 December 2026</div><div><b>Chief Warden</b><hr>Council of Wardens<br>11 December 2026</div></div>"
+    }
+  ]
+}

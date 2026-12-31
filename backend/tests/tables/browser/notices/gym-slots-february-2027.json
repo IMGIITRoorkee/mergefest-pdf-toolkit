@@ -1,0 +1,61 @@
+{
+  "about": "Tall rows and a heading on two lines.",
+  "tune": false,
+  "title": "Gym slots",
+  "ref": "IITR/2026/130",
+  "dated": "4 December 2026",
+  "from": "Sports Officer",
+  "blocks": [
+    {
+      "html": "<p>The gym will be open to students in the slots below.</p>"
+    },
+    {
+      "table": {
+        "id": "gym-slots",
+        "rows": [
+          [
+            "Slot",
+            "Starts at",
+            "Most people allowed at one time",
+            "For"
+          ],
+          [
+            "A",
+            "06:00",
+            "40",
+            "Everyone"
+          ],
+          [
+            "B",
+            "07:30",
+            "40",
+            "Women only"
+          ],
+          [
+            "C",
+            "17:00",
+            "55",
+            "Everyone"
+          ],
+          [
+            "D",
+            "19:00",
+            "55",
+            "Institute teams"
+          ]
+        ],
+        "widths": [
+          "12%",
+          "20%",
+          "24%",
+          "44%"
+        ],
+        "style": "",
+        "features": [
+          "multiline-heading"
+        ]
+      }
+    }
+  ],
+  "style": "td{padding:7px 12px 7px 0}"
+}
