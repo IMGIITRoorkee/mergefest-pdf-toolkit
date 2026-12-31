@@ -1,0 +1,57 @@
+{
+  "about": "Typed with spaces in a typewriter font.",
+  "tune": true,
+  "title": "Trains to Delhi in the winter break",
+  "ref": "IITR/2026/113",
+  "dated": "14 December 2026",
+  "from": "Students' Welfare Office",
+  "blocks": [
+    {
+      "html": "<p>Tickets under the student concession can be booked from the counter near the main gate.</p>"
+    },
+    {
+      "html": "<pre style=\"font:13px 'Courier New'\"><b>Train             Leaves    Reaches Delhi    Days</b>\nShatabdi          06:20     10:45            Daily\nJan Shatabdi      07:05     11:30            Mon to Sat\nMussoorie Exp     22:40     05:55            Daily\nNanda Devi        00:35     05:15            Mon, Wed, Fri</pre>"
+    }
+  ],
+  "labels": [
+    {
+      "id": "trains",
+      "rows": [
+        [
+          "Train",
+          "Leaves",
+          "Reaches Delhi",
+          "Days"
+        ],
+        [
+          "Shatabdi",
+          "06:20",
+          "10:45",
+          "Daily"
+        ],
+        [
+          "Jan Shatabdi",
+          "07:05",
+          "11:30",
+          "Mon to Sat"
+        ],
+        [
+          "Mussoorie Exp",
+          "22:40",
+          "05:55",
+          "Daily"
+        ],
+        [
+          "Nanda Devi",
+          "00:35",
+          "05:15",
+          "Mon, Wed, Fri"
+        ]
+      ],
+      "features": [
+        "typed-with-spaces"
+      ]
+    }
+  ],
+  "style": "body{font:13px/1.5 'Courier New'}"
+}

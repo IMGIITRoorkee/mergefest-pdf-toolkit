@@ -1,0 +1,13 @@
+{
+  "about": "Numbered rules in two columns under one bold line each.",
+  "tune": false,
+  "title": "Rules of the quiz contest",
+  "ref": "IITR/2026/137",
+  "dated": "11 December 2026",
+  "from": "Quiz Club",
+  "blocks": [
+    {
+      "html": "<div class=\"side\"><div><b>Before the quiz</b><br>(a) Teams of 3 only<br>(b) Come by 17:45<br>(c) Bring 2 pens</div><div><b>During the quiz</b><br>(a) No phones<br>(b) 30 seconds to answer<br>(c) 1 pass for each team</div></div>"
+    }
+  ]
+}

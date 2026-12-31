@@ -1,0 +1,19 @@
+{
+  "about": "A list of names in two columns.",
+  "tune": true,
+  "title": "Volunteers for the convocation",
+  "ref": "IITR/2026/121",
+  "dated": "22 December 2026",
+  "from": "Dean of Students' Welfare",
+  "blocks": [
+    {
+      "html": "<p>These students have been selected as volunteers.</p>"
+    },
+    {
+      "html": "<b>Selected students</b>"
+    },
+    {
+      "html": "<div class=\"side\"><div>1. Aarav Rao<br>2. Diya Sen<br>3. Kabir Das</div><div>4. Meera Nair<br>5. Rohan Jain<br>6. Tara Bose</div></div>"
+    }
+  ]
+}

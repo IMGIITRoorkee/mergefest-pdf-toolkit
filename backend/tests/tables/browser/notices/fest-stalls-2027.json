@@ -1,0 +1,65 @@
+{
+  "about": "One heading over two columns; amounts on the right.",
+  "tune": true,
+  "title": "Charges for food stalls at the fest",
+  "ref": "IITR/2026/110",
+  "dated": "11 December 2026",
+  "from": "Dean of Students' Welfare",
+  "blocks": [
+    {
+      "html": "<p>Stalls will be given to students first. The charges include power for the whole day.</p>"
+    },
+    {
+      "table": {
+        "id": "fest-stalls",
+        "rows": [
+          [
+            {
+              "text": "Stall",
+              "rowspan": 2,
+              "colspan": 1
+            },
+            {
+              "text": "Charge (Rs.)",
+              "rowspan": 1,
+              "colspan": 2
+            }
+          ],
+          [
+            "One day",
+            "Three days"
+          ],
+          [
+            "Small",
+            "1,500",
+            "4,000"
+          ],
+          [
+            "Medium",
+            "2,500",
+            "6,500"
+          ],
+          [
+            "Large",
+            "4,000",
+            "10,500"
+          ],
+          [
+            "Food truck",
+            "5,000",
+            "13,000"
+          ]
+        ],
+        "headingRows": 2,
+        "borders": "minimal",
+        "class": "under-heading numbers-right",
+        "features": [
+          "colspan",
+          "two-heading-rows",
+          "numbers-right"
+        ]
+      }
+    }
+  ],
+  "style": "thead th[colspan='2']{text-align:center!important}"
+}

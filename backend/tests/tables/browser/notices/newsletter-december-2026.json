@@ -1,0 +1,13 @@
+{
+  "about": "Text in two columns with bold headings.",
+  "tune": true,
+  "title": "Campus newsletter",
+  "ref": "IITR/2026/119",
+  "dated": "20 December 2026",
+  "from": "Media Cell",
+  "blocks": [
+    {
+      "html": "<div class=\"columns\"><p><b>Hostels</b><br>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. Repairs in 3 bhawans will finish by 28 December.</p><p>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. </p><p><b>Messes</b><br>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. Dinner will be served from 19:30 to 21:30 until 5 January.</p><p>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. </p></div>"
+    }
+  ]
+}

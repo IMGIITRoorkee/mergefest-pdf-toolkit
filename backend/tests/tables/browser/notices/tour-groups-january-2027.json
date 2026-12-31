@@ -1,0 +1,16 @@
+{
+  "about": "Two lists of numbered names, each with a bold heading.",
+  "tune": false,
+  "title": "Groups for the site visit",
+  "ref": "IITR/2026/124",
+  "dated": "25 December 2026",
+  "from": "Head, Civil Engineering",
+  "blocks": [
+    {
+      "html": "<p>Each group will go in its own bus. Wear shoes and a helmet.</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Group A</b><br>1. Ishaan Verma<br>2. Naina Gill<br>3. Omar Sheikh<br>4. Priya Menon</div><div><b>Group B</b><br>1. Rhea Kapoor<br>2. Samar Joshi<br>3. Tanvi Iyer<br>4. Yash Gupta</div></div>"
+    }
+  ]
+}

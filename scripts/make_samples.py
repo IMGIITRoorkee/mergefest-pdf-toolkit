@@ -18,7 +18,8 @@ table, so the two can't disagree.
 
 The PDFs in backend/tests/tables/word/ were exported from Word by hand, so that
 not every table is drawn by fpdf2. They are never rewritten here; their labels,
-in word/labels.json, are copied into labels.json.
+in word/labels.json, are copied into labels.json. So are those of the notices
+in backend/tests/tables/browser/, which scripts/make_browser_notices.mjs prints.
 """
 
 import io
@@ -45,6 +46,7 @@ TABLES = ROOT / "backend" / "tests" / "tables"
 TABLE_NOTICES = TABLES / "notices"
 TABLE_PDFS = TABLES / "pdfs"
 WORD_LABELS = TABLES / "word" / "labels.json"
+BROWSER_LABELS = TABLES / "browser" / "labels.json"
 CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
 FORM_FOOTER = "Sample form for pdf-toolkit. Made up for testing; not a real form."
@@ -725,7 +727,8 @@ def write_labels():
             "table, heading rows first; a merged cell's text is repeated in every row and "
             "column it covers, and `spans` says which cells were merged (row and col of "
             "the top left one, counted from 0). `pageRows` says which rows are drawn on "
-            "which page. A notice with no tables has an empty list."
+            "which page. A notice with no tables has an empty list. `tune` is false for "
+            "notices kept aside: don't look at them while changing the rules in tables.py."
         ),
         "tableCount": tables,
         "documents": LABELS,
@@ -1782,7 +1785,8 @@ def main():
     files = sorted(TABLE_NOTICES.glob("*.json"))
     for path in files:
         table_notice(path)
-    LABELS.extend(json.loads(WORD_LABELS.read_text(encoding="utf-8"))["documents"])
+    for path in (WORD_LABELS, BROWSER_LABELS):
+        LABELS.extend(json.loads(path.read_text(encoding="utf-8"))["documents"])
     tables = write_labels()
     print(f"{TABLE_PDFS.relative_to(ROOT).as_posix()}: {len(files)} notices")
     print(f"{tables} labelled tables in all")

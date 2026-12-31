@@ -1,0 +1,19 @@
+{
+  "about": "Three addresses side by side.",
+  "tune": true,
+  "title": "Important addresses",
+  "ref": "IITR/2026/118",
+  "dated": "19 December 2026",
+  "from": "Registrar's Office",
+  "blocks": [
+    {
+      "html": "<p>Letters for these offices should be sent to the addresses below.</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Library</b><br>Main building<br>Roorkee 247667<br>Phone 285001</div><div><b>Hospital</b><br>Hospital road<br>Roorkee 247667<br>Phone 285002</div><div><b>Estate office</b><br>Near gate 1<br>Roorkee 247667<br>Phone 285003</div></div>"
+    },
+    {
+      "html": "<p>Parcels are kept at the main gate.</p>"
+    }
+  ]
+}

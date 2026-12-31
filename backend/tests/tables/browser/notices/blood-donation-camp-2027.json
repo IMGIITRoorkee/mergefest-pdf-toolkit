@@ -1,0 +1,54 @@
+{
+  "about": "The date is written once for two rows.",
+  "tune": true,
+  "title": "Blood donation camp",
+  "ref": "IITR/2026/111",
+  "dated": "12 December 2026",
+  "from": "NSS Office",
+  "blocks": [
+    {
+      "html": "<p>The camp is open to all students and staff who are 18 or older.</p>"
+    },
+    {
+      "table": {
+        "id": "blood-donation",
+        "rows": [
+          [
+            "Date",
+            "Shift",
+            "Place"
+          ],
+          [
+            {
+              "text": "19 Jan 2027",
+              "rowspan": 2,
+              "colspan": 1
+            },
+            "09:00 - 12:00",
+            "Hospital, first floor"
+          ],
+          [
+            "14:00 - 17:00",
+            "Convocation Hall"
+          ],
+          [
+            {
+              "text": "20 Jan 2027",
+              "rowspan": 2,
+              "colspan": 1
+            },
+            "09:00 - 12:00",
+            "Hospital, first floor"
+          ],
+          [
+            "14:00 - 17:00",
+            "Students' Club"
+          ]
+        ],
+        "features": [
+          "rowspan"
+        ]
+      }
+    }
+  ]
+}

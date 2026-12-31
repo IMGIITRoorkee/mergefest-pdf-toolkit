@@ -1,6 +1,6 @@
 {
-  "about": "What every table in the sample notices really contains, written by scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole table, heading rows first; a merged cell's text is repeated in every row and column it covers, and `spans` says which cells were merged (row and col of the top left one, counted from 0). `pageRows` says which rows are drawn on which page. A notice with no tables has an empty list.",
-  "tableCount": 29,
+  "about": "What every table in the sample notices really contains, written by scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole table, heading rows first; a merged cell's text is repeated in every row and column it covers, and `spans` says which cells were merged (row and col of the top left one, counted from 0). `pageRows` says which rows are drawn on which page. A notice with no tables has an empty list. `tune` is false for notices kept aside: don't look at them while changing the rules in tables.py.",
+  "tableCount": 50,
   "documents": [
     {
       "file": "samples/exam-schedule-autumn-2026.pdf",
@@ -937,6 +937,714 @@
           "headingRepeated": true
         }
       ]
+    },
+    {
+      "file": "backend/tests/tables/browser/bhawan-fund-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "bhawan-fund",
+          "pages": [1],
+          "borders": "none",
+          "features": ["empty-cells", "multiline", "numbers-right"],
+          "headingRows": 1,
+          "rows": [
+            ["Bhawan", "Asked", "Given", "Paid on"],
+            ["Azad", "40,000", "35,000", "7 Dec 2026"],
+            ["Cautley", "25,000", "25,000", ""],
+            ["Vigyan Kunj, with the new block for married students", "60,000", "", ""],
+            ["Govind", "30,000", "30,000", "9 Dec 2026"],
+            ["Jawahar", "45,000", "40,000", "9 Dec 2026"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/blood-donation-camp-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "blood-donation",
+          "pages": [1],
+          "borders": "none",
+          "features": ["rowspan"],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Shift", "Place"],
+            ["19 Jan 2027", "09:00 - 12:00", "Hospital, first floor"],
+            ["19 Jan 2027", "14:00 - 17:00", "Convocation Hall"],
+            ["20 Jan 2027", "09:00 - 12:00", "Hospital, first floor"],
+            ["20 Jan 2027", "14:00 - 17:00", "Students' Club"]
+          ],
+          "spans": [
+            {"row": 1, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 3, "col": 0, "rowspan": 2, "colspan": 1}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/bus-pass-form-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/committee-minutes-december-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/convocation-poster-2026.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/counter-timings-winter.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "counter-timings",
+          "pages": [1],
+          "borders": "none",
+          "features": ["plain-heading"],
+          "headingRows": 1,
+          "rows": [
+            ["Counter", "Opens", "Closes"],
+            ["Academic section", "10:00", "13:00"],
+            ["Bank", "10:00", "16:00"],
+            ["Post office", "09:30", "17:00"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/exam-dos-and-donts.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/fest-stalls-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "fest-stalls",
+          "pages": [1],
+          "borders": "minimal",
+          "features": ["colspan", "numbers-right", "two-heading-rows"],
+          "headingRows": 2,
+          "rows": [
+            ["Stall", "Charge (Rs.)", "Charge (Rs.)"],
+            ["Stall", "One day", "Three days"],
+            ["Small", "1,500", "4,000"],
+            ["Medium", "2,500", "6,500"],
+            ["Large", "4,000", "10,500"],
+            ["Food truck", "5,000", "13,000"]
+          ],
+          "spans": [
+            {"row": 0, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 0, "col": 1, "rowspan": 1, "colspan": 2}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/guest-lecture-january-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/gym-slots-february-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "gym-slots",
+          "pages": [1],
+          "borders": "none",
+          "features": ["multiline-heading"],
+          "headingRows": 1,
+          "rows": [
+            ["Slot", "Starts at", "Most people allowed at one time", "For"],
+            ["A", "06:00", "40", "Everyone"],
+            ["B", "07:30", "40", "Women only"],
+            ["C", "17:00", "55", "Everyone"],
+            ["D", "19:00", "55", "Institute teams"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/hall-timings-quiz-2.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "quiz-halls",
+          "pages": [1],
+          "borders": "minimal",
+          "features": ["plain-heading"],
+          "headingRows": 1,
+          "rows": [
+            ["Hall", "From", "To", "Seats"],
+            ["LHC-101", "09:00", "10:00", "120"],
+            ["LHC-102", "09:00", "10:00", "90"],
+            ["LHC-205", "11:00", "12:00", "150"],
+            ["Convocation Hall", "14:00", "15:00", "650"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/holiday-homework-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "reading-list",
+          "pages": [1],
+          "borders": "none",
+          "features": ["no-numbers"],
+          "headingRows": 1,
+          "rows": [
+            ["Theme", "Book", "Kept at"],
+            ["Cities", "The City We Share", "Main library"],
+            ["Rivers", "Water and People", "Department library"],
+            ["Work", "A Day at the Mill", "Main library"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/hostel-caretakers-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/hostel-refunds-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "refunds",
+          "pages": [1],
+          "borders": "none",
+          "features": ["numbers-right", "total-row"],
+          "headingRows": 1,
+          "rows": [
+            ["Batch", "Students", "Refund (Rs.)", "Cut (Rs.)"],
+            ["B.Tech.", "812", "5,000", "0"],
+            ["B.Arch.", "38", "5,000", "250"],
+            ["M.Tech.", "640", "4,000", "0"],
+            ["Total", "1,490", "14,000", "250"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/important-addresses-2026.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/library-letter-december-2026.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/makeup-tests-february-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "makeup-tests",
+          "pages": [1],
+          "borders": "none",
+          "features": ["narrow-gaps"],
+          "headingRows": 1,
+          "rows": [
+            ["Course", "Room", "Date", "Time"],
+            ["CEN-101", "L-1", "4 Feb 2027", "09:00"],
+            ["MAN-001", "L-2", "5 Feb 2027", "09:00"],
+            ["PHN-005", "L-3", "6 Feb 2027", "14:00"],
+            ["ECN-203", "L-3", "8 Feb 2027", "16:00"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/medical-check-january-2027.pdf",
+      "pageCount": 2,
+      "tune": true,
+      "tables": [
+        {
+          "id": "medical-check",
+          "pages": [1, 2],
+          "borders": "none",
+          "features": ["continued"],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Department", "Room", "Reporting time"],
+            ["4 Jan 2027", "Civil (UG)", "B-101", "09:30"],
+            ["4 Jan 2027", "Mechanical (UG)", "B-108", "11:00"],
+            ["4 Jan 2027", "Electrical (UG)", "B-115", "13:30"],
+            ["5 Jan 2027", "Chemical (UG)", "B-122", "09:00"],
+            ["5 Jan 2027", "Metallurgy (UG)", "B-129", "11:30"],
+            ["5 Jan 2027", "Architecture (UG)", "B-136", "13:00"],
+            ["6 Jan 2027", "Physics (UG)", "B-103", "09:30"],
+            ["6 Jan 2027", "Chemistry (UG)", "B-110", "11:00"],
+            ["6 Jan 2027", "Mathematics (UG)", "B-117", "13:30"],
+            ["7 Jan 2027", "Earth sciences (UG)", "B-124", "09:00"],
+            ["7 Jan 2027", "Biosciences (UG)", "B-131", "11:30"],
+            ["7 Jan 2027", "Hydrology (UG)", "B-138", "13:00"],
+            ["8 Jan 2027", "Civil (UG)", "B-105", "09:30"],
+            ["8 Jan 2027", "Mechanical (UG)", "B-112", "11:00"],
+            ["8 Jan 2027", "Electrical (UG)", "B-119", "13:30"],
+            ["9 Jan 2027", "Chemical (UG)", "B-126", "09:00"],
+            ["9 Jan 2027", "Metallurgy (UG)", "B-133", "11:30"],
+            ["9 Jan 2027", "Architecture (UG)", "B-140", "13:00"],
+            ["10 Jan 2027", "Physics (UG)", "B-107", "09:30"],
+            ["10 Jan 2027", "Chemistry (UG)", "B-114", "11:00"],
+            ["10 Jan 2027", "Mathematics (UG)", "B-121", "13:30"],
+            ["11 Jan 2027", "Earth sciences (UG)", "B-128", "09:00"],
+            ["11 Jan 2027", "Biosciences (UG)", "B-135", "11:30"],
+            ["11 Jan 2027", "Hydrology (UG)", "B-102", "13:00"],
+            ["12 Jan 2027", "Civil (PG)", "B-109", "09:30"],
+            ["12 Jan 2027", "Mechanical (PG)", "B-116", "11:00"],
+            ["12 Jan 2027", "Electrical (PG)", "B-123", "13:30"],
+            ["13 Jan 2027", "Chemical (PG)", "B-130", "09:00"],
+            ["13 Jan 2027", "Metallurgy (PG)", "B-137", "11:30"],
+            ["13 Jan 2027", "Architecture (PG)", "B-104", "13:00"],
+            ["14 Jan 2027", "Physics (PG)", "B-111", "09:30"],
+            ["14 Jan 2027", "Chemistry (PG)", "B-118", "11:00"],
+            ["14 Jan 2027", "Mathematics (PG)", "B-125", "13:30"],
+            ["15 Jan 2027", "Earth sciences (PG)", "B-132", "09:00"],
+            ["15 Jan 2027", "Biosciences (PG)", "B-139", "11:30"],
+            ["15 Jan 2027", "Hydrology (PG)", "B-106", "13:00"],
+            ["16 Jan 2027", "Civil (PG)", "B-113", "09:30"],
+            ["16 Jan 2027", "Mechanical (PG)", "B-120", "11:00"],
+            ["16 Jan 2027", "Electrical (PG)", "B-127", "13:30"],
+            ["17 Jan 2027", "Chemical (PG)", "B-134", "09:00"],
+            ["17 Jan 2027", "Metallurgy (PG)", "B-101", "11:30"],
+            ["17 Jan 2027", "Architecture (PG)", "B-108", "13:00"],
+            ["18 Jan 2027", "Physics (PG)", "B-115", "09:30"],
+            ["18 Jan 2027", "Chemistry (PG)", "B-122", "11:00"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 34},
+            {"page": 2, "from": 34, "to": 45}
+          ],
+          "headingRepeated": true
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/mess-charges-spring-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "mess-charges",
+          "pages": [1],
+          "borders": "minimal",
+          "features": ["numbers-right"],
+          "headingRows": 1,
+          "rows": [
+            ["Item", "Autumn", "Spring"],
+            ["Mess advance", "18,000", "19,500"],
+            ["Establishment", "4,500", "4,500"],
+            ["Water and power", "950", "1,250"],
+            ["Extras", "1,200", "1,200"],
+            ["Total", "24,650", "26,450"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/mess-menu-change-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/newsletter-december-2026.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/office-order-january-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/open-lab-slots-january-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "open-lab",
+          "pages": [1],
+          "borders": "none",
+          "features": ["empty-cells"],
+          "headingRows": 1,
+          "rows": [
+            ["Lab", "Monday", "Wednesday", "Friday"],
+            ["Optics", "09:00", "", "14:00"],
+            ["Mechanics", "", "11:00", ""],
+            ["Electronics", "10:00", "10:00", "16:00"],
+            ["Modern physics", "", "", "09:00"],
+            ["Heat", "15:00", "", "15:00"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/project-reviews-spring-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "project-reviews",
+          "pages": [1],
+          "borders": "horizontal-lines",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Groups", "Committee"],
+            ["15 Feb 2027", "1 to 12", "Three members from the structures group and one from another department"],
+            ["16 Feb 2027", "13 to 24", "Two members from hydraulics and two from transport"],
+            ["17 Feb 2027", "25 to 31", "To be announced"],
+            ["18 Feb 2027", "32 to 40", "Three members from the geotechnical group and one from another department"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/project-showcase-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/quiz-rules-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/room-keys-january-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "room-keys",
+          "pages": [1],
+          "borders": "none",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Bhawan", "What to bring"],
+            ["4 Jan 2027", "Rajendra Bhawan", "Fee receipt, identity card and two recent photographs of passport size"],
+            ["5 Jan 2027", "Sarojini Bhawan", "Fee receipt and identity card"],
+            ["6 Jan 2027", "Ravindra Bhawan", "Room allotment letter, fee receipt and the undertaking signed by a parent or guardian"],
+            ["7 Jan 2027", "Kasturba Bhawan", "Fee receipt and identity card"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/room-shifting-january-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/seat-count-pg-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "pg-seats",
+          "pages": [1],
+          "borders": "none",
+          "features": ["colspan", "two-heading-rows"],
+          "headingRows": 2,
+          "rows": [
+            ["Programme", "Seats", "Seats", "Interview"],
+            ["Programme", "Regular", "Part time", "Interview"],
+            ["Structures", "24", "4", "8 Mar 2027"],
+            ["Hydraulics", "20", "2", "9 Mar 2027"],
+            ["Transport", "18", "6", "10 Mar 2027"],
+            ["Geotechnical", "22", "3", "11 Mar 2027"]
+          ],
+          "spans": [
+            {"row": 0, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 0, "col": 1, "rowspan": 1, "colspan": 2},
+            {"row": 0, "col": 3, "rowspan": 2, "colspan": 1}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/selected-volunteers-2026.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/shuttle-february-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": [
+        {
+          "id": "shuttle",
+          "pages": [1],
+          "borders": "none",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Leaves", "From", "Reaches"],
+            ["06:00", "Main gate", "10:15"],
+            ["13:30", "Hospital gate", "17:45"],
+            ["18:00", "Main gate", "22:30"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        },
+        {
+          "id": "shuttle-fares",
+          "pages": [1],
+          "borders": "all",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["From", "Fare (Rs.)"],
+            ["Roorkee", "450"],
+            ["Muzaffarnagar", "300"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 3}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/sports-coaching-january-2027.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "coaching",
+          "pages": [1],
+          "borders": "none",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Sport", "Days", "Time"],
+            ["Badminton", "Monday, Thursday", "06:30"],
+            ["Swimming", "Tuesday, Friday", "07:00"],
+            ["Tennis", "Saturday", "16:30"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        },
+        {
+          "id": "court-charges",
+          "pages": [1],
+          "borders": "none",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Court", "Charge for an hour (Rs.)"],
+            ["Badminton", "100"],
+            ["Tennis", "150"],
+            ["Squash", "120"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/tour-groups-january-2027.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/trains-winter-break-2026.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": [
+        {
+          "id": "trains",
+          "pages": [1],
+          "borders": "none",
+          "features": ["typed-with-spaces"],
+          "headingRows": 1,
+          "rows": [
+            ["Train", "Leaves", "Reaches Delhi", "Days"],
+            ["Shatabdi", "06:20", "10:45", "Daily"],
+            ["Jan Shatabdi", "07:05", "11:30", "Mon to Sat"],
+            ["Mussoorie Exp", "22:40", "05:55", "Daily"],
+            ["Nanda Devi", "00:35", "05:15", "Mon, Wed, Fri"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/ug-handbook-contents.pdf",
+      "pageCount": 1,
+      "tune": false,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/browser/viva-list-january-2027.pdf",
+      "pageCount": 2,
+      "tune": false,
+      "tables": [
+        {
+          "id": "viva-list",
+          "pages": [1, 2],
+          "borders": "none",
+          "features": ["continued-no-heading"],
+          "headingRows": 1,
+          "rows": [
+            ["Roll no.", "Branch", "Viva on", "At"],
+            ["26110001", "CE", "11 Jan 2027", "10:00"],
+            ["26110014", "ME", "11 Jan 2027", "11:20"],
+            ["26110027", "EE", "11 Jan 2027", "12:40"],
+            ["26110040", "CH", "11 Jan 2027", "13:00"],
+            ["26110053", "MT", "12 Jan 2027", "10:20"],
+            ["26110066", "AR", "12 Jan 2027", "11:40"],
+            ["26110079", "CE", "12 Jan 2027", "12:00"],
+            ["26110092", "ME", "12 Jan 2027", "13:20"],
+            ["26110105", "EE", "13 Jan 2027", "10:40"],
+            ["26110118", "CH", "13 Jan 2027", "11:00"],
+            ["26110131", "MT", "13 Jan 2027", "12:20"],
+            ["26110144", "AR", "13 Jan 2027", "13:40"],
+            ["26110157", "CE", "14 Jan 2027", "10:00"],
+            ["26110170", "ME", "14 Jan 2027", "11:20"],
+            ["26110183", "EE", "14 Jan 2027", "12:40"],
+            ["26110196", "CH", "14 Jan 2027", "13:00"],
+            ["26110209", "MT", "15 Jan 2027", "10:20"],
+            ["26110222", "AR", "15 Jan 2027", "11:40"],
+            ["26110235", "CE", "15 Jan 2027", "12:00"],
+            ["26110248", "ME", "15 Jan 2027", "13:20"],
+            ["26110261", "EE", "16 Jan 2027", "10:40"],
+            ["26110274", "CH", "16 Jan 2027", "11:00"],
+            ["26110287", "MT", "16 Jan 2027", "12:20"],
+            ["26110300", "AR", "16 Jan 2027", "13:40"],
+            ["26110313", "CE", "17 Jan 2027", "10:00"],
+            ["26110326", "ME", "17 Jan 2027", "11:20"],
+            ["26110339", "EE", "17 Jan 2027", "12:40"],
+            ["26110352", "CH", "17 Jan 2027", "13:00"],
+            ["26110365", "MT", "18 Jan 2027", "10:20"],
+            ["26110378", "AR", "18 Jan 2027", "11:40"],
+            ["26110391", "CE", "18 Jan 2027", "12:00"],
+            ["26110404", "ME", "18 Jan 2027", "13:20"],
+            ["26110417", "EE", "19 Jan 2027", "10:40"],
+            ["26110430", "CH", "19 Jan 2027", "11:00"],
+            ["26110443", "MT", "19 Jan 2027", "12:20"],
+            ["26110456", "AR", "19 Jan 2027", "13:40"],
+            ["26110469", "CE", "20 Jan 2027", "10:00"],
+            ["26110482", "ME", "20 Jan 2027", "11:20"],
+            ["26110495", "EE", "20 Jan 2027", "12:40"],
+            ["26110508", "CH", "20 Jan 2027", "13:00"],
+            ["26110521", "MT", "21 Jan 2027", "10:20"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 34},
+            {"page": 2, "from": 34, "to": 42}
+          ],
+          "headingRepeated": false
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/browser/water-supply-december-2026.pdf",
+      "pageCount": 1,
+      "tune": true,
+      "tables": []
     }
   ]
 }

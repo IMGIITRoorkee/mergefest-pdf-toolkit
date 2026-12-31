@@ -1,0 +1,16 @@
+{
+  "about": "Cards with a room and a phone number each, side by side.",
+  "tune": false,
+  "title": "Caretakers on duty in the break",
+  "ref": "IITR/2026/126",
+  "dated": "27 December 2026",
+  "from": "Council of Wardens",
+  "blocks": [
+    {
+      "html": "<p>Call the caretaker of your bhawan if a tap or a light is broken.</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Azad Bhawan</b><br>Room 12<br>Phone 285110<br>Until 22:00</div><div><b>Cautley Bhawan</b><br>Room 3<br>Phone 285120<br>Until 21:00</div><div><b>Govind Bhawan</b><br>Room 8<br>Phone 285130<br>Until 22:00</div></div>"
+    }
+  ]
+}

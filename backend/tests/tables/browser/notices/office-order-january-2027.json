@@ -1,0 +1,19 @@
+{
+  "about": "Names and their new posts joined by leader dots, then two signatures.",
+  "tune": false,
+  "title": "Office order",
+  "ref": "IITR/2026/136",
+  "dated": "10 December 2026",
+  "from": "Registrar's Office",
+  "blocks": [
+    {
+      "html": "<p>The following changes take effect from 1 February 2027.</p>"
+    },
+    {
+      "html": "<p>1. Shri A. Sample ............ Accounts Section, room 14<br>2. Smt. B. Example .......... Academic Section, room 21<br>3. Shri C. Placeholder ...... Estate Office, room 3</p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Prepared by</b><br>Section Officer<br>Ext. 5012<br>28 January 2027</div><div><b>Approved by</b><br>Registrar<br>Ext. 5001<br>29 January 2027</div></div>"
+    }
+  ]
+}

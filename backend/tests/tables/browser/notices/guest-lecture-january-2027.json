@@ -1,0 +1,16 @@
+{
+  "about": "Bold names with their values after them, two on each line.",
+  "tune": false,
+  "title": "Guest lecture on river floods",
+  "ref": "IITR/2026/125",
+  "dated": "26 December 2026",
+  "from": "Head, Hydrology",
+  "blocks": [
+    {
+      "html": "<div class=\"side\"><div><b>Date:</b> 12 January 2027<br><b>Time:</b> 17:00<br><b>Venue:</b> Room 204</div><div><b>Speaker:</b> Dr. A. Sample<br><b>Length:</b> 90 minutes<br><b>Seats:</b> 180</div></div>"
+    },
+    {
+      "html": "<p>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. </p>"
+    }
+  ]
+}

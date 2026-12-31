@@ -80,7 +80,7 @@ The PDFs the extraction tests use are made by `backend/tests/pdfs.py`. To try th
 
 #### Table extraction
 
-`.[dev]` also installs the optional `tables` extra, here and in CI, so the table tests always run. After changing `pdf_toolkit/tables.py`, see how many cells come out right:
+`.[dev]` also installs the optional `tables` extra, here and in CI, so the table tests always run. After changing `pdf_toolkit/tables.py` or `unlined.py`, see how many cells come out right:
 
 ```sh
 # in backend/, with the venv active
@@ -88,6 +88,8 @@ pytest tests/test_table_accuracy.py -s
 ```
 
 The test fails if the numbers drop, if something that isn't a table is read as one, or if a wrong table is marked certain. If they improve, raise the numbers at the top of the file.
+
+Notices with `"tune": false` in `tests/tables/browser/notices/` are kept aside to check the rules on. Don't look at how they're read while changing the rules; if one leads to a change, set it to `true` and add a new one.
 Run `python manage.py reindex` to update documents you already added.
 
 #### Duplicate and revised notices
