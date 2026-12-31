@@ -1,0 +1,16 @@
+{
+  "about": "Two short lists side by side.",
+  "tune": true,
+  "title": "Instructions for the end-term examination",
+  "ref": "IITR/2026/116",
+  "dated": "17 December 2026",
+  "from": "Controller of Examinations",
+  "blocks": [
+    {
+      "html": "<p>Students are requested to keep their identity cards with them at all times and to follow the instructions of the staff on duty. </p>"
+    },
+    {
+      "html": "<div class=\"side\"><div><b>Do</b><br>Carry your identity card<br>Reach the hall by 08:45<br>Switch off your phone<br>Sign the attendance sheet</div><div><b>Don't</b><br>Bring notes or books<br>Leave before 10:00<br>Share a calculator<br>Write on the question paper</div></div>"
+    }
+  ]
+}

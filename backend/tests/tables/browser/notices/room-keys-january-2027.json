@@ -1,0 +1,57 @@
+{
+  "about": "Cells that run over several lines, short cells at the top of the row.",
+  "tune": true,
+  "title": "Collecting room keys",
+  "ref": "IITR/2026/101",
+  "dated": "2 December 2026",
+  "from": "Chief Warden",
+  "blocks": [
+    {
+      "html": "<p>First year students will collect their room keys as below. Come only on the day given for your bhawan.</p>"
+    },
+    {
+      "table": {
+        "id": "room-keys",
+        "rows": [
+          [
+            "Date",
+            "Bhawan",
+            "What to bring"
+          ],
+          [
+            "4 Jan 2027",
+            "Rajendra Bhawan",
+            "Fee receipt, identity card and two recent photographs of passport size"
+          ],
+          [
+            "5 Jan 2027",
+            "Sarojini Bhawan",
+            "Fee receipt and identity card"
+          ],
+          [
+            "6 Jan 2027",
+            "Ravindra Bhawan",
+            "Room allotment letter, fee receipt and the undertaking signed by a parent or guardian"
+          ],
+          [
+            "7 Jan 2027",
+            "Kasturba Bhawan",
+            "Fee receipt and identity card"
+          ]
+        ],
+        "widths": [
+          "22%",
+          "28%",
+          "50%"
+        ],
+        "features": [
+          "multiline"
+        ],
+        "style": "border-spacing:0 6px;border-collapse:separate"
+      }
+    },
+    {
+      "html": "<p>Keys not collected by 10 January will be given to students on the waiting list.</p>"
+    }
+  ]
+}

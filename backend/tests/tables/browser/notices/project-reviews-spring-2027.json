@@ -1,0 +1,57 @@
+{
+  "about": "Lines between the rows, and short cells in the middle of the row.",
+  "tune": false,
+  "title": "Reviews of BTP projects",
+  "ref": "IITR/2026/112",
+  "dated": "13 December 2026",
+  "from": "Head, Civil Engineering",
+  "blocks": [
+    {
+      "html": "<p>Each group will present its work to the committee as below.</p>"
+    },
+    {
+      "table": {
+        "id": "project-reviews",
+        "rows": [
+          [
+            "Date",
+            "Groups",
+            "Committee"
+          ],
+          [
+            "15 Feb 2027",
+            "1 to 12",
+            "Three members from the structures group and one from another department"
+          ],
+          [
+            "16 Feb 2027",
+            "13 to 24",
+            "Two members from hydraulics and two from transport"
+          ],
+          [
+            "17 Feb 2027",
+            "25 to 31",
+            "To be announced"
+          ],
+          [
+            "18 Feb 2027",
+            "32 to 40",
+            "Three members from the geotechnical group and one from another department"
+          ]
+        ],
+        "widths": [
+          "20%",
+          "20%",
+          "42%"
+        ],
+        "style": "width:88%",
+        "borders": "horizontal-lines",
+        "class": "between-rows middle",
+        "features": [
+          "multiline"
+        ]
+      }
+    }
+  ],
+  "style": "body{font-family:Georgia;font-size:13px}"
+}
