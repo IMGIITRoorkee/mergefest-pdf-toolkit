@@ -788,6 +788,165 @@ describe("PdfViewer", () => {
     expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf", expect.anything());
   });
 
+  it("scrolls when the page prop changes without reloading the document", async () => {
+    const onPageChange = vi.fn();
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={1} onPageChange={onPageChange} />,
+    );
+    await findPage("Page 1 of 3");
+    expect(loadDocument).toHaveBeenCalledTimes(1);
+
+    rerender(<PdfViewer url="/notice.pdf" page={3} onPageChange={onPageChange} />);
+    await findPage("Page 3 of 3");
+    expect(loadDocument).toHaveBeenCalledTimes(1);
+
+    // Scrolling reports the new page, and passing that page back doesn't snap scrollTop.
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 3");
+    expect(onPageChange).toHaveBeenLastCalledWith(2);
+
+    rerender(<PdfViewer url="/notice.pdf" page={2} onPageChange={onPageChange} />);
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it("ignores late onPageChange values after the reader has scrolled on", async () => {
+    pdf = fakePdf([PAGE, PAGE, PAGE, PAGE]);
+    const onPageChange = vi.fn();
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={1} onPageChange={onPageChange} />,
+    );
+    await findPage("Page 1 of 4");
+
+    const scroller = document.querySelector(".ptk-scroll");
+    // Scroll to page 2 (starts at 824), then page 4 (starts at 2472).
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 4");
+    fireEvent.scroll(scroller, { target: { scrollTop: 2400 } });
+    await findPage("Page 4 of 4");
+    expect(onPageChange.mock.calls).toEqual([[2], [4]]);
+
+    // Parent passes back the older reported page 2: scroll position must stay at 2400.
+    rerender(<PdfViewer url="/notice.pdf" page={2} onPageChange={onPageChange} />);
+    await act(() => Promise.resolve());
+    expect(scroller.scrollTop).toBe(2400);
+    await findPage("Page 4 of 4");
+  });
+
+  it("scrolls when page changes even without onPageChange after manual scrolling", async () => {
+    pdf = fakePdf([PAGE, PAGE, PAGE, PAGE]);
+    const { rerender } = render(<PdfViewer url="/notice.pdf" page={1} />);
+    await findPage("Page 1 of 4");
+
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 4");
+    fireEvent.scroll(scroller, { target: { scrollTop: 2400 } });
+    await findPage("Page 4 of 4");
+
+    rerender(<PdfViewer url="/notice.pdf" page={2} />);
+    await findPage("Page 2 of 4");
+  });
+
+  it("can jump back to the initial page after jumping away", async () => {
+    pdf = fakePdf([PAGE, PAGE, PAGE, PAGE, PAGE]);
+    const onPageChange = vi.fn();
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={5} onPageChange={onPageChange} />,
+    );
+    await findPage("Page 5 of 5");
+
+    rerender(<PdfViewer url="/notice.pdf" page={3} onPageChange={onPageChange} />);
+    await findPage("Page 3 of 5");
+
+    rerender(<PdfViewer url="/notice.pdf" page={5} onPageChange={onPageChange} />);
+    await findPage("Page 5 of 5");
+  });
+
+  it("allows jumping to a page after debounced scroll echoes and real jumps", async () => {
+    pdf = fakePdf([PAGE, PAGE, PAGE, PAGE]);
+    const onPageChange = vi.fn();
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={1} onPageChange={onPageChange} />,
+    );
+    await findPage("Page 1 of 4");
+
+    // Scroll 2 -> 3 -> 2, parent debounces and passes back 2, then jumps to 3.
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 4");
+    fireEvent.scroll(scroller, { target: { scrollTop: 1500 } });
+    await findPage("Page 3 of 4");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 4");
+
+    rerender(<PdfViewer url="/notice.pdf" page={2} onPageChange={onPageChange} />);
+    await act(() => Promise.resolve());
+
+    rerender(<PdfViewer url="/notice.pdf" page={3} onPageChange={onPageChange} />);
+    await findPage("Page 3 of 4");
+
+    // Real jump clears leftover logged entries (e.g. if parent only logs onPageChange).
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 4");
+    rerender(<PdfViewer url="/notice.pdf" page={4} onPageChange={onPageChange} />);
+    await findPage("Page 4 of 4");
+    rerender(<PdfViewer url="/notice.pdf" page={2} onPageChange={onPageChange} />);
+    await findPage("Page 2 of 4");
+  });
+
+  it("expires old reportedPages so scrolling 1 -> 2 -> 1 with a debounced parent doesn't block jumping to 2", async () => {
+    pdf = fakePdf([PAGE, PAGE, PAGE]);
+    const onPageChange = vi.fn();
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={1} onPageChange={onPageChange} />,
+    );
+    await findPage("Page 1 of 3");
+
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 3");
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+    await findPage("Page 1 of 3");
+
+    // Wait for reportedPages to expire after scrolling stops (parent's page stayed 1).
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    rerender(<PdfViewer url="/notice.pdf" page={2} onPageChange={onPageChange} />);
+    await findPage("Page 2 of 3");
+  });
+
+  it("expires old reportedPages when parent only logs onPageChange (scroll 2 -> 3 -> 2, then jump to 3)", async () => {
+    pdf = fakePdf([PAGE, PAGE, PAGE]);
+    const logged = [];
+    const { rerender } = render(
+      <PdfViewer url="/notice.pdf" page={1} onPageChange={(p) => logged.push(p)} />,
+    );
+    await findPage("Page 1 of 3");
+
+    const scroller = document.querySelector(".ptk-scroll");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 3");
+    fireEvent.scroll(scroller, { target: { scrollTop: 1500 } });
+    await findPage("Page 3 of 3");
+    fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
+    await findPage("Page 2 of 3");
+    expect(logged).toEqual([2, 3, 2]);
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    rerender(<PdfViewer url="/notice.pdf" page={3} onPageChange={(p) => logged.push(p)} />);
+    await findPage("Page 3 of 3");
+  });
+
+  it("keeps initialPage working when page is not passed", async () => {
+    const { rerender } = render(<PdfViewer url="/notice.pdf" initialPage={2} />);
+    await findPage("Page 2 of 3");
+
+    rerender(<PdfViewer url="/notice.pdf" initialPage={3} />);
+    await findPage("Page 2 of 3");
+  });
+
   it("stops loading when it goes away", async () => {
     const task = loadingTask(pdf);
     loadDocument.mockImplementation(() => task);
