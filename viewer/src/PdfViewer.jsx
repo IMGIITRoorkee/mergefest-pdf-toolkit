@@ -713,7 +713,7 @@ function Viewer({
           event.preventDefault();
           viewer.scrollBy({
             top: -viewer.clientHeight * 0.75,
-            behavior: isRepeated ? "instant" : "smooth",
+            behavior: "instant",
           });
         } else {
           event.preventDefault();
@@ -726,7 +726,7 @@ function Viewer({
           event.preventDefault();
           viewer.scrollBy({
             top: viewer.clientHeight * 0.75,
-            behavior: isRepeated ? "instant" : "smooth",
+            behavior: "instant",
           });
         } else {
           event.preventDefault();

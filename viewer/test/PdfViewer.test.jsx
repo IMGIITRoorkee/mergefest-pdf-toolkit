@@ -364,7 +364,7 @@ describe("PdfViewer", () => {
     expectPage("Page 2 of 3");
   });
 
-  it("scrolls vertically when the current page is taller than the viewer", async () => {
+  it("scrolls vertically page-down when the current page is taller than the viewer", async () => {
     render(<PdfViewer url="/notice.pdf" />);
     await findPage("Page 1 of 3");
 
@@ -384,7 +384,32 @@ describe("PdfViewer", () => {
 
     expect(scrollBy).toHaveBeenCalledWith({
       top: 600,
-      behavior: "smooth",
+      behavior: "instant",
+    });
+    expectPage("Page 1 of 3");
+  });
+
+  it("scrolls vertically page-up when the current page is taller than the viewer", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+
+    const viewer = document.querySelector(".ptk-scroll");
+    const page = document.querySelector('[data-page="1"]');
+    const scrollBy = vi.fn();
+
+    mockPageDimensions(page, viewer, {
+      pageWidth: 600,
+      pageHeight: 1800,
+      viewerWidth: 1000,
+      viewerHeight: 800,
+    });
+
+    viewer.scrollBy = scrollBy;
+    fireEvent.keyDown(viewer, { key: "PageUp" });
+
+    expect(scrollBy).toHaveBeenCalledWith({
+      top: -600,
+      behavior: "instant",
     });
     expectPage("Page 1 of 3");
   });
