@@ -656,6 +656,7 @@ function Viewer({
   }
 
   function handleKeyDown(event) {
+    const isRepeated = event.repeat;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     // Something in a page used the key already: an arrow key moving added
     // text or a tick in Fill in mode, say.
@@ -671,17 +672,66 @@ function Viewer({
       return;
     }
 
+    const pages = scrollRef.current?.querySelectorAll(".ptk-page");
+
+    const currentPage = pages?.[pageRef.current - 1];
+    const viewer = scrollRef.current;
+
+    if (!currentPage || !viewer) return;
+
+    const isPageWide = currentPage.getBoundingClientRect().width > viewer.clientWidth;
+
+    const isPageTall = currentPage.getBoundingClientRect().height > viewer.clientHeight;
+
     switch (event.key) {
       case "ArrowLeft":
-      case "PageUp":
-        event.preventDefault();
-        scrollToPage(pageRef.current - 1);
+        if (isPageWide) {
+          event.preventDefault();
+          viewer.scrollBy({
+            left: -60,
+          });
+        } else {
+          event.preventDefault();
+          scrollToPage(pageRef.current - 1);
+        }
         break;
 
       case "ArrowRight":
+        if (isPageWide) {
+          event.preventDefault();
+          viewer.scrollBy({
+            left: 60,
+          });
+        } else {
+          event.preventDefault();
+          scrollToPage(pageRef.current + 1);
+        }
+        break;
+
+      case "PageUp":
+        if (isPageTall) {
+          event.preventDefault();
+          viewer.scrollBy({
+            top: -viewer.clientHeight * 0.75,
+            behavior: isRepeated ? "instant" : "smooth",
+          });
+        } else {
+          event.preventDefault();
+          scrollToPage(pageRef.current - 1);
+        }
+        break;
+
       case "PageDown":
-        event.preventDefault();
-        scrollToPage(pageRef.current + 1);
+        if (isPageTall) {
+          event.preventDefault();
+          viewer.scrollBy({
+            top: viewer.clientHeight * 0.75,
+            behavior: isRepeated ? "instant" : "smooth",
+          });
+        } else {
+          event.preventDefault();
+          scrollToPage(pageRef.current + 1);
+        }
         break;
 
       case "Home":
@@ -709,7 +759,6 @@ function Viewer({
         break;
     }
   }
-
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !layout.length) return;

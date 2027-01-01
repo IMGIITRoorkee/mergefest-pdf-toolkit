@@ -40,6 +40,23 @@ const expectPage = (label) => expect(pageBox()).toHaveAccessibleDescription(labe
 
 const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
+const mockPageDimensions = (page, viewer, { pageWidth, pageHeight, viewerWidth, viewerHeight }) => {
+  vi.spyOn(page, "getBoundingClientRect").mockReturnValue({
+    width: pageWidth,
+    height: pageHeight,
+  });
+
+  Object.defineProperty(viewer, "clientWidth", {
+    configurable: true,
+    value: viewerWidth,
+  });
+
+  Object.defineProperty(viewer, "clientHeight", {
+    configurable: true,
+    value: viewerHeight,
+  });
+};
+
 let pdf;
 
 beforeEach(() => {
@@ -305,6 +322,90 @@ describe("PdfViewer", () => {
 
     await user.keyboard("{End}");
     expectPage("Page 3 of 3");
+  });
+  it("scrolls horizontally when the current page is wider than the viewer", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+
+    const viewer = document.querySelector(".ptk-scroll");
+    const page = document.querySelector('[data-page="1"]');
+    const scrollBy = vi.fn();
+
+    mockPageDimensions(page, viewer, {
+      pageWidth: 1800,
+      pageHeight: 800,
+      viewerWidth: 1000,
+      viewerHeight: 800,
+    });
+
+    viewer.scrollBy = scrollBy;
+    fireEvent.keyDown(viewer, { key: "ArrowRight" });
+
+    expect(scrollBy).toHaveBeenCalledWith({ left: 60 });
+    expectPage("Page 1 of 3");
+  });
+
+  it("navigates to the next page when the current page fits horizontally", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+
+    const viewer = document.querySelector(".ptk-scroll");
+    const page = document.querySelector('[data-page="1"]');
+
+    mockPageDimensions(page, viewer, {
+      pageWidth: 800,
+      pageHeight: 800,
+      viewerWidth: 1000,
+      viewerHeight: 800,
+    });
+
+    fireEvent.keyDown(viewer, { key: "ArrowRight" });
+
+    expectPage("Page 2 of 3");
+  });
+
+  it("scrolls vertically when the current page is taller than the viewer", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+
+    const viewer = document.querySelector(".ptk-scroll");
+    const page = document.querySelector('[data-page="1"]');
+    const scrollBy = vi.fn();
+
+    mockPageDimensions(page, viewer, {
+      pageWidth: 600,
+      pageHeight: 1800,
+      viewerWidth: 1000,
+      viewerHeight: 800,
+    });
+
+    viewer.scrollBy = scrollBy;
+    fireEvent.keyDown(viewer, { key: "PageDown" });
+
+    expect(scrollBy).toHaveBeenCalledWith({
+      top: 600,
+      behavior: "smooth",
+    });
+    expectPage("Page 1 of 3");
+  });
+
+  it("navigates to the next page when the current page fits vertically", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+
+    const viewer = document.querySelector(".ptk-scroll");
+    const page = document.querySelector('[data-page="1"]');
+
+    mockPageDimensions(page, viewer, {
+      pageWidth: 600,
+      pageHeight: 700,
+      viewerWidth: 1000,
+      viewerHeight: 800,
+    });
+
+    fireEvent.keyDown(viewer, { key: "PageDown" });
+
+    expectPage("Page 2 of 3");
   });
   it("zooms in using + and =", async () => {
     render(<PdfViewer url="/notice.pdf" />);

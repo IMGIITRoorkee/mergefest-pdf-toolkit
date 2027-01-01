@@ -361,7 +361,7 @@ The stylesheet only styles the viewer's own elements: classes starting with `ptk
 - Each page is a group called "Page 2 of 12". Its text is read in order, with headings, lists and tables. Tagged PDFs say what these are themselves; for other PDFs they're worked out from where the text is on the page, and text that isn't clearly a table is left as text. Two-column notices are read one column at a time.
 - Text is loaded for the pages on screen and three more either side, so you can read on past the pages that are drawn. The page just past those has a "Go to page" button.
 - A scanned page with no text says "scanned image, no text to read".
-- The pages can be reached with Tab and scrolled with the arrow keys.
+- The pages can be reached with Tab. At higher zoom levels, Left and Right scroll horizontally when a page is wider than the viewer; otherwise, they move between pages. PageUp and PageDown scroll vertically when a page is taller than the viewer; otherwise, they move between pages. Home and End move to the first and last pages.
 
 `npm run test:a11y` in `viewer/` runs axe and the keyboard checks on the demo in Chromium (with Playwright). CI runs it too.
 

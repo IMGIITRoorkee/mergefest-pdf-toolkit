@@ -24,7 +24,7 @@ export default defineConfig({
   projects: [
     {
       name: "a11y",
-      testMatch: ["a11y.e2e.js", "dim.e2e.js", "contents.e2e.js"],
+      testMatch: ["a11y.e2e.js", "dim.e2e.js", "contents.e2e.js", "keyboard-navigation.e2e.js"],
       use: { ...devices["Desktop Chrome"], baseURL: dev },
     },
     {
