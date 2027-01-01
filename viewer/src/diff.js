@@ -433,13 +433,34 @@ function diffLines(oldWords, newWords) {
       newBoxes: newMid.slice(newStart, newEnd).flatMap((line) => line.boxes),
     });
   }
+  // Lines that are the same on both sides, for scrolling the two together.
+  const pairs = [];
+  const pair = (a, b) => pairs.push([a.boxes[0], b.boxes[0]]);
+  for (let i = 0; i < prefix; i += 1) pair(oldLines[i], newLines[i]);
   for (const { oldIndex, newIndex } of matches) {
+    pair(oldMid[oldIndex], newMid[newIndex]);
     addGap(oldIndex, newIndex);
     oldStart = oldIndex + 1;
     newStart = newIndex + 1;
   }
   addGap(oldMid.length, newMid.length);
-  return changes;
+  for (let i = suffix; i > 0; i -= 1) {
+    pair(oldLines[oldLines.length - i], newLines[newLines.length - i]);
+  }
+  return { changes, pairs };
+}
+
+// One [old word, new word] pair for each line of matching text.
+function lineAnchors(pairs) {
+  const spot = ({ page, y, pageHeight }) => ({ page, y, pageHeight: pageHeight || 842 });
+  const anchors = [];
+  let last = null;
+  for (const [a, b] of pairs) {
+    if (last && !isNextLine(last[0], a) && !isNextLine(last[1], b)) continue;
+    last = [a, b];
+    anchors.push({ old: spot(a), new: spot(b) });
+  }
+  return anchors;
 }
 
 function summarizeChanges(rawChanges, similarity) {
@@ -515,7 +536,12 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
   const newMid = newTokens.slice(prefix, newTokens.length - suffix);
   const midOps = myersDiff(oldMid, newMid, sameWord);
   if (midOps === null) {
-    return { ...summarizeChanges(diffLines(oldWords, newWords), similarity), truncated: true };
+    const { changes, pairs } = diffLines(oldWords, newWords);
+    return {
+      ...summarizeChanges(changes, similarity),
+      truncated: true,
+      anchors: lineAnchors(pairs),
+    };
   }
 
   // Group contiguous edits, merging edits separated by <= MERGE_GAP_WORDS equal words.
@@ -581,8 +607,19 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
     }
   }
 
-  return summarizeChanges(
-    rawChanges.filter((c) => !movedSet.has(c)),
-    similarity,
-  );
+  const pairs = [];
+  const pair = (i, j) => pairs.push([oldTokens[i], newTokens[j]]);
+  for (let i = 0; i < prefix; i += 1) pair(i, i);
+  for (const op of midOps) {
+    if (op.type === "equal") pair(prefix + op.oldIndex, prefix + op.newIndex);
+  }
+  for (let i = suffix; i > 0; i -= 1) pair(oldTokens.length - i, newTokens.length - i);
+
+  return {
+    ...summarizeChanges(
+      rawChanges.filter((c) => !movedSet.has(c)),
+      similarity,
+    ),
+    anchors: lineAnchors(pairs),
+  };
 }

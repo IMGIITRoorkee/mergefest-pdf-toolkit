@@ -40,5 +40,12 @@
     "oldFile": "compare/hyphenation-old.pdf",
     "newFile": "compare/hyphenation-new.pdf",
     "expectedChanges": 0
+  },
+  {
+    "id": "added-paragraph",
+    "label": "Added paragraph",
+    "oldFile": "compare/added-paragraph-old.pdf",
+    "newFile": "compare/added-paragraph-new.pdf",
+    "expectedChanges": 1
   }
 ]
