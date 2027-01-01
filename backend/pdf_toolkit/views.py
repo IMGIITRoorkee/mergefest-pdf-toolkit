@@ -1,9 +1,10 @@
 import re
 from datetime import date
 from functools import wraps
+from urllib.parse import urlencode
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.core.validators import FileExtensionValidator
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
@@ -18,7 +19,7 @@ from . import registry
 from .extraction import schedule_extraction
 from .models import Document, PublishStatus
 from .pdf_response import pdf_response
-from .search import TooManyWords, replaced_matches, search_pages, search_table_rows
+from .search import TooManyWords, count_pages, replaced_matches, search_pages, search_table_rows
 from .signatures import signature_json
 from .validators import validate_pdf_upload
 from .versions import older_versions, shown_versions
@@ -39,6 +40,8 @@ def published_documents():
 
 
 PAGE_SIZE = 50
+SEARCH_PAGE_SIZE = 20
+MAX_SEARCH_PAGE_SIZE = 100
 PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
 
 
@@ -375,6 +378,31 @@ def parse_date(request, name):
     raise ValueError(f"'{name}' must be a date like 2026-12-01.")
 
 
+def default_search_page_size():
+    """How many results a page of search has when the request doesn't say."""
+    page_size = getattr(settings, "PDF_TOOLKIT_SEARCH_PAGE_SIZE", SEARCH_PAGE_SIZE)
+    if not isinstance(page_size, int) or not 1 <= page_size <= MAX_SEARCH_PAGE_SIZE:
+        raise ImproperlyConfigured(
+            "PDF_TOOLKIT_SEARCH_PAGE_SIZE must be a whole number "
+            f"from 1 to {MAX_SEARCH_PAGE_SIZE}, not {page_size!r}."
+        )
+    return page_size
+
+
+def parse_page_size(request):
+    """The number in the `page_size` parameter, or the default if it's missing or empty."""
+    value = request.GET.get("page_size", "")
+    if not value:
+        return default_search_page_size()
+    try:
+        page_size = int(value)
+    except ValueError:
+        page_size = None
+    if page_size is None or not 1 <= page_size <= MAX_SEARCH_PAGE_SIZE:
+        raise ValueError(f"'page_size' must be a whole number from 1 to {MAX_SEARCH_PAGE_SIZE}.")
+    return page_size
+
+
 @require_GET
 @login_required_if_set
 def document_thumbnail(request, pk):
@@ -407,14 +435,42 @@ def search(request):
         date_to = parse_date(request, "to")
         if date_from and date_to and date_from > date_to:
             raise ValueError("'from' must not be later than 'to'.")
+        page_size = parse_page_size(request)
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
     dates = {"date_from": date_from, "date_to": date_to}
     everything = request.GET.get("all") == "1"
+    filters = {**dates, "user": request.user, "include_replaced": everything}
     try:
-        hits = search_pages(query, **dates, user=request.user, include_replaced=everything)
+        count = count_pages(query, **filters)
     except TooManyWords as error:
         return JsonResponse({"error": str(error)}, status=400)
+
+    # The paginator only needs to know how many results there are. search_pages
+    # loads the ones on this page.
+    paginator = Paginator(range(count), page_size)
+    try:
+        page = paginator.page(request.GET.get("page", 1))
+    except PageNotAnInteger:
+        return JsonResponse({"error": "The page must be a whole number."}, status=400)
+    except EmptyPage:
+        return JsonResponse({"error": "That page does not exist."}, status=404)
+
+    hits = []
+    if count:
+        offset = (page.number - 1) * page_size
+        hits = search_pages(query, limit=page_size, offset=offset, **filters)
+
+    url = reverse("pdf_toolkit:search")
+    # The links keep the rest of the search, so the next page is of the same results.
+    kept = ("q", "from", "to", "all", "page_size")
+    params = {name: request.GET[name] for name in kept if request.GET.get(name)}
+    next_url = previous_url = None
+    if page.has_next():
+        next_url = f"{url}?{urlencode({**params, 'page': page.next_page_number()})}"
+    if page.has_previous():
+        previous_url = f"{url}?{urlencode({**params, 'page': page.previous_page_number()})}"
+
     rows = search_table_rows(query, **dates, include_replaced=everything)
     documents = [hit.document for hit in hits if hit.document is not None]
     older = published_older_versions({document.pk for document in documents})
@@ -423,6 +479,9 @@ def search(request):
     return JsonResponse(
         {
             "query": query,
+            "count": count,
+            "next": next_url,
+            "previous": previous_url,
             "results": [hit_json(hit, older, shown) for hit in hits],
             # Replaced documents that match when their latest version doesn't.
             "replacedMatches": 0 if everything else replaced_matches(query, **dates),

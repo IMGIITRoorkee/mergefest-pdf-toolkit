@@ -74,7 +74,15 @@ class Hit:
     matching_pages: int = 1
 
 
-def search_pages(query, limit=20, date_from=None, date_to=None, user=None, include_replaced=False):
+def search_pages(
+    query,
+    limit=20,
+    date_from=None,
+    date_to=None,
+    user=None,
+    include_replaced=False,
+    offset=0,
+):
     """Find pages that have every word of the query, best matches first.
 
     Words can be in any order, and a word also matches inside a longer word
@@ -100,6 +108,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to. Documents
     replaced by a newer published version are left out, unless `include_replaced`.
+    `offset` skips that many of the first results, to get a later page of them.
     """
     query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
     words = _different_words(query)
@@ -109,25 +118,9 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
         raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
 
     postgres = connection.vendor == "postgresql"
-    pages = (
-        _match_every_word(words)
-        .annotate(
-            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
-            phrase_boost=_phrase_boost(query),
-        )
-        .filter(_visible_to(user))
-    )
-    if not include_replaced:
-        pages = pages.filter(not_superseded("document_id"))
-    # Nothing is uploaded before date.min, and it can't be converted to UTC.
-    if date_from and date_from > date.min:
-        start = datetime.combine(date_from, time.min, tzinfo=IST)
-        pages = pages.filter(sort_date__gte=start)
-    if date_to:
-        end = datetime.combine(date_to, time.max, tzinfo=IST)
-        pages = pages.filter(sort_date__lte=end)
-
-    pages = _best_pages(pages, words, query if postgres else None, limit)
+    pages = _matching_pages(words, date_from, date_to, user, include_replaced)
+    pages = pages.annotate(phrase_boost=_phrase_boost(query))
+    pages = _best_pages(pages, words, query if postgres else None, limit, offset)
 
     objects = _objects_for(pages)
     words = _matched_words(pages, query) if postgres and pages else {}
@@ -158,8 +151,38 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     return hits
 
 
-def _best_pages(pages, words, rank_query, limit):
-    """The first `limit` of the matching pages, each with `matching_pages`.
+def count_pages(query, date_from=None, date_to=None, user=None, include_replaced=False):
+    """How many pages search_pages finds in total, without its limit."""
+    query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
+    words = _different_words(query)
+    if len(query) < MIN_QUERY_LENGTH:
+        return 0
+    if len(words) > MAX_QUERY_WORDS:
+        raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
+    return _matching_pages(words, date_from, date_to, user, include_replaced).count()
+
+
+def _matching_pages(words, date_from, date_to, user, include_replaced):
+    """The pages with every word that pass the filters, in no particular order."""
+    pages = (
+        _match_every_word(words)
+        .annotate(sort_date=Coalesce("document__uploaded_at", "indexed_file__date"))
+        .filter(_visible_to(user))
+    )
+    if not include_replaced:
+        pages = pages.filter(not_superseded("document_id"))
+    # Nothing is uploaded before date.min, and it can't be converted to UTC.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, tzinfo=IST)
+        pages = pages.filter(sort_date__gte=start)
+    if date_to:
+        end = datetime.combine(date_to, time.max, tzinfo=IST)
+        pages = pages.filter(sort_date__lte=end)
+    return pages
+
+
+def _best_pages(pages, words, rank_query, limit, offset):
+    """`limit` of the matching pages after the first `offset`, each with `matching_pages`.
 
     Each notice's best BEST_PAGES pages come before any other page. The database
     does the grouping, so only the pages that are shown are loaded. `rank_query`
@@ -200,7 +223,7 @@ def _best_pages(pages, words, rank_query, limit):
     found = pages.annotate(
         turn=turn, matching_pages=Window(Count("pk"), partition_by=notice)
     ).order_by("turn", *order)
-    counts = dict(found.values_list("pk", "matching_pages")[:limit])
+    counts = dict(found.values_list("pk", "matching_pages")[offset : offset + limit])
 
     # Loaded apart, so the database doesn't sort and copy the text of every match.
     loaded = Page.objects.select_related(

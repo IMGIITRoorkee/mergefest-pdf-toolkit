@@ -2,9 +2,11 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse
 
-from pdf_toolkit.models import Document
+from pdf_toolkit.checks import check_search_page_size
+from pdf_toolkit.models import Document, Page
 from pdf_toolkit.search import MAX_QUERY_WORDS
 
 
@@ -182,6 +184,9 @@ def test_search_without_query(client, db):
     response = client.get(reverse("pdf_toolkit:search"))
     assert response.json() == {
         "query": "",
+        "count": 0,
+        "next": None,
+        "previous": None,
         "results": [],
         "replacedMatches": 0,
         "tableRows": [],
@@ -263,6 +268,143 @@ def test_document_list_page_that_does_not_exist(client, five_documents, page):
 
 def test_document_list_page_that_is_not_a_number(client, five_documents):
     assert get_page(client, "abc").status_code == 400
+
+
+@pytest.fixture
+def exam_notice(db):
+    """A notice with 45 pages that match "exam", which search returns in order."""
+    document = Document.objects.create(title="Notice", file="notice.pdf", page_count=45)
+    Page.objects.bulk_create(
+        Page(document=document, number=number, text="The exam is at nine.")
+        for number in range(1, 46)
+    )
+    return document
+
+
+def search_exam(client, **params):
+    return client.get(reverse("pdf_toolkit:search"), {"q": "exam", **params})
+
+
+def found_pages(data):
+    return [result["page"] for result in data["results"]]
+
+
+def test_search_first_page(client, exam_notice):
+    data = search_exam(client).json()
+
+    assert data["count"] == 45
+    assert data["previous"] is None
+    assert data["next"] == "/api/pdf/search/?q=exam&page=2"
+    assert found_pages(data) == list(range(1, 21))
+
+
+def test_search_middle_page(client, exam_notice):
+    data = search_exam(client, page=2).json()
+
+    assert data["count"] == 45
+    assert data["previous"] == "/api/pdf/search/?q=exam&page=1"
+    assert data["next"] == "/api/pdf/search/?q=exam&page=3"
+    assert found_pages(data) == list(range(21, 41))
+
+
+def test_search_last_page(client, exam_notice):
+    data = search_exam(client, page=3).json()
+
+    assert data["previous"] == "/api/pdf/search/?q=exam&page=2"
+    assert data["next"] is None
+    assert found_pages(data) == list(range(41, 46))
+
+
+def test_search_page_size(client, exam_notice):
+    data = search_exam(client, page=2, page_size=10).json()
+
+    assert data["count"] == 45
+    assert data["previous"] == "/api/pdf/search/?q=exam&page_size=10&page=1"
+    assert data["next"] == "/api/pdf/search/?q=exam&page_size=10&page=3"
+    assert found_pages(data) == list(range(11, 21))
+
+
+def test_search_page_that_ends_with_the_last_result_has_no_next(client, exam_notice):
+    data = search_exam(client, page=3, page_size=15).json()
+
+    assert data["next"] is None
+    assert found_pages(data) == list(range(31, 46))
+
+
+def test_search_page_size_setting(client, settings, exam_notice):
+    settings.PDF_TOOLKIT_SEARCH_PAGE_SIZE = 5
+
+    assert found_pages(search_exam(client).json()) == [1, 2, 3, 4, 5]
+    assert found_pages(search_exam(client, page_size=2).json()) == [1, 2]
+
+
+@pytest.mark.parametrize("page_size", [0, -1, 101, "20", 2.5, None])
+def test_search_bad_page_size_setting(client, settings, exam_notice, page_size):
+    settings.PDF_TOOLKIT_SEARCH_PAGE_SIZE = page_size
+
+    [error] = check_search_page_size(None)
+    assert error.id == "pdf_toolkit.E002"
+    assert "PDF_TOOLKIT_SEARCH_PAGE_SIZE must be a whole number from 1 to 100" in error.msg
+    # A server that skips Django's checks still says which setting is wrong.
+    with pytest.raises(ImproperlyConfigured, match="PDF_TOOLKIT_SEARCH_PAGE_SIZE"):
+        search_exam(client)
+
+
+@pytest.mark.parametrize("page_size", [1, 100])
+def test_search_page_size_setting_limits_are_allowed(settings, page_size):
+    settings.PDF_TOOLKIT_SEARCH_PAGE_SIZE = page_size
+
+    assert check_search_page_size(None) == []
+
+
+def test_search_links_keep_the_rest_of_the_search(client, exam_notice):
+    # The space and "&" must be escaped, or the link would be a different search.
+    Page.objects.update(text="Exam & viva")
+    params = {"q": "exam & viva", "from": "2020-01-01", "to": "2099-12-31", "all": "1"}
+    first = client.get(reverse("pdf_toolkit:search"), params).json()
+
+    assert first["next"] == (
+        "/api/pdf/search/?q=exam+%26+viva&from=2020-01-01&to=2099-12-31&all=1&page=2"
+    )
+    second = client.get(first["next"]).json()
+    assert second["query"] == "exam & viva"
+    assert found_pages(second) == list(range(21, 41))
+    assert client.get(second["previous"]).json() == first
+
+
+def test_search_count_follows_the_filters(client, exam_notice):
+    assert search_exam(client, to="2020-01-01").json()["count"] == 0
+
+
+@pytest.mark.parametrize("page", ["4", "0", "-1", "9" * 30])
+def test_search_page_that_does_not_exist(client, exam_notice, page):
+    response = search_exam(client, page=page)
+
+    assert response.status_code == 404
+    assert response.json() == {"error": "That page does not exist."}
+
+
+@pytest.mark.parametrize("page", ["abc", "1.5", ""])
+def test_search_page_that_is_not_a_number(client, exam_notice, page):
+    response = search_exam(client, page=page)
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "The page must be a whole number."}
+
+
+@pytest.mark.parametrize("page_size", ["abc", "1.5", "0", "-1", "101"])
+def test_search_bad_page_size(client, exam_notice, page_size):
+    response = search_exam(client, page_size=page_size)
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "'page_size' must be a whole number from 1 to 100."}
+
+
+def test_search_largest_page_size(client, exam_notice):
+    data = search_exam(client, page_size=100).json()
+
+    assert data["next"] is None
+    assert len(data["results"]) == 45
 
 
 @pytest.mark.parametrize(

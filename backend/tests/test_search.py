@@ -14,6 +14,7 @@ from pdf_toolkit.search import (
     MAX_QUERY_WORDS,
     SNIPPET_RADIUS,
     TooManyWords,
+    count_pages,
     make_snippet,
     search_pages,
 )
@@ -610,6 +611,26 @@ def test_matching_pages_does_not_depend_on_the_limit(db):
     [hit] = search_pages("hostel fee", limit=1)
 
     assert (hit.page, hit.matching_pages) == (8, 30)
+
+
+def test_offset_continues_where_the_limit_stopped(db):
+    for title in ("Older", "Newer"):
+        add_pages(title, ["exam"] * 5)
+    everything = found(search_pages("exam"))
+
+    parts = [found(search_pages("exam", limit=4, offset=offset)) for offset in (0, 4, 8, 12)]
+
+    assert len(everything) == count_pages("exam") == 10
+    assert [len(part) for part in parts] == [4, 4, 2, 0]
+    assert sum(parts, []) == everything
+
+
+def test_count_pages_refuses_what_search_pages_refuses(db):
+    add_pages("Notice", ["a"])
+
+    assert count_pages("a") == 0
+    with pytest.raises(TooManyWords):
+        count_pages(" ".join(f"word{number}" for number in range(MAX_QUERY_WORDS + 1)))
 
 
 def test_pdfs_of_registered_models_are_grouped_too(db, client):
