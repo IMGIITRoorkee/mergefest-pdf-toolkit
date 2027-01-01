@@ -1335,6 +1335,25 @@
   color: var(--ptk-text, #1f2328);
 }
 
+/* The colour variables are set on each viewer, not on the compare bar, so
+   these have fallbacks. */
+.ptk-button.ptk-compare-sync {
+  width: auto;
+  min-width: max-content;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--ptk-accent, #176b45);
+  color: var(--ptk-accent, #176b45);
+  background: #ffffff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.ptk-button.ptk-compare-sync[aria-pressed="true"] {
+  color: #ffffff;
+  background: var(--ptk-accent, #176b45);
+}
+
 .ptk-compare-toggle {
   display: none;
   gap: 4px;
