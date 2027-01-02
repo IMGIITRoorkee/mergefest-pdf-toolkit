@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.auth import get_permission_codename
 from django.core.files.base import ContentFile
 from django.db.models import Count, Exists, OuterRef, Q
 from django.http import Http404, HttpResponse
@@ -365,7 +366,7 @@ class DocumentAdmin(admin.ModelAdmin):
             doc.publish_status = PublishStatus.APPROVED
             doc.save(update_fields=["publish_status"])
 
-    @admin.action(description="Publish redacted copy")
+    @admin.action(description="Publish redacted copy", permissions=["change"])
     def publish_redacted(self, request, queryset):
         redacted_count = 0
         approved_count = 0
@@ -380,7 +381,7 @@ class DocumentAdmin(admin.ModelAdmin):
             f"Published {redacted_count} redacted document(s) and approved {approved_count} document(s).",  # noqa: E501
         )
 
-    @admin.action(description="Approve without redacting")
+    @admin.action(description="Approve without redacting", permissions=["change"])
     def approve_without_redacting(self, request, queryset):
         updated = 0
         for doc in queryset:
@@ -390,7 +391,7 @@ class DocumentAdmin(admin.ModelAdmin):
             updated += 1
         self.message_user(request, f"Approved {updated} document(s) without redacting.")
 
-    @admin.action(description="Extract the text again")
+    @admin.action(description="Extract the text again", permissions=["change"])
     def reindex(self, request, queryset):
         count = skipped = 0
         failed = []
@@ -491,7 +492,7 @@ class IndexedFileAdmin(admin.ModelAdmin):
     inlines = [IndexedFilePiiFindingInline]
     actions = ["approve_indexed_files"]
 
-    @admin.action(description="Approve without redacting")
+    @admin.action(description="Approve without redacting", permissions=["approve"])
     def approve_indexed_files(self, request, queryset):
         for indexed in queryset:
             indexed.pii_findings.update(is_fine=True)
@@ -508,3 +509,8 @@ class IndexedFileAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+    def has_approve_permission(self, request):
+        """For the approve action, as has_change_permission is always False on this page."""
+        codename = get_permission_codename("change", self.opts)
+        return request.user.has_perm(f"{self.opts.app_label}.{codename}")

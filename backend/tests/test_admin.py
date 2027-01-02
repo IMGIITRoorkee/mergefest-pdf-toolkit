@@ -1,20 +1,24 @@
 import sys
 
 import pytest
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.sites import site
+from django.contrib.auth.models import Permission
 from django.core.files import File
 from django.core.files.base import ContentFile
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from pdf_toolkit.extraction import index_document
-from pdf_toolkit.models import Document
+from pdf_toolkit.extraction import index_document, index_object
+from pdf_toolkit.models import Document, PublishStatus
+from pdf_toolkit.registry import registration_for
 from pdf_toolkit.search import search_pages
 from pdf_toolkit.views import thumbnail_url
 
 from . import pdfs
 from .conftest import SAMPLES
+from .testapp.models import Notice
 
 NOT_A_PDF = b"%PDF-1.4 this is not really a pdf"
 
@@ -248,3 +252,116 @@ def test_thumbnails_do_not_add_a_query_per_row(admin_client, add_sample, django_
     with django_assert_num_queries(len(one_document)):
         content = changelist_html(admin_client)
     assert content.count("/thumbnail/?v=") == 4
+
+
+DOCUMENT_ACTIONS = ["publish_redacted", "approve_without_redacting", "reindex"]
+ACTIONS = [("document", action) for action in DOCUMENT_ACTIONS]
+ACTIONS.append(("indexedfile", "approve_indexed_files"))
+
+
+@pytest.fixture
+def held(db):
+    """A document and another app's PDF, both held because of a phone number."""
+    pdf = pdfs.build_pdf([pdfs.TextPage(["Hostel allotment", "Call the warden on 9876543210"])])
+    document = Document(title="Hostel allotment")
+    document.file.save("allotment.pdf", ContentFile(pdf), save=True)
+    index_document(document)
+    notice = Notice(subject="Hostel allotment")
+    notice.attachment.save("allotment.pdf", ContentFile(pdf), save=True)
+    indexed = index_object(notice, registration_for(Notice))
+
+    rows = {"document": document, "indexedfile": indexed}
+    for row in rows.values():
+        row.refresh_from_db()
+        assert row.publish_status == PublishStatus.NEEDS_REVIEW
+        assert row.pii_findings.filter(is_fine=False).count() == 1
+    return rows
+
+
+@pytest.fixture
+def staff(client, django_user_model):
+    """Log in as a staff user who has one permission, or as a superuser."""
+
+    def log_in(permission, model):
+        user = django_user_model.objects.create_user(
+            "staff", password="x", is_staff=True, is_superuser=permission == "superuser"
+        )
+        if permission != "superuser":
+            user.user_permissions.add(Permission.objects.get(codename=f"{permission}_{model}"))
+        client.force_login(user)
+        return client
+
+    return log_in
+
+
+def offered_actions(client, model):
+    """The names in the list page's actions menu. The menu is left out when there are none."""
+    response = client.get(reverse(f"admin:pdf_toolkit_{model}_changelist"))
+    assert response.status_code == 200
+    form = response.context["action_form"]
+    return {name for name, _label in form.fields["action"].choices if name} if form else set()
+
+
+def run_action(client, model, action, row):
+    """Post an action as the list page does, whether or not its menu offers it."""
+    return client.post(
+        reverse(f"admin:pdf_toolkit_{model}_changelist"),
+        {"action": action, ACTION_CHECKBOX_NAME: [row.pk]},
+        follow=True,
+    )
+
+
+@pytest.fixture
+def reindexed(monkeypatch):
+    """The documents that the admin sent to be read again."""
+    sent = []
+    monkeypatch.setattr(
+        "pdf_toolkit.admin.schedule_extraction", lambda document: sent.append(document.pk) or True
+    )
+    return sent
+
+
+@pytest.mark.parametrize("model", ["document", "indexedfile"])
+def test_view_permission_alone_offers_no_actions(staff, held, model):
+    assert offered_actions(staff("view", model), model) == set()
+
+
+@pytest.mark.parametrize("model, action", ACTIONS)
+def test_action_posted_by_hand_needs_the_change_permission(staff, held, reindexed, model, action):
+    row = held[model]
+    response = run_action(staff("view", model), model, action, row)
+
+    assert response.status_code == 200
+    row.refresh_from_db()
+    assert row.publish_status == PublishStatus.NEEDS_REVIEW
+    assert row.pii_findings.filter(is_fine=False).count() == 1
+    assert reindexed == []
+
+
+@pytest.mark.parametrize("permission", ["change", "superuser"])
+@pytest.mark.parametrize("model, action", ACTIONS)
+def test_action_works_with_the_change_permission(staff, held, reindexed, permission, model, action):
+    client = staff(permission, model)
+    row = held[model]
+    assert action in offered_actions(client, model)
+
+    run_action(client, model, action, row)
+
+    row.refresh_from_db()
+    if action == "reindex":
+        assert reindexed == [row.pk]
+        return
+    redacted = action == "publish_redacted"
+    assert row.publish_status == (PublishStatus.REDACTED if redacted else PublishStatus.APPROVED)
+    assert not row.pii_findings.filter(is_fine=False).exists()
+
+
+@pytest.mark.parametrize("permission", ["change", "superuser"])
+def test_indexed_files_stay_read_only(staff, held, permission):
+    client = staff(permission, "indexedfile")
+    url = reverse("admin:pdf_toolkit_indexedfile_change", args=[held["indexedfile"].pk])
+
+    page = client.get(url)
+    assert page.status_code == 200
+    assert not page.context["has_change_permission"]
+    assert client.post(url, {"publish_status": PublishStatus.APPROVED}).status_code == 403
